@@ -45,6 +45,11 @@ CREATE TABLE model_minutes(
   minute INTEGER NOT NULL, model INTEGER NOT NULL, run_id INTEGER NOT NULL, n INTEGER NOT NULL,
   tps REAL, tps_n INTEGER NOT NULL, ctx_used INTEGER, n_ctx INTEGER, spill REAL, vram REAL, limit_pct REAL,
   PRIMARY KEY(minute, model, run_id)) WITHOUT ROWID;
+", "
+ALTER TABLE calls ADD COLUMN tokens_known INTEGER NOT NULL DEFAULT 1;
+-- Calls that broke off were stored with 0 or with what the log had said so far. Those that never got a slot did use none.
+UPDATE calls SET tokens_known = 0, prompt_tokens = 0, out_tokens = 0, reused_tokens = 0
+  WHERE source = 'log' AND status IN ('cancelled', 'error') AND coalesce(reason, '') NOT LIKE '% waited';
 "];
 
 pub fn open(path: &Path) -> anyhow::Result<Connection> {

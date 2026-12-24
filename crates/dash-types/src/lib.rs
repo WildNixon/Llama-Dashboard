@@ -54,6 +54,51 @@ words! {
     pub enum BenchStatus { #[default] Idle, Running, Done, Cancelled, Failed }
 }
 
+/// One finished, refused or failed request. Rows of GET /api/calls.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Call {
+    pub time: String,             // (old) local "YYYY-MM-DDTHH:MM:SS", when it ended
+    pub ts: f64,                  // (old) unix seconds, when it ended
+    pub model: String,            // (old)
+    pub profile: Option<String>,  // (old)
+    pub prompt_tokens: u64,       // (old) NEW prompt tokens processed, reused ones not included
+    pub prompt_s: f64,            // (old)
+    pub out_tokens: u64,          // (old)
+    pub gen_s: f64,               // (old)
+    pub total_s: f64,             // (old)
+    pub gen_tps: Option<f64>,     // (old)
+    pub id: i64,
+    pub project: Option<String>, pub run_id: Option<i64>, pub engine: String,
+    pub task: Option<i64>,
+    pub status: CallStatus,
+    /// Why it was not `ok`, in plain words plus the server's own text.
+    pub reason: Option<String>,
+    pub reused_tokens: u64,
+    pub n_ctx: Option<u64>,
+    /// First-token time in ms. Exact through the gateway; otherwise prompt time, without waiting time.
+    pub ttft_ms: Option<f64>, pub ttft_exact: bool,
+    pub draft_tokens: Option<u64>, pub draft_accepted: Option<u64>,
+    pub source: CallSource,
+    /// True when the call ended while the dashboard was closed and was read from the log later.
+    pub caught_up: bool,
+    /// False when the counts of a cancelled or failed call could not be read. They are then 0 and mean nothing.
+    pub tokens_known: bool,
+}
+
+impl Default for Call {
+    /// A row without `tokens_known` was written before there was one, and its counts are real.
+    fn default() -> Self {
+        Self {
+            time: String::new(), ts: 0.0, model: String::new(), profile: None, prompt_tokens: 0, prompt_s: 0.0,
+            out_tokens: 0, gen_s: 0.0, total_s: 0.0, gen_tps: None, id: 0, project: None, run_id: None,
+            engine: String::new(), task: None, status: CallStatus::default(), reason: None, reused_tokens: 0,
+            n_ctx: None, ttft_ms: None, ttft_exact: false, draft_tokens: None, draft_accepted: None,
+            source: CallSource::default(), caught_up: false, tokens_known: true,
+        }
+    }
+}
+
 data! {
     /// GET /api/state, and each `state` event on GET /api/events.
     pub struct State {
@@ -151,34 +196,6 @@ data! {
     pub struct TestGen { pub ok: bool, pub tokens: u64, pub tps: f64, pub min_tps: Option<f64>, pub error: Option<String>, pub time: String }
     pub struct ModelSettings { pub ctx: Option<u64>, pub slots: Option<u32> } // (old)
 
-    /// One finished, refused or failed request. Rows of GET /api/calls.
-    pub struct Call {
-        pub time: String,             // (old) local "YYYY-MM-DDTHH:MM:SS", when it ended
-        pub ts: f64,                  // (old) unix seconds, when it ended
-        pub model: String,            // (old)
-        pub profile: Option<String>,  // (old)
-        pub prompt_tokens: u64,       // (old) NEW prompt tokens processed, reused ones not included
-        pub prompt_s: f64,            // (old)
-        pub out_tokens: u64,          // (old)
-        pub gen_s: f64,               // (old)
-        pub total_s: f64,             // (old)
-        pub gen_tps: Option<f64>,     // (old)
-        pub id: i64,
-        pub project: Option<String>, pub run_id: Option<i64>, pub engine: String,
-        pub task: Option<i64>,
-        pub status: CallStatus,
-        /// Why it was not `ok`, in plain words plus the server's own text.
-        pub reason: Option<String>,
-        pub reused_tokens: u64,
-        pub n_ctx: Option<u64>,
-        /// First-token time in ms. Exact through the gateway; otherwise prompt time, without waiting time.
-        pub ttft_ms: Option<f64>, pub ttft_exact: bool,
-        pub draft_tokens: Option<u64>, pub draft_accepted: Option<u64>,
-        pub source: CallSource,
-        /// True when the call ended while the dashboard was closed and was read from the log later.
-        pub caught_up: bool,
-    }
-
     pub struct Project {
         /// The file's stem, used in URLs: `[a-z0-9-]+`. Profiles from profiles.json belong to `default`.
         pub id: String,
@@ -221,6 +238,8 @@ data! {
         pub restarts: u32, pub prompt_tokens: u64, pub reused_tokens: u64, pub out_tokens: u64,
         pub tps_p50: Option<f64>, pub ttft_p50_ms: Option<f64>, pub ttft_p95_ms: Option<f64>,
         pub vram_peak_mib: Option<f64>, pub spill_peak_mib: Option<f64>,
+        /// Rows whose token counts are not known. No sum, average or speed here has them in it.
+        pub unknown_tokens: u64,
         pub by_model: Vec<ModelSummary>, pub warnings: Vec<RunEvent>, pub slowest: Vec<Call>,
     }
     pub struct ModelSummary {

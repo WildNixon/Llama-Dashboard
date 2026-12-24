@@ -41,7 +41,7 @@ pub enum LogEvent {
     },
 }
 
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct LogCall {
     pub model: String,
     pub port: Option<u16>,
@@ -51,7 +51,7 @@ pub struct LogCall {
     pub ended: Option<f64>,
     pub status: CallStatus,
     pub reason: Option<String>,
-    /// New prompt tokens. For a cancelled or failed call this and `out_tokens` are what the log last said, so at least that many.
+    /// New prompt tokens.
     pub prompt_tokens: u64,
     pub prompt_ms: f64,
     pub out_tokens: u64,
@@ -59,9 +59,35 @@ pub struct LogCall {
     pub reused_tokens: u64,
     pub draft_tokens: Option<u64>,
     pub draft_accepted: Option<u64>,
+    /// False when a call broke off: only the lines at the end of a whole answer say how its tokens split. The counts
+    /// are then 0 and mean nothing.
+    pub tokens_known: bool,
     /// Byte offset in the file just after the line that finished this call. With the file's identity this names the call for ever.
     /// When one line ends several calls, each further one is a byte lower, so that no two are the same.
     pub offset: u64,
+}
+
+impl Default for LogCall {
+    fn default() -> Self {
+        Self {
+            model: String::new(),
+            port: None,
+            slot: None,
+            task: 0,
+            ended: None,
+            status: CallStatus::Ok,
+            reason: None,
+            prompt_tokens: 0,
+            prompt_ms: 0.0,
+            out_tokens: 0,
+            gen_ms: 0.0,
+            reused_tokens: 0,
+            draft_tokens: None,
+            draft_accepted: None,
+            tokens_known: true,
+            offset: 0,
+        }
+    }
 }
 
 /// A call in a slot.
@@ -556,6 +582,16 @@ fn released(call: Running, held: u64, full: bool) -> LogCall {
     } else {
         // Embeddings and rankings print no timings.
         out.prompt_tokens = held;
+    }
+    if !call.timed && matches!(out.status, CallStatus::Error | CallStatus::Cancelled) {
+        // What the log said on the way is only a lower bound, and usually nothing at all.
+        out = LogCall {
+            slot: out.slot,
+            status: out.status,
+            reason: out.reason,
+            tokens_known: false,
+            ..LogCall::default()
+        };
     }
     out
 }

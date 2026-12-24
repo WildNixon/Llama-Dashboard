@@ -66,6 +66,7 @@ fn every_field_of_a_call_survives_a_restart() {
         draft_accepted: Some(0),
         source: CallSource::Gateway,
         caught_up: true,
+        tokens_known: false,
         ..call("m", T0 + 0.25, 50.0)
     };
     c.id = dir.store().add_call(&c, None).unwrap();

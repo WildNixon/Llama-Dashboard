@@ -10,7 +10,7 @@ use std::path::Path;
 
 const COLUMNS: &str = "id, ts, time, model, profile, project, run_id, engine, task, status, reason, prompt_tokens, \
     prompt_s, out_tokens, gen_s, total_s, gen_tps, reused_tokens, n_ctx, ttft_ms, ttft_exact, draft_tokens, \
-    draft_accepted, source, caught_up";
+    draft_accepted, source, caught_up, tokens_known";
 
 /// How far into `calls.jsonl` the import has got.
 const IMPORTED: &str = "import/calls.jsonl";
@@ -170,7 +170,7 @@ impl Store {
     /// Median tokens per second of the model's last 200 good calls of 20 tokens or more.
     pub fn median_tps(&self, model: &str) -> anyhow::Result<Option<f64>> {
         let mut q = self.db.prepare_cached(
-            "SELECT gen_tps FROM calls WHERE model = ?1 AND status = 'ok' AND out_tokens >= ?2 AND gen_tps > 0 \
+            "SELECT gen_tps FROM calls WHERE model = ?1 AND status = 'ok' AND tokens_known AND out_tokens >= ?2 AND gen_tps > 0 \
              ORDER BY ts DESC LIMIT 200",
         )?;
         let v = q
@@ -196,7 +196,7 @@ impl Store {
 /// Builds a WHERE clause from the filters that are set.
 #[derive(Default)]
 pub(super) struct Where {
-    parts: Vec<String>,
+    pub parts: Vec<String>,
     pub values: Vec<Value>,
 }
 impl Where {
@@ -239,7 +239,7 @@ fn insert(db: &Connection, c: &Call, key: Option<&LogKey>) -> anyhow::Result<(i6
     }
     let sql = format!(
         "INSERT INTO calls({}, log_file, log_offset) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,\
-         ?17,?18,?19,?20,?21,?22,?23,?24,?25,?26)",
+         ?17,?18,?19,?20,?21,?22,?23,?24,?25,?26,?27)",
         COLUMNS.trim_start_matches("id, ")
     );
     let tokens = |n: Option<u64>| n.map(|n| n as i64);
@@ -270,6 +270,7 @@ fn insert(db: &Connection, c: &Call, key: Option<&LogKey>) -> anyhow::Result<(i6
         tokens(c.draft_accepted),
         word(&c.source),
         c.caught_up,
+        c.tokens_known,
         key.map(|k| k.file.as_str()),
         key.map(|k| k.offset as i64),
     ])?;
@@ -307,6 +308,7 @@ fn read(r: &Row) -> rusqlite::Result<Call> {
         draft_accepted: maybe(22)?,
         source: from_word(r.get(23)?),
         caught_up: r.get(24)?,
+        tokens_known: r.get(25)?,
     })
 }
 
