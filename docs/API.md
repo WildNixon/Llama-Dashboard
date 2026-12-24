@@ -42,7 +42,7 @@ Differences on purpose:
 1. Stop cancels whatever start, setup, reload, test or speed test is running, and finishes within 5 s. The cancelled request answers `ok: false` with an error saying it was stopped. Stop means that the user wants the card free: every lease that waits then needs an Allow (`needs_allow`), also of a project with `allow_unattended`, so nothing starts by itself. An Allow lets that one lease through and the others go on waiting for theirs; Start ends it for all. A lease asked for after the Stop follows the usual rules.
 2. `stats.tps_avg` is the last finished call's speed.
 3. A failed reading keeps the last values and sets `activity: "not_answering"`.
-4. `/api/profile/apply` also runs a short test generation on each model. No output, or slower than `min_tps`, is "not ready". Readiness itself never generates; it reports the last test.
+4. `/api/profile/apply` also runs a short test generation on each model. No output, or slower than `min_tps`, is "not ready". Readiness itself never generates; it reports the last test. `Readiness.project`, `profile.active_project` and `profile.applying_project` say whose profile it is, since two projects may use one name.
 5. A profile name may be written `project/profile`. A bare name works when only one project has it; otherwise the error lists the choices. This holds for every path that takes a profile, `/api/profile/ready?name=` too.
 
 ## Calls
@@ -107,7 +107,7 @@ One holder at a time.
 - If the fit estimate says `spills`, the lease goes on but carries the warning in `message`.
 - First come, first served. A lease that waits for Allow does not block those behind it.
 - `POST /api/profile/apply` makes an `implicit` lease (ttl 600 s) for the profile's project. A second apply by the same project replaces it. Its implicit lease ending changes nothing on the server.
-- A page action that would disturb a lease held by a project (`server/stop`, `server/start` with a different setup, `models/load`, `unload`, `unload-all`, `settings` of a model in use, `profile/apply` for another project, `bench/start`) answers **409** `{ok: false, needs_confirm: true, error}` naming the project, unless the body has `"confirm": true`. Implicit leases ask only for `profile/apply` by another project, `lease` and `bench/start`; the old buttons behave as before. A confirmed action that takes the card ends the lease as `failed`, with the reason.
+- A page action that would disturb a lease held by a project (`server/stop`, `server/start` with a different setup, `models/load`, `unload`, `unload-all`, `settings` of a model in use, `profile/apply` for another project, `bench/start`) answers **409** `{ok: false, needs_confirm: true, error}` naming the project, unless the body confirms it. The answer has `holder`, the id of the lease it named. `"confirm": "<that id>"` agrees to end that lease only: if another one holds the card by then, the answer is a new 409 that names it. The page always sends the id. `"confirm": true` agrees whoever holds the card, for scripts. Implicit leases ask only for `profile/apply` by another project, `lease` and `bench/start`; the old buttons behave as before. A confirmed action that takes the card ends the lease as `failed`, with the reason.
 
 ## Runs
 
@@ -173,7 +173,7 @@ One estimate runs at a time. A request that still waits is replaced by a newer o
 
 ## Speed test
 
-`POST /api/bench/start` `{project, profile, model, tests?: [{setting, value}], prompt?, n_predict?=200, repeats?=3}`, `GET /api/bench`, `POST /api/bench/cancel`. `setting` is `ctx`, `slots`, `cache-type` or a flag for speed or memory; a flag that names a file or an address is an error.
+`POST /api/bench/start` `{project, profile, model, tests?: [{setting, value}], prompt?, n_predict?=200, repeats?=3}`, `GET /api/bench`, `POST /api/bench/cancel`. `setting` is `ctx`, `slots`, `cache-type` or a flag for speed or memory; a flag that names a file or an address is an error. When a change is recommended, `Bench.keep` is the exact text to paste into the project's file, valid TOML with real llama-server flags (`cache-type-k` and `cache-type-v`, never `cache-type`), and `Bench.keep_where` says where it goes.
 
 - Measures the profile as it is, then each change **alone**, then puts the original setup back, also after a cancel or failure.
 - Default tests: context at 75%, `cache-type-k` and `v` at `q8_0` together, `spec-type = ngram-mod`, and 2 slots.
@@ -189,3 +189,7 @@ One estimate runs at a time. A request that still waits is replaced by a newer o
 - 409 when the project does not hold the lease. 404 for an unknown project. 502 when llama-server does not answer.
 - Records exact project and first-token time. A client that disconnects cancels the call.
 - It never retries: a retry could write the same scene twice.
+
+## Unknown keys in a project file
+
+A key that means nothing is never ignored in silence: the project still works, and its `error` stays null, but `warnings: [String]` names the key, the line and, where it can, what was probably meant.
