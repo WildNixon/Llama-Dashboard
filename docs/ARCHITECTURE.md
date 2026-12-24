@@ -66,7 +66,7 @@ llama-server writes its log straight to a file, not through us, and is started s
 | `dash-lab` | a program of its own: attention, entropy and logit lens of a GGUF file for one prompt, on Candle. It draws only after its predictions match llama.cpp's |
 | `fake-llama` | the stand-in for llama-server in tests. See [FAKE_LLAMA.md](FAKE_LLAMA.md) |
 
-`dash-ui` and `dash-lab` are not in the workspace and are built on their own: one targets the browser, the other needs Candle. `crates/dash-ui/build.sh` or `crates/dash-ui/build.ps1` comes before the program, which takes in what it finds in `crates/dash-ui/dist`.
+`dash-ui` and `dash-lab` are not in the workspace and are built on their own: one targets the browser, the other needs Candle. `crates/dash-ui/build.sh` or `crates/dash-ui/build.ps1` comes before the program, which takes in what they leave in the `dist` folder beside them.
 
 ## The parts of the core
 
