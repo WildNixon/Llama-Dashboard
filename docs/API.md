@@ -134,7 +134,13 @@ A run left open by a crash of the dashboard is continued if the server and lease
 
 ## Findings
 
-Rules look at the last 15 minutes and the current state. Keys: `spill`, `slow_output` (under half the model's own median), `slow_prompt`, `near_context` (over 90%), `rejected_calls`, `truncated`, `low_reuse`, `speed_limit_drop`, `not_answering`, `low_vram`, `watched_sharing`, `cache_ram` (prompt caches could exceed half of system memory). No data means no finding.
+Rules look at the last 15 minutes and the current state. Keys: `spill`, `slow_output`, `slow_prompt`, `near_context` (over 90%), `rejected_calls`, `truncated`, `low_reuse`, `speed_limit_drop`, `not_answering`, `low_vram`, `watched_sharing`, `cache_ram` (prompt caches could exceed half of system memory). No data means no finding.
+
+When three of them speak ("good" is a call that ended well, with known counts):
+
+- `slow_output`: the middle speed of the latest 5 good calls (at least 3) of 20 or more output tokens, not overlapping others, is under half the usual. The usual is the higher of the model's own median and the median of the earlier calls in the window.
+- `slow_prompt`: the latest 5 good calls (at least 3) with 500 or more new prompt tokens are read at under 200 tokens per second and take 5 s or more; or at under half the speed of at least 3 earlier ones and take 1 s or more. A slower prompt that still takes under a second is not worth a warning.
+- `low_reuse`: at least 10 good calls that average 500 or more prompt tokens, with under 10 percent reused.
 
 `GET /api/reuse?project=&days=7` → `{ok, models: [{model, calls, prompt_tokens, reused_tokens, reuse_pct, advice}]}`.
 

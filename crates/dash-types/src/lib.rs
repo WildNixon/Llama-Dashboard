@@ -58,18 +58,20 @@ words! {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Call {
-    pub time: String,             // (old) local "YYYY-MM-DDTHH:MM:SS", when it ended
-    pub ts: f64,                  // (old) unix seconds, when it ended
-    pub model: String,            // (old)
-    pub profile: Option<String>,  // (old)
-    pub prompt_tokens: u64,       // (old) NEW prompt tokens processed, reused ones not included
-    pub prompt_s: f64,            // (old)
-    pub out_tokens: u64,          // (old)
-    pub gen_s: f64,               // (old)
-    pub total_s: f64,             // (old)
-    pub gen_tps: Option<f64>,     // (old)
+    pub time: String,            // (old) local "YYYY-MM-DDTHH:MM:SS", when it ended
+    pub ts: f64,                 // (old) unix seconds, when it ended
+    pub model: String,           // (old)
+    pub profile: Option<String>, // (old)
+    pub prompt_tokens: u64,      // (old) NEW prompt tokens processed, reused ones not included
+    pub prompt_s: f64,           // (old)
+    pub out_tokens: u64,         // (old)
+    pub gen_s: f64,              // (old)
+    pub total_s: f64,            // (old)
+    pub gen_tps: Option<f64>,    // (old)
     pub id: i64,
-    pub project: Option<String>, pub run_id: Option<i64>, pub engine: String,
+    pub project: Option<String>,
+    pub run_id: Option<i64>,
+    pub engine: String,
     pub task: Option<i64>,
     pub status: CallStatus,
     /// Why it was not `ok`, in plain words plus the server's own text.
@@ -77,8 +79,10 @@ pub struct Call {
     pub reused_tokens: u64,
     pub n_ctx: Option<u64>,
     /// First-token time in ms. Exact through the gateway; otherwise prompt time, without waiting time.
-    pub ttft_ms: Option<f64>, pub ttft_exact: bool,
-    pub draft_tokens: Option<u64>, pub draft_accepted: Option<u64>,
+    pub ttft_ms: Option<f64>,
+    pub ttft_exact: bool,
+    pub draft_tokens: Option<u64>,
+    pub draft_accepted: Option<u64>,
     pub source: CallSource,
     /// True when the call ended while the dashboard was closed and was read from the log later.
     pub caught_up: bool,
@@ -90,11 +94,32 @@ impl Default for Call {
     /// A row without `tokens_known` was written before there was one, and its counts are real.
     fn default() -> Self {
         Self {
-            time: String::new(), ts: 0.0, model: String::new(), profile: None, prompt_tokens: 0, prompt_s: 0.0,
-            out_tokens: 0, gen_s: 0.0, total_s: 0.0, gen_tps: None, id: 0, project: None, run_id: None,
-            engine: String::new(), task: None, status: CallStatus::default(), reason: None, reused_tokens: 0,
-            n_ctx: None, ttft_ms: None, ttft_exact: false, draft_tokens: None, draft_accepted: None,
-            source: CallSource::default(), caught_up: false, tokens_known: true,
+            time: String::new(),
+            ts: 0.0,
+            model: String::new(),
+            profile: None,
+            prompt_tokens: 0,
+            prompt_s: 0.0,
+            out_tokens: 0,
+            gen_s: 0.0,
+            total_s: 0.0,
+            gen_tps: None,
+            id: 0,
+            project: None,
+            run_id: None,
+            engine: String::new(),
+            task: None,
+            status: CallStatus::default(),
+            reason: None,
+            reused_tokens: 0,
+            n_ctx: None,
+            ttft_ms: None,
+            ttft_exact: false,
+            draft_tokens: None,
+            draft_accepted: None,
+            source: CallSource::default(),
+            caught_up: false,
+            tokens_known: true,
         }
     }
 }
