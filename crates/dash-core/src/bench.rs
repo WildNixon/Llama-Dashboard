@@ -12,8 +12,10 @@ use crate::{
 };
 use dash_data::bench as rules;
 use dash_types::*;
+use futures_util::FutureExt;
 use serde::{Deserialize, Serialize};
 use std::{
+    panic::AssertUnwindSafe,
     path::PathBuf,
     time::{Duration, Instant},
 };
@@ -231,7 +233,11 @@ impl App {
         let failed = tokio::select! {
             biased;
             () = cancel.cancelled() => None,
-            r = self.measure_all(t, variants, how, &mut before) => Some(r.err().map(|f| f.error)),
+            r = AssertUnwindSafe(self.measure_all(t, variants, how, &mut before)).catch_unwind() => Some(match r {
+                Ok(r) => r.err().map(|f| f.error),
+                // A fault of ours is no reason to leave the test's server running.
+                Err(_) => Some("The speed test broke off because of a fault in the dashboard. logs/launcher.log may say more.".into()),
+            }),
         };
         self.bench_step("Putting the original setup back");
         if let Err(f) = self.put_back(&before).await {

@@ -1,8 +1,8 @@
 //! Starting, stopping and adopting llama-server, and loading models. Everything here runs inside the supervisor's
 //! queue, except the reading helpers.
 use crate::{
-    app::{Act, App, Fail},
-    live::Active,
+    app::{Act, App, Fail, lock},
+    live::{Active, Live},
     util,
 };
 use dash_engine::client::HttpError;
@@ -16,6 +16,8 @@ use std::{
 
 /// Where the server's `ProcId` is stored.
 const SERVER: &str = "server";
+/// Set while a server is started whose pid is not on record yet.
+pub(crate) const STARTING: &str = "starting";
 const START_LIMIT: Duration = Duration::from_secs(45);
 /// The user's Stop has to answer within 5 s, with time left to read the new state.
 pub const STOP_LIMIT: Duration = Duration::from_millis(3800);
@@ -101,6 +103,7 @@ impl App {
         if let Ok(text) = serde_json::to_string(&id) {
             self.store(move |s| s.set(SERVER, Some(&text)));
         }
+        self.store(|s| s.set(STARTING, None));
     }
 
     /// Finds the server a former dashboard left running, and what was set up on it.
@@ -108,12 +111,17 @@ impl App {
         let ours: Option<u32> = std::fs::read_to_string(self.pid_path())
             .ok()
             .and_then(|t| t.trim().parse().ok());
+        // One that died before the pid was on record: whatever comes up on our port then is ours too.
+        let unrecorded =
+            ours.is_none() && matches!(self.db.run(|s| s.get(STARTING)).await, Ok(Some(_)));
         // A dashboard that died while starting the server left one that will answer soon.
         let begun = Instant::now();
-        while let Some(pid) = ours
-            && begun.elapsed() < Duration::from_secs(10)
+        while begun.elapsed() < Duration::from_secs(10)
             && !self.router_alive(Duration::from_millis(1500)).await
-            && self.is_llama(pid).await
+            && match ours {
+                Some(pid) => self.is_llama(pid).await,
+                None => unrecorded && self.one_is_starting().await,
+            }
         {
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
@@ -150,10 +158,21 @@ impl App {
                 l.exe = a.cmd.first().cloned().unwrap_or_default();
                 l.active = Some(a);
             }
-            l.foreign = ours != Some(pid);
+            l.foreign = ours != Some(pid) && !unrecorded;
         }
         self.adopt(id);
         self.live().responsive = answers;
+    }
+
+    /// Whether some llama-server runs that does not listen anywhere yet.
+    async fn one_is_starting(&self) -> bool {
+        let look = |s: &dyn Platform| {
+            let (all, listeners) = (s.processes()?, s.listeners()?);
+            let listens = |pid: u32| listeners.values().any(|p| *p == pid);
+            let mut found = all.values().filter(|p| s.is_llama(&p.name));
+            Some(found.any(|p| !listens(p.pid)))
+        };
+        self.os(look).await.flatten() == Some(true)
     }
 
     /// The server we started, if it is still that very process. It may be silent for long, for example while it reads
@@ -287,11 +306,21 @@ impl App {
             l.starts += 1;
             l.starts
         };
+        // On record before the process is there, in case the dashboard dies before the pid is.
+        let noted = self.db.run(|s| s.set(STARTING, Some("1"))).await;
+        if let Err(e) = noted {
+            self.log(&format!("dash.db: {e:#}"));
+        }
         let (exe, args, log) = (spec.exe.clone(), cmd.clone(), self.server_log());
         // The pid is recorded inside the blocking call: an action cut short here must not lose a process it started.
         let app = self.arc();
         let spawned = self
             .os(move |s| {
+                let _turn = lock(&app.spawning);
+                let wanted = |l: &Live| l.phase == Phase::Starting && l.starts == this_start;
+                if !wanted(&app.live()) {
+                    return None;
+                }
                 let cwd = exe.parent().map(PathBuf::from).unwrap_or_default();
                 let r = s.spawn(&dash_platform::Spawn {
                     exe: &exe,
@@ -302,7 +331,7 @@ impl App {
                 if let Ok(id) = &r {
                     let mut l = app.live();
                     // Stop may have come while the program was being started.
-                    if l.phase == Phase::Starting && l.starts == this_start {
+                    if wanted(&l) {
                         l.set_server(*id);
                         l.started_at = Some(util::now());
                         drop(l);
@@ -310,11 +339,20 @@ impl App {
                     } else {
                         drop(l);
                         s.kill(*id, true);
+                        app.store(|s| s.set(STARTING, None));
+                        // Whoever waits for this wants the port free.
+                        let begun = Instant::now();
+                        while !still_there(s, &[*id]).is_empty()
+                            && begun.elapsed() < Duration::from_secs(1)
+                        {
+                            std::thread::sleep(Duration::from_millis(5));
+                        }
                     }
                 }
-                r
+                Some(r)
             })
-            .await;
+            .await
+            .flatten();
         let id = match spawned {
             Some(Ok(id)) => id,
             other => {
@@ -371,6 +409,15 @@ impl App {
     pub(crate) async fn stop_server(&self, limit: Duration) -> Act<bool> {
         let port = self.cfg.router_port;
         let begun = Instant::now();
+        // A start that was cut short may be about to record its process. From here on it ends that process instead:
+        // forgotten, it would take the port from the next server.
+        {
+            let mut l = self.live();
+            if l.phase == Phase::Starting && l.server().is_none() {
+                l.phase = Phase::Stopped;
+            }
+        }
+        self.spawn_over().await;
         let known = self.live().server();
         let mut server = match known {
             Some(id) => self

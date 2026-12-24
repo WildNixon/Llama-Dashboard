@@ -406,7 +406,7 @@ async fn the_advice_of_a_speed_test_can_be_pasted() {
 async fn a_speed_test_can_be_cancelled_from_its_first_moment() {
     let d = Dash::new(json!({})).await;
     d.act("/api/profile/apply", json!({"name": "small2"})).await;
-    for wait in [0, 0, 0, 5, 5, 50, 500] {
+    for wait in [0, 0, 5, 5, 50, 80, 110, 140, 170, 500] {
         let more = json!({"confirm": true, "n_predict": 4000, "repeats": 9});
         d.act("/api/bench/start", bench(more)).await;
         tokio::time::sleep(Duration::from_millis(wait)).await;

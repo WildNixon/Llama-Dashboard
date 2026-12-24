@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use std::{
     collections::HashMap,
     sync::{
-        Arc,
+        Arc, Mutex,
         atomic::{AtomicBool, Ordering},
     },
     time::{Duration, Instant},
@@ -250,9 +250,28 @@ async fn three_failed_restarts() {
 struct SometimesBlind {
     system: Arc<dyn Platform>,
     blind: AtomicBool,
+    /// What it started.
+    started: Mutex<Vec<ProcId>>,
+    /// How long it takes to say that a program was started.
+    slow_ms: u64,
 }
 
 impl SometimesBlind {
+    fn new(slow_ms: u64) -> Arc<Self> {
+        Arc::new(Self {
+            system: dash_platform::native(),
+            blind: AtomicBool::new(false),
+            started: Mutex::default(),
+            slow_ms,
+        })
+    }
+
+    fn alive(&self) -> Vec<ProcId> {
+        let started = self.started.lock().unwrap();
+        let runs = |id: &&ProcId| self.system.process(id.pid).is(id) != Some(false);
+        started.iter().filter(runs).copied().collect()
+    }
+
     fn sees(&self) -> Option<()> {
         (!self.blind.load(Ordering::Relaxed)).then_some(())
     }
@@ -272,7 +291,10 @@ impl Platform for SometimesBlind {
         self.system.is_llama(name)
     }
     fn spawn(&self, s: &Spawn) -> anyhow::Result<ProcId> {
-        self.system.spawn(s)
+        let id = self.system.spawn(s)?;
+        self.started.lock().unwrap().push(id);
+        std::thread::sleep(Duration::from_millis(self.slow_ms));
+        Ok(id)
     }
     fn exit_code(&self, pid: u32) -> Option<i64> {
         self.system.exit_code(pid)
@@ -297,10 +319,7 @@ impl Platform for SometimesBlind {
 async fn a_failed_look_at_the_processes_is_not_a_crash() {
     let d = Dash::folder(json!({}));
     d.project("one", "allow_unattended = true", "");
-    let system = Arc::new(SometimesBlind {
-        system: dash_platform::native(),
-        blind: AtomicBool::new(false),
-    });
+    let system = SometimesBlind::new(0);
     d.inside(|_| {}, system.clone()).await;
     let id = d.leased("one", json!({"ttl_s": 60})).await;
     let pid = d.pid().await;
@@ -317,6 +336,80 @@ async fn a_failed_look_at_the_processes_is_not_a_crash() {
     // A real end is still seen, by a look at the process itself.
     kill(pid);
     d.lease_is(&id, "failed").await;
+}
+
+/// A start is cut short while the system still starts the program, by Stop and by whoever gives up the lease. The program
+/// must not live on unknown: it would hold the port and the card.
+#[tokio::test]
+async fn a_start_that_is_cut_short_leaves_no_server() {
+    for slow_ms in [0, 300] {
+        let d = Dash::folder(json!({}));
+        d.project("one", "allow_unattended = true", "");
+        let system = SometimesBlind::new(slow_ms);
+        d.inside(|_| {}, system.clone()).await;
+        for wait in [0, 5, 10, 15, 20, 30, 40, 60, 90, 130, 200] {
+            let what = format!("spawn {slow_ms} ms, stopped after {wait} ms");
+            let start = async {
+                if wait % 20 == 0 {
+                    d.post("/api/server/start", json!({})).await
+                } else {
+                    d.post("/api/profile/apply", json!({"name": "small2"}))
+                        .await
+                }
+            };
+            let press = async {
+                tokio::time::sleep(Duration::from_millis(wait)).await;
+                stop(&d).await;
+                assert_eq!(system.alive(), [], "{what}");
+            };
+            tokio::join!(start, press);
+            // Nor does one come up later.
+            tokio::time::sleep(Duration::from_millis(slow_ms + 50)).await;
+            assert_eq!(system.alive(), [], "{what}, later");
+            assert!(!port_open(d.router), "{what}");
+
+            let id = d.ask("one", json!({})).await["id"].clone();
+            tokio::time::sleep(Duration::from_millis(wait)).await;
+            d.act("/api/lease/release", json!({"id": id})).await;
+            let s = d.act("/api/server/start", json!({})).await;
+            let left: Vec<u32> = system.alive().iter().map(|p| p.pid).collect();
+            assert_eq!(json!(left), json!([s["pid"]]), "{what}: released");
+            stop(&d).await;
+        }
+    }
+}
+
+/// The dashboard was killed after it started the server and before the pid was on record.
+#[tokio::test]
+async fn a_server_nobody_recorded_is_found_again() {
+    let mut d = Dash::new(json!({})).await;
+    d.act("/api/server/start", json!({})).await;
+    d.act("/api/server/stop", json!({})).await;
+    d.kill_dashboard();
+    d.sql("INSERT OR REPLACE INTO kept(key, value) VALUES ('starting', '1')");
+    d.fake(json!({"slow_start_ms": 1500}));
+    let mut lost = std::process::Command::new(d.path(&program("fake-llama-server")))
+        .args(["--host", "127.0.0.1", "--port", &d.router.to_string()])
+        .args([
+            "--models-preset",
+            &d.path("models.ini").display().to_string(),
+        ])
+        .env("FAKE_LLAMA_CONFIG", d.path("fake.json"))
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    d.launch().await;
+    let s = d
+        .state_where("the first reading", 15, |s| s["ready"] == true)
+        .await;
+    assert_eq!(
+        (&s["server"]["phase"], &s["server"]["pid"]),
+        (&json!("running"), &json!(lost.id()))
+    );
+    stop(&d).await;
+    assert!(lost.try_wait().unwrap().is_some());
 }
 
 /// A server can be silent for long, for example while it reads a large prompt.
