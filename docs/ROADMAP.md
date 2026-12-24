@@ -13,7 +13,7 @@
 | **R0 Same as today** | The Rust program replaces the Python one | BASE-01–03, PORT-01–04 | M1, M2 | done |
 | **R1 Trustworthy** | True numbers, many projects, safe overnight | DATA-01–05, PROJ-01–06, NIGHT-01–04 | M3, M4, M5 | done |
 | **R2 Complete** | New page, diagnosis, speed, engines, lab | PAGE-01–04, DIAG-01–06, ENG-01–02, LAB-01 | M6, M7, M8 | done |
-| **1.0 Proven** | Shown to work on the user's PC | every P0; DOC-01 | M10, M11, M9 | M10 done; M11 is being built; M9 waits for the user's PC |
+| **1.0 Proven** | Shown to work on the user's PC | every P0; DOC-01 | M10, M11, M9 | M10 done; M11 done; M9 waits for the user's PC |
 
 ## Milestones
 
@@ -76,8 +76,8 @@
 | CLEAN-02 | P0 | PASS | M10 | optimize: measured before and after for idle CPU, memory, page size, start time and history speed; a change that measures no better is taken out (lane G10) |
 | CLEAN-03 | P0 | PASS | M10 | prune: unused files, dependencies, settings and docs gone; `launcher.py` and its tests stay until PC-01 passes (lane G10) |
 | CLEAN-04 | P0 | PASS | M10 | nothing broke: G1 to G8 all pass again on the cleaned program (lane G10) |
-| SETUP-01 | P0 | Building | M11 | the zip has an installer: it puts the dashboard into the folder of the old one or a new one, as an app with shortcuts and an icon, and never overwrites settings, history or a changed project file |
-| SETUP-02 | P0 | Building | M11 | the installer also updates, goes back to the version before, and uninstalls; loaded models go on running, and nothing is changed when a file cannot be replaced |
+| SETUP-01 | P0 | PASS | M11 | the zip has an installer: it puts the dashboard into the folder of the old one or a new one, as an app with shortcuts and an icon, and never overwrites settings, history or a changed project file |
+| SETUP-02 | P0 | PASS | M11 | the installer also updates, goes back to the version before, and uninstalls; loaded models go on running, and nothing is changed when a file cannot be replaced |
 | PC-01 | P0 | Planned | M9 | the 19 checks pass 10 times in a row on the user's PC |
 | PC-02 | P0 | Planned | M9 | fit estimate within 10% on 4 real models |
 | PC-03 | P0 | Planned | M9 | 3 nights of real projects with no lost call |
@@ -104,3 +104,4 @@
 - 2026-12-24: M1 to M8 reached: G1 to G8 each PASS on a counted run between efc6971 and 09e72c5 of this branch, graded by lanes of the independent grader. On a stand-in for llama-server and two real CPU builds; nothing here has run on a graphics card or on the user's PC. M10 starts.
 - 2026-12-24: M10 reached: G1 to G8 counted again on the cleaned program (38ae83d), then G10, all PASS. One counted G1 run before that failed on a port two tests shared; it stays in the series. After it only what is made for Windows changed: the check of the finished program on GitHub, the folder to download, and a build without the Visual C++ runtime. That program is the release candidate. The steps on the user's PC: [first-run.md](guide/first-run.md).
 - 2026-12-24: M11 added before the PC run, on the user's words: "lets build an installer/updater to package with the zip with it also installing these as an app and creating a short cut."
+- 2026-12-24: M11 reached on GitHub's Windows machine (run 51626001702): installed over an old dashboard's folder, started from the shortcut, updated while it ran, taken back, uninstalled. Its settings and an edited project file stayed as they were. A review by someone who did not write it gave 12 findings; 11 led to changes in the program, and the second Windows warning is described in the guide. Not shown there: an update straight from GitHub with `gh`, and the user's own PC.
