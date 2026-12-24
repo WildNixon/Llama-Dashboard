@@ -294,6 +294,7 @@ impl App {
             draft_accepted: c.draft_accepted,
             source: CallSource::Log,
             caught_up: first && ts < self.booted,
+            tokens_known: c.tokens_known,
             ..Call::default()
         };
         drop(l);

@@ -120,8 +120,11 @@ fn a_tree_is_seen_and_ended() {
     assert_eq!(platform.exit_code(parent), None);
 
     platform.kill(parent, true);
-    let processes = platform.processes();
-    assert!(!processes.contains_key(&parent) && !processes.contains_key(&child));
+    // Windows can list a process for a moment after it has ended.
+    until("both are gone", || {
+        let processes = platform.processes();
+        !processes.contains_key(&parent) && !processes.contains_key(&child)
+    });
     assert!(!platform.listeners().contains_key(&port));
     until("the exit code is there", || {
         platform.exit_code(parent).is_some()
@@ -140,7 +143,9 @@ fn killing_without_the_tree_leaves_the_child() {
     platform.kill(parent, false);
     assert!(platform.processes().contains_key(&child));
     platform.kill(child, true);
-    assert!(!platform.processes().contains_key(&child));
+    until("the child is gone", || {
+        !platform.processes().contains_key(&child)
+    });
     let _ = std::fs::remove_dir_all(dir);
 }
 

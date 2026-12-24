@@ -81,7 +81,11 @@ async fn too_long_is_rejected_and_a_full_context_truncates() {
         (status, &body["truncated"], &body["tokens_predicted"]),
         (200, &json!(true), &json!(12))
     );
-    assert!(fake.log().contains("n_tokens = 511, truncated = 1"));
+    // The router passes its child's lines on a moment after the answer.
+    fake.until("the log has the end of the call", async || {
+        fake.log().contains("n_tokens = 511, truncated = 1")
+    })
+    .await;
     let states: Vec<Value> = fake
         .ledger()
         .await

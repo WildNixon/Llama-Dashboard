@@ -367,3 +367,18 @@ fn a_damaged_saved_state_is_an_error() {
         LogParser::restore(&serde_json::json!({"offset": 5, "state": {"processes": 7}})).is_err()
     );
 }
+
+/// A call that broke off has no timing lines, so 0 tokens would be a lie. One that never got a slot used none.
+#[test]
+fn counts_that_the_log_does_not_have_are_not_known() {
+    let mut unknown = 0;
+    for name in FILES {
+        for c in calls(&LogParser::new(0).push(&bytes(name))) {
+            let waited = c.reason.as_deref().is_some_and(|r| r.ends_with("waited"));
+            let broke_off = matches!(c.status, CallStatus::Cancelled | CallStatus::Error);
+            assert_eq!(c.tokens_known, !broke_off || waited, "{name}: {c:?}");
+            unknown += usize::from(!c.tokens_known);
+        }
+    }
+    assert!(unknown >= 9, "{unknown}");
+}

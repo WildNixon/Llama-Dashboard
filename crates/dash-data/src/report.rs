@@ -119,7 +119,18 @@ fn tiles(h: &mut String, run: &Run) {
         (
             "Tokens written",
             thousands(s.out_tokens),
-            format!("{} prompt tokens read", thousands(s.prompt_tokens)),
+            match s.unknown_tokens {
+                0 => format!("{} prompt tokens read", thousands(s.prompt_tokens)),
+                n => format!(
+                    "{} prompt tokens read; not known for {} that broke off",
+                    thousands(s.prompt_tokens),
+                    if n == 1 {
+                        "1 call".into()
+                    } else {
+                        format!("{} calls", thousands(n))
+                    }
+                ),
+            },
             false,
         ),
         (

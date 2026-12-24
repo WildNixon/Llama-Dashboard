@@ -164,7 +164,7 @@ fn summarise(calls: &[Call]) -> RunSummary {
     let sum = |f: fn(&ModelSummary) -> u64| by_model.iter().map(f).sum::<u64>();
     let mut slowest: Vec<&Call> = calls
         .iter()
-        .filter(|c| c.status != CallStatus::Rejected && c.total_s > 0.0)
+        .filter(|c| stats::counts(c) && c.total_s > 0.0)
         .collect();
     slowest.sort_by(|a, b| b.total_s.total_cmp(&a.total_s));
     RunSummary {
@@ -180,6 +180,7 @@ fn summarise(calls: &[Call]) -> RunSummary {
         tps_p50: stats::percentile(&speeds(calls), 50.0),
         ttft_p50_ms: stats::percentile(&first_tokens(calls), 50.0),
         ttft_p95_ms: stats::percentile(&first_tokens(calls), 95.0),
+        unknown_tokens: calls.iter().filter(|c| !c.tokens_known).count() as u64,
         slowest: slowest.into_iter().take(SLOWEST).cloned().collect(),
         by_model,
         ..Default::default()
@@ -190,16 +191,15 @@ fn speeds<'a>(calls: impl IntoIterator<Item = &'a Call>) -> Vec<f64> {
     calls.into_iter().filter_map(stats::output_speed).collect()
 }
 
-/// A refused call never had a first token.
 fn first_tokens<'a>(calls: impl IntoIterator<Item = &'a Call>) -> Vec<f64> {
     calls
         .into_iter()
-        .filter(|c| c.status != CallStatus::Rejected)
+        .filter(|c| stats::counts(c))
         .filter_map(|c| c.ttft_ms)
         .collect()
 }
 
-/// One summary for each model, by name. Tokens of refused calls were never processed and are left out.
+/// One summary for each model, by name. Refused calls and those with unknown counts are only counted.
 pub(super) fn by_model(calls: &[Call]) -> Vec<ModelSummary> {
     let mut groups: BTreeMap<&str, Vec<&Call>> = BTreeMap::new();
     for c in calls {
@@ -211,7 +211,7 @@ pub(super) fn by_model(calls: &[Call]) -> Vec<ModelSummary> {
             let sum = |f: fn(&Call) -> u64| {
                 calls
                     .iter()
-                    .filter(|c| c.status != CallStatus::Rejected)
+                    .filter(|c| stats::counts(c))
                     .map(|c| f(c))
                     .sum::<u64>()
             };
