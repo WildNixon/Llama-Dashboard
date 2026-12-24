@@ -51,21 +51,38 @@ fn row(c: Call) -> impl IntoView {
         .flatten()
         .collect::<Vec<_>>()
         .join(" · ");
+    let known = c.tokens_known;
+    let tokens = move |n: u64| words::tokens(known, n);
+    // The log gives no times either for a call that broke off.
+    let secs = move |s: f64| {
+        if known || s > 0.0 {
+            format!("{s:.2}")
+        } else {
+            words::NOT_KNOWN.to_owned()
+        }
+    };
+    let why = (!known).then(|| words::why_not_known(c.status));
+    let speed = if known {
+        c.gen_tps.filter(|t| *t > 0.0).map(fmt::short)
+    } else {
+        Some(words::NOT_KNOWN.to_owned())
+    };
     view! {
-        <tr class:refused=bad data-status=word>
+        <tr class:refused=bad class:lost=!known data-status=word>
             <td class="mono" data-label="Time">{c.time.replace('T', " ")}</td>
             <td class="name" data-label="Model">{c.model}<span class="under dim">{more}</span></td>
             <td data-label="Result">
                 <span class=format!("say {look}")>{shown}</span>
                 {c.reason.map(|r| view! { <span class="under">{r}</span> })}
+                {why.map(|w| view! { <span class="under">{w}</span> })}
             </td>
-            <td class="num" data-label="Prompt tokens">{fmt::count(c.prompt_tokens)}</td>
-            <td class="num" data-label="Reused">{fmt::count(c.reused_tokens)}</td>
-            <td class="num" data-label="Prompt s">{format!("{:.2}", c.prompt_s)}</td>
-            <td class="num" data-label="Output tokens">{fmt::count(c.out_tokens)}</td>
-            <td class="num" data-label="Output s">{format!("{:.2}", c.gen_s)}</td>
-            <td class="num" data-label="Total s">{format!("{:.2}", c.total_s)}</td>
-            <td class="num" data-label="tok/s">{c.gen_tps.map(fmt::short)}</td>
+            <td class="num" data-label="Prompt tokens">{tokens(c.prompt_tokens)}</td>
+            <td class="num" data-label="Reused">{tokens(c.reused_tokens)}</td>
+            <td class="num" data-label="Prompt s">{secs(c.prompt_s)}</td>
+            <td class="num" data-label="Output tokens">{tokens(c.out_tokens)}</td>
+            <td class="num" data-label="Output s">{secs(c.gen_s)}</td>
+            <td class="num" data-label="Total s">{secs(c.total_s)}</td>
+            <td class="num" data-label="tok/s">{speed}</td>
         </tr>
     }
 }

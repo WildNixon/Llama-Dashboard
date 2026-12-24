@@ -13,7 +13,10 @@ pub fn Profiles() -> impl IntoView {
     let app = app();
     let f = app.forms;
     let names = app.pick(|s| s.profile.names.clone());
-    let active = app.pick(|s| s.profile.active.clone());
+    let active = app.pick(|s| {
+        let named = s.profile.active.as_deref();
+        words::meant(s, named).or(named.map(str::to_owned))
+    });
     let options = Memo::new(move |_| {
         names.with(|all| {
             let twice = |n: &str| all.iter().filter(|p| p.name == n).count() > 1;
@@ -33,11 +36,8 @@ pub fn Profiles() -> impl IntoView {
     Effect::new(move |_| {
         let on = active.get();
         if f.profile.with_untracked(String::is_empty)
-            && let Some(p) = names.with(|all| {
-                all.iter()
-                    .map(words::profile_key)
-                    .find(|k| words::is_profile(on.as_deref(), k))
-            })
+            && let Some(p) =
+                on.filter(|on| names.with(|all| all.iter().any(|p| words::profile_key(p) == *on)))
         {
             f.profile.set(p);
         }
@@ -75,8 +75,8 @@ pub fn Profiles() -> impl IntoView {
 pub fn ProfileButtons(#[prop(into)] key: Signal<String>) -> impl IntoView {
     let app = app();
     let applying = app.pick(|s| s.profile.applying.clone());
-    let this =
-        Memo::new(move |_| applying.with(|a| key.with(|k| words::is_profile(a.as_deref(), k))));
+    let meant = app.pick(|s| words::meant(s, s.profile.applying.as_deref()));
+    let this = Memo::new(move |_| meant.with(|m| key.with(|k| m.as_ref() == Some(k))));
     let slot = Signal::derive(move || slot_of(&key.get()));
     let id = Signal::derive(move || Some(key.get()));
     let blocked = Signal::derive(move || {

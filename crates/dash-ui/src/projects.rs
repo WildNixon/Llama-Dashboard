@@ -146,7 +146,8 @@ fn ProfilePart(owner: String, name: String, project: Memo<Project>) -> impl Into
         })
     });
     let mine = key.clone();
-    let on = app.pick(move |s| words::is_profile(s.profile.active.as_deref(), &mine));
+    let on =
+        app.pick(move |s| words::meant(s, s.profile.active.as_deref()).as_ref() == Some(&mine));
     let fit_key = StoredValue::new(format!("profile:{key}"));
     let body = json!({"profile": key.clone()});
     view! {

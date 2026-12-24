@@ -134,6 +134,7 @@ td:first-child, th:first-child { padding-left: 0; }
 td:last-child, th:last-child { padding-right: 0; }
 .num { text-align: right; font-variant-numeric: tabular-nums; }
 td.num { white-space: nowrap; }
+tr.lost .num { white-space: normal; } /* "not known" is wider than the numbers it stands for */
 td.name { overflow-wrap: anywhere; font-weight: 600; min-width: 160px; }
 td.act { text-align: right; }
 td.act .note { max-width: 440px; margin-left: auto; }

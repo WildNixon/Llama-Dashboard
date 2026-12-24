@@ -206,7 +206,7 @@ fn Live(id: String) -> impl IntoView {
                 fmt::mem(spill)
             )
         });
-        let limit = m.speed.as_ref().map(|s| {
+        let limit = m.speed.as_ref().filter(|s| s.last_tps > 0.0).map(|s| {
             format!(
                 "Last call ran at {}% of the most this card's memory allows ({} of {} tok/s).",
                 fmt::short(s.percent.round()),
@@ -245,8 +245,7 @@ fn stats(s: Stats, silent: bool, aged: bool) -> impl IntoView {
     let now = match (old, s.busy) {
         (true, _) => "not known".to_owned(),
         (_, 0) => "idle".into(),
-        _ if s.tps_live > 0.0 => format!("{} tok/s", fmt::short(s.tps_live)),
-        _ => "no output yet".into(),
+        _ => words::output_now(&s),
     };
     let last = if s.tps_avg > 0.0 {
         format!("{} tok/s", fmt::short(s.tps_avg))
@@ -296,11 +295,7 @@ fn slot(s: Slot) -> impl IntoView {
             let left = s.remaining.filter(|r| *r >= 0).map_or(String::new(), |r| {
                 format!(", at most {} more", fmt::count(r as u64))
             });
-            format!(
-                "{} tok{left} · {} tok/s · ",
-                fmt::count(s.decoded),
-                fmt::short(s.tps)
-            )
+            format!("{}{left} · ", words::slot_output(&s))
         }
         _ => String::new(),
     };
@@ -442,14 +437,16 @@ fn WatchedRow(port: u16) -> impl IntoView {
         let Some(st) = w.stats.filter(|_| w.up && w.llama) else {
             return String::new();
         };
-        if st.busy > 0 {
+        if !st.slots_ok {
+            "It does not tell what it is doing. It may be reading a long prompt.".to_owned()
+        } else if st.busy > 0 {
             format!(
-                "{}/{} slots busy · {} tok/s",
+                "{}/{} slots busy · {}",
                 st.busy,
                 st.slots.len(),
-                fmt::short(st.tps_live)
+                words::output_now(&st)
             )
-        } else if st.slots_ok {
+        } else {
             let last = if st.tps_avg > 0.0 {
                 format!(" · last call {} tok/s", fmt::short(st.tps_avg))
             } else {
@@ -459,8 +456,6 @@ fn WatchedRow(port: u16) -> impl IntoView {
                 "{} idle{last}",
                 fmt::plural(st.slots.len(), "slot", "slots")
             )
-        } else {
-            String::new()
         }
     };
     view! {
