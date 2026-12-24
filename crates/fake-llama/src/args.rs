@@ -79,6 +79,7 @@ const ROUTER_ONLY: &[&str] = &[
     "models-preset",
     "models-max",
     "models-dir",
+    "models-memory-margin",
     "models-autoload",
     "no-models-autoload",
     "host",

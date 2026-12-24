@@ -107,3 +107,93 @@ async fn a_spill_is_a_finding_and_a_notice() {
             .await;
     }
 }
+
+#[tokio::test]
+async fn the_last_minutes_of_a_model() {
+    for build in ["b9524", "b13681"] {
+        let d = Dash::new(json!({"extra_args": ["--models-memory-margin", "1024"]})).await;
+        d.fake(json!({"build": build, "gen_tps": 60, "draft_accept": 0.5}));
+        d.act("/api/profile/apply", json!({"name": "small"})).await;
+        // One slot, so the second has to wait about 2 s.
+        let both = async { tokio::join!(d.generate(A, 40, 120), d.generate(A, 40, 120)) };
+        let watch = d.state_where("a queue", 8, |s| {
+            let m = find(&s["models"], "id", A);
+            let slot = &m["stats"]["slots"][0];
+            m["stats"]["waits"]["now"].is_number()
+                && slot["phase"] == "writing"
+                && slot["params"]["n_predict"] == 120
+        });
+        tokio::join!(both, watch);
+        d.until("the end of both", 5, async || {
+            let s = &d.model(A).await["stats"];
+            // Two calls and the test generation before them.
+            let read = s["tokens_out"].as_u64() > Some(240) && s["busy"] == 0;
+            read && d.calls().await.iter().filter(|c| c["model"] == A).count() == 3
+        })
+        .await;
+        let m = d.model(A).await;
+        let s = &m["stats"];
+        assert!(s["waits"]["now"].is_null(), "{s}");
+        let longest = s["waits"]["longest"].as_f64().unwrap();
+        assert!((0.9..4.0).contains(&longest), "{s}");
+        let truth = d.ledger();
+        let sum = |k: &str| -> u64 {
+            let ours = truth.iter().filter(|r| r["model"] == A);
+            ours.filter_map(|r| r[k].as_u64()).sum()
+        };
+        assert_eq!(s["drafted"], sum("draft"), "{build}: {s}");
+        assert_eq!(s["draft_accepted"], sum("draft_accepted"), "{build}: {s}");
+        assert_eq!(s["ctx_peak"], 159, "{build}: {s}");
+        assert!(s["busy_per_decode"].as_f64() >= Some(1.0), "{build}: {s}");
+        let slot = &s["slots"][0];
+        assert_eq!(
+            (&slot["phase"], &slot["params"]),
+            (&json!("idle"), &json!(null))
+        );
+        if build == "b9524" {
+            assert!(m["memory"].is_null(), "{m}");
+        } else {
+            // 1 MiB of model, 4096 / 32 for its context, 100 to work in.
+            assert_eq!(
+                m["memory"],
+                json!({"status": "measured", "loaded_mib": 229.0, "fixed_mib": 101.0, "mib_per_token": 0.03125})
+            );
+        }
+
+        let h = d.ok("/api/history").await;
+        assert_eq!(h["seconds"], 900);
+        let mine = &h["models"][A];
+        let len = |v: &serde_json::Value| v.as_array().map_or(0, Vec::len);
+        assert!(len(&mine["t"]) >= 3, "{h}");
+        for list in [&mine["tps"], &mine["queued"], &mine["slots"][0]] {
+            assert_eq!(len(list), len(&mine["t"]), "{h}");
+        }
+        let has =
+            |list: &serde_json::Value, v: serde_json::Value| list.as_array().unwrap().contains(&v);
+        assert!(
+            has(&mine["queued"], json!(1)) && has(&mine["slots"][0], json!(2)),
+            "{h}"
+        );
+        assert_eq!(len(&h["models"][B]["slots"]), 2, "{h}");
+
+        let calls = d.calls().await;
+        assert!(
+            calls
+                .iter()
+                .all(|c| c["cached_tokens"] == c["reused_tokens"])
+        );
+        let state = d.state().await;
+        let events = state["events"].as_array().unwrap();
+        assert!(!events.is_empty() && events.len() <= 60);
+        assert!(
+            events
+                .iter()
+                .all(|e| len(e) == 2 && e[0].as_str().unwrap().len() == 8)
+        );
+
+        d.act("/api/models/unload", json!({"model": A})).await;
+        d.until_status(A, "unloaded").await;
+        let h = d.ok("/api/history").await;
+        assert!(h["models"][A].is_null() && !h["models"][B].is_null(), "{h}");
+    }
+}

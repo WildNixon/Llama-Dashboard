@@ -81,7 +81,8 @@ pub async fn estimate(
     out
 }
 
-fn arguments(model_path: &Path, m: &ProfileModel, gpu_layers: i64) -> Vec<String> {
+/// Everything that decides the estimate, as the tool is given it.
+pub fn arguments(model_path: &Path, m: &ProfileModel, gpu_layers: i64) -> Vec<String> {
     let mut args = vec!["-m".into(), model_path.display().to_string()];
     args.extend(["-ngl".into(), gpu_layers.to_string()]);
     let slots = m.slots.filter(|n| *n > 0);

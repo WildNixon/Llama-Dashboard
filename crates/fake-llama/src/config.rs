@@ -33,6 +33,8 @@ pub struct Config {
     /// Share of drafted tokens that is accepted. 0: no drafting.
     pub draft_accept: f64,
     pub crash_after_calls: u64,
+    /// How long `llama-fit-params` takes.
+    pub fit_ms: u64,
 }
 
 /// The last file that could be read, for the moment when a test is halfway through writing a new one.
@@ -106,6 +108,7 @@ impl Config {
             },
             draft_accept: number("draft_accept", 0.0).min(1.0),
             crash_after_calls: number("crash_after_calls", 0.0) as u64,
+            fit_ms: number("fit_ms", 0.0) as u64,
         }
     }
 }

@@ -566,6 +566,40 @@ fn token(t: &Value) -> TokenProbs {
 mod tests {
     use super::*;
 
+    #[test]
+    fn memory_as_the_router_measures_it() {
+        // From a real b13681 without a card: nothing of it is on one.
+        let part = |kind: &str| {
+            json!({"n_ctx": 2048, "devices": [{"kind": kind, "name": "x",
+                "model": 536423424, "context": 75497472, "compute": 74469376}]})
+        };
+        let answer = |kind: &str| {
+            json!({"status": "measured", "min": part(kind), "max": part(kind),
+                "effective": part(kind)})
+        };
+        let host = memory(&answer("host")).unwrap();
+        assert_eq!((host.status.as_str(), host.loaded_mib), ("measured", None));
+        let card = memory(&answer("device")).unwrap();
+        assert_eq!(
+            (card.loaded_mib, card.fixed_mib, card.mib_per_token),
+            (Some(655.0), Some(583.0), Some(72.0 / 2048.0))
+        );
+        let odd = json!({"status": 3, "min": null, "effective": {"devices": [7]}});
+        assert_eq!(memory(&odd).unwrap().status, "unknown");
+        assert_eq!(memory(&Value::Null), None);
+    }
+
+    #[test]
+    fn counters_that_a_build_does_not_have() {
+        let old = parse_metrics("llamacpp:n_tokens_max 74\nllamacpp:n_busy_slots_per_decode 1.5\n");
+        assert_eq!((old.most_held, old.busy_per_decode), (74.0, 1.5));
+        assert_eq!((old.drafted, old.draft_accepted), (None, None));
+        let new = parse_metrics(
+            "llamacpp:spec_decode_num_draft_tokens_total 9\nllamacpp:spec_decode_num_accepted_tokens_total 4\n",
+        );
+        assert_eq!((new.drafted, new.draft_accepted), (Some(9.0), Some(4.0)));
+    }
+
     /// From a real b9524 after 18 prompt tokens, 10 of them reused, and 5 of output.
     #[test]
     fn a_generating_slot() {

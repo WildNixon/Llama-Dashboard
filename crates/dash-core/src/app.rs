@@ -102,6 +102,7 @@ pub struct App {
     pub(crate) models_gate: tokio::sync::Mutex<()>,
     pub(crate) process_gate: tokio::sync::Mutex<()>,
     pub(crate) gateway: crate::gateway::Gateway,
+    pub(crate) estimates: crate::estimates::Estimates,
     /// What went into our own log last, for the page.
     events: Mutex<VecDeque<(String, String)>>,
     pub(crate) awake: AtomicBool,
@@ -158,6 +159,7 @@ impl App {
                 models_gate: Default::default(),
                 process_gate: Default::default(),
                 gateway: Default::default(),
+                estimates: Default::default(),
                 events: Default::default(),
                 awake: AtomicBool::new(false),
                 in_gateway: AtomicUsize::new(0),

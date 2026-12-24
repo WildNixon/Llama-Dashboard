@@ -20,7 +20,12 @@ pub enum FitAsk {
 }
 
 impl App {
+    /// For the page. A request that still waits for its turn gives way to a newer one about the same model or profile.
     pub async fn fit(&self, ask: FitAsk) -> Result<Fit, No> {
+        let what = match &ask {
+            FitAsk::Profile(name) => format!("profile {name}"),
+            FitAsk::Model(m) => format!("model {}", m.id),
+        };
         let t = match ask {
             FitAsk::Profile(name) => self.projects.resolve(&name, None)?,
             FitAsk::Model(m) => Target {
@@ -40,20 +45,28 @@ impl App {
         {
             return Err(format!("Model '{}' is not in models.ini.", m.id).into());
         }
-        Ok(self.estimate(&t).await)
+        let number = self.estimates.ask(&what);
+        self.estimate_while(&t, || self.estimates.is_newest(&what, number))
+            .await
+            .ok_or_else(|| "A newer estimate was asked for, so this one was left out.".into())
     }
 
     /// The estimate for a profile's models together. Never fails: what cannot be worked out is `unknown`.
     pub(crate) async fn estimate(&self, t: &Target) -> Fit {
+        self.estimate_while(t, || true).await.unwrap_or_default()
+    }
+
+    /// None when `wanted` said no before the end.
+    async fn estimate_while(&self, t: &Target, wanted: impl Fn() -> bool) -> Option<Fit> {
         let exe = match (&self.cfg.fit_exe, self.cfg.engine_exe(t.engine.as_deref())) {
             (Some(p), _) => PathBuf::from(p),
             (None, Ok((_, server))) => fit::beside(&server),
             (None, Err(e)) => {
-                return Fit {
+                return Some(Fit {
                     error: Some(e),
                     verdict: "unknown".into(),
                     ..Fit::default()
-                };
+                });
             }
         };
         let known = self.ini().map(|i| i.models()).unwrap_or_default();
@@ -78,7 +91,8 @@ impl App {
                 m.flags.entry(key.clone()).or_insert_with(|| v.clone());
             }
             let path = std::path::Path::new(&k.path);
-            let mut row = fit::estimate(&exe, path, &m.id, &m, self.cfg.default_gpu_layers).await;
+            let layers = self.cfg.default_gpu_layers;
+            let mut row = self.estimates.row(&exe, path, &m, layers, &wanted).await?;
             if row.error.is_none() {
                 // The estimate leaves out the part that reads images, which goes on the card too.
                 let images = k.mmproj.as_ref().and_then(|p| std::fs::metadata(p).ok());
@@ -89,7 +103,7 @@ impl App {
             models.push(row);
         }
         let (card, other) = self.card_and_others();
-        fit::judge(models, card, other, self.cfg.fit_margin_mib)
+        Some(fit::judge(models, card, other, self.cfg.fit_margin_mib))
     }
 
     /// Size of the card, and what programs other than our models use of it.

@@ -1,7 +1,50 @@
 //! Fit, probe, projects, import and the speed test.
 mod common;
 use common::*;
+use futures_util::future::join_all;
 use serde_json::{Value, json};
+use std::time::{Duration, Instant};
+
+/// The page asks for an estimate at every change of a setting.
+#[tokio::test]
+async fn estimates_do_not_pile_up() {
+    let d = Dash::new(json!({})).await;
+    d.fake(json!({"fit_ms": 400}));
+    let ask = |model, ctx| {
+        let body = json!({"model": model, "ctx": ctx, "slots": 1});
+        d.post("/api/fit", body)
+    };
+    let begun = Instant::now();
+    let asked = (1..=12u64).map(|i| async move {
+        tokio::time::sleep(Duration::from_millis(i * 15)).await;
+        ask(A, i * 1024).await.1
+    });
+    let answers = join_all(asked).await;
+    // The first, which was already at it, and the last.
+    let good: Vec<usize> = (0..12).filter(|i| answers[*i]["ok"] == true).collect();
+    assert_eq!(good, [0, 11], "{answers:?}");
+    assert_eq!(answers[11]["models"][0]["context_mib"], 384.0);
+    let why = answers[5]["error"].as_str().unwrap();
+    assert!(why.contains("newer"), "{why}");
+    let took = begun.elapsed().as_millis();
+    assert!((800..1800).contains(&took), "{took} ms");
+
+    // Known by now, for as long as the file stays the same.
+    let begun = Instant::now();
+    for ctx in [1024, 12288, 1024, 12288] {
+        assert_eq!(ask(A, ctx).await.1["ok"], true);
+    }
+    let took = begun.elapsed().as_millis();
+    assert!(took < 300, "{took} ms");
+    std::fs::write(d.path(&format!("models/{A}.gguf")), vec![0u8; 5 << 20]).unwrap();
+    assert_eq!(ask(A, 1024).await.1["models"][0]["model_mib"], 5.0);
+
+    // Other models wait, and are answered.
+    let begun = Instant::now();
+    let (b, c) = tokio::join!(ask(B, 2048), ask(C, 2048));
+    assert_eq!((&b.1["ok"], &c.1["ok"]), (&json!(true), &json!(true)));
+    assert!(begun.elapsed().as_millis() >= 800);
+}
 
 #[tokio::test]
 async fn fit_and_probe() {
