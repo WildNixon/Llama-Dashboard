@@ -6,6 +6,33 @@ use crate::{
 use leptos::{html, prelude::*};
 use wasm_bindgen::JsCast;
 
+/// How long a button that has just changed its meaning takes no click: a second one was meant for the first.
+const SETTLE_MS: u64 = 700;
+
+/// True for a moment after `what` has become something else. None is for "not known yet".
+fn settling(what: impl Fn() -> Option<&'static str> + Send + Sync + 'static) -> RwSignal<bool> {
+    let on = RwSignal::new(false);
+    let turn = StoredValue::new(0_u64);
+    Effect::new(move |before: Option<Option<&'static str>>| {
+        let now = what();
+        if before.flatten().is_some_and(|b| Some(b) != now) {
+            turn.update_value(|t| *t += 1);
+            let mine = turn.get_value();
+            on.set(true);
+            set_timeout(
+                move || {
+                    if turn.try_get_value() == Some(mine) {
+                        on.set(false);
+                    }
+                },
+                std::time::Duration::from_millis(SETTLE_MS),
+            );
+        }
+        now
+    });
+    on
+}
+
 /// A button that sends an action. It stays focusable while it cannot be used, so that keyboard focus is not lost
 /// each time an action starts, and so that pressing it can say why.
 #[component]
@@ -35,7 +62,9 @@ pub fn Act(
         }
         blocked.get()
     });
-    let off = Memo::new(move |_| busy.get() || why.with(Option::is_some));
+    // Stop is where Start was, and Load where Unload was.
+    let new = settling(move || app.state.with(Option::is_some).then(|| act.get()));
+    let off = Memo::new(move |_| busy.get() || new.get() || why.with(Option::is_some));
     view! {
         <button
             type="button"
@@ -48,7 +77,7 @@ pub fn Act(
             aria-label=move || about.get().map(|a| format!("{} {a}", label.get()))
             title=move || why.get().unwrap_or_else(|| title.clone())
             on:click=move |_| {
-                if busy.get_untracked() {
+                if busy.get_untracked() || new.get_untracked() {
                     return;
                 }
                 match why.get_untracked() {
@@ -249,7 +278,7 @@ pub fn Field(
     }
 }
 
-/// A select whose options may change under it. The choice is kept as long as it exists.
+/// A select whose options may change under it. The choice is the user's: when it is missing for a while, the box says so.
 #[component]
 pub fn Choice(
     label: &'static str,
@@ -262,25 +291,30 @@ pub fn Choice(
     #[prop(optional)]
     bare: bool,
 ) -> impl IntoView {
-    // The browser shows the first option when nothing matches. The form must mean what the box shows.
+    // Only a form that holds nothing yet starts with the first option.
     Effect::new(move |_| {
         let first = options.with(|o| {
-            let known = value.with(|v| o.iter().any(|o| o.0 == *v));
-            if known {
-                None
-            } else {
-                o.first().map(|o| o.0.clone())
-            }
+            let start = value.with(String::is_empty) && o.iter().all(|o| !o.0.is_empty());
+            o.first().filter(|_| start).map(|o| o.0.clone())
         });
         if let Some(first) = first {
             value.set(first);
         }
     });
+    let shown = Memo::new(move |_| {
+        let mut all = options.get();
+        value.with(|v| {
+            if !v.is_empty() && all.iter().all(|o| o.0 != *v) {
+                all.push((v.clone(), format!("{v} (not there now)")));
+            }
+        });
+        all
+    });
     view! {
         <label class="field">
             <span class:hidden=bare>{label}</span>
             <select name=name data-field=name on:change=move |e| value.set(event_target_value(&e))>
-                <For each=move || options.get() key=|o| o.clone() let:option>
+                <For each=move || shown.get() key=|o| o.clone() let:option>
                     <option value=option.0.clone() prop:selected={
                         let mine = option.0.clone();
                         move || value.with(|v| *v == mine)

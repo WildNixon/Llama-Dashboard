@@ -119,34 +119,29 @@ pub fn Models() -> impl IntoView {
                     {if counts.with(|c| c[0] == 0) { "No models found. Check models_dir in config.json." } else { "No model matches. Clear the search or pick All." }}
                 </p> })}
             </section>
-            <Panel shown=shown />
+            <Show when=move || !shown.with(String::is_empty)
+                fallback=|| view! { <p class="side card empty">"The settings of a model appear here."</p> }>
+                <Panel shown=shown />
+            </Show>
         </div>
     }
 }
 
-/// The model in the settings panel: the one chosen, or else the first one loaded, or the first.
+/// The model in the settings panel: the one chosen, or else the first one loaded, or the first. Empty without any.
 fn selected(app: App) -> Memo<String> {
     let chosen = app.forms.editing;
-    let shown = Memo::new(move |_| {
-        let want = chosen.get();
-        app.state.with(|s| {
-            let models = s.as_ref().map_or(&[][..], |s| &s.models);
-            want.filter(|w| w == EVERY || models.iter().any(|m| m.id == *w))
-                .or_else(|| {
-                    let on = models.iter().find(|m| m.status == "loaded");
-                    on.or(models.first()).map(|m| m.id.clone())
-                })
-                .unwrap_or(EVERY.into())
-        })
+    let first = app.pick(|s| {
+        let on = s.models.iter().find(|m| m.status == "loaded");
+        on.or(s.models.first()).map(|m| m.id.clone())
     });
-    // From then on it stays, whatever is loaded or unloaded.
+    // From then on it stays, whatever is loaded, unloaded or missing from models.ini for a while.
     Effect::new(move |_| {
-        let now = shown.get();
-        if chosen.with_untracked(|c| c.as_ref() != Some(&now)) {
-            chosen.set(Some(now));
+        let now = first.get();
+        if now.is_some() && chosen.with_untracked(Option::is_none) {
+            chosen.set(now);
         }
     });
-    shown
+    Memo::new(move |_| chosen.get().or_else(|| first.get()).unwrap_or_default())
 }
 
 fn rescanned(v: &Value) -> Option<String> {
@@ -267,9 +262,16 @@ fn typed(ctx: &str, slots: &str) -> Result<(u64, Option<u64>), String> {
 fn Panel(shown: Memo<String>) -> impl IntoView {
     let app = app();
     let f = app.forms;
-    let saved_now = Memo::new(move |_| {
+    let there =
+        app.pick(move |s| shown.with(|id| id == EVERY || s.models.iter().any(|m| m.id == *id)));
+    // Whose settings, and what they are. While the model is missing, what was read last.
+    let read = Memo::new(move |before: Option<&(String, (String, String))>| {
         let id = shown.get();
-        app.state.with(|s| {
+        let last = before.filter(|b| !there.get() && b.0 == id);
+        if let Some(last) = last {
+            return last.clone();
+        }
+        let now = app.state.with(|s| {
             let (ctx, slots) = s.as_ref().map_or((None, None), |s| {
                 if id == EVERY {
                     return (s.defaults.ctx, s.defaults.slots);
@@ -281,8 +283,10 @@ fn Panel(shown: Memo<String>) -> impl IntoView {
                 ctx.unwrap_or(8192).to_string(),
                 slots.map_or("auto".to_owned(), |n| n.to_string()),
             )
-        })
+        });
+        (id, now)
     });
+    let saved_now = Memo::new(move |_| read.get().1);
     // What was changed is kept for each model until it is saved or undone.
     let now = Memo::new(move |_| {
         let mine = f.drafts.with(|d| shown.with(|id| d.get(id).cloned()));
@@ -291,7 +295,7 @@ fn Panel(shown: Memo<String>) -> impl IntoView {
     let changed = Memo::new(move |_| now.get() != saved_now.get());
     Effect::new(move |_| {
         let id = shown.get();
-        if !changed.get() && f.drafts.with_untracked(|d| d.contains_key(&id)) {
+        if !changed.get() && there.get() && f.drafts.with_untracked(|d| d.contains_key(&id)) {
             f.drafts.update(|d| {
                 d.remove(&id);
             });
@@ -345,7 +349,9 @@ fn Panel(shown: Memo<String>) -> impl IntoView {
         );
     };
     let blocked = Signal::derive(move || {
-        if state.get().1 {
+        if !there.get() {
+            Some(shown.with(|id| words::gone(id)))
+        } else if state.get().1 {
             Some("The model is still unloading.".to_owned())
         } else {
             (!changed.get()).then(|| "These settings are saved already.".to_owned())
@@ -354,6 +360,7 @@ fn Panel(shown: Memo<String>) -> impl IntoView {
     let label = Signal::derive(move || {
         match (saving.get(), changed.get(), state.get().0) {
             (true, _, _) => "Saving…",
+            _ if !there.get() => "Save",
             (_, false, _) => "Saved",
             (_, _, true) => "Save and reload",
             _ => "Save",
@@ -411,7 +418,7 @@ fn Panel(shown: Memo<String>) -> impl IntoView {
                     <input name="ctx" data-field="ctx" type="text" inputmode="numeric" class="number" autocomplete="off" node_ref=input
                         prop:value=move || ctx.get()
                         on:input=move |e| { let v = event_target_value(&e); edit(&|d| d.0 = v.clone()) }
-                        on:keydown=move |e| if e.key() == "Enter" && changed.get_untracked() { save() } />
+                        on:keydown=move |e| if e.key() == "Enter" && changed.get_untracked() && blocked.with_untracked(Option::is_none) { save() } />
                 </label>
             </div>
             <div class="pile near">
@@ -444,6 +451,7 @@ fn Panel(shown: Memo<String>) -> impl IntoView {
                     run=move |_| f.drafts.update(|d| { d.remove(&shown.get_untracked()); }) />
             </div>
             <Notes place=slot />
+            {move || (!there.get()).then(|| view! { <p class="note warn" role="status">"This model is not in models.ini now. Nothing can be saved until it is back."</p> })}
             <p class="tiny dim">
                 "Saved to models.ini."
                 {move || (changed.get() && state.get().0).then_some(" Saving reloads this model.")}
