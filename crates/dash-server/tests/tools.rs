@@ -187,8 +187,9 @@ async fn a_speed_test_puts_everything_back() {
     // The dashboard dies in the middle of one.
     d.act("/api/bench/start", bench(json!({"confirm": true})))
         .await;
-    d.until("one is measured", 30, async || {
-        d.ok("/api/bench").await["bench"]["done"].as_u64() >= Some(1)
+    d.state_where("a change is being measured", 30, |s| {
+        let step = s["server"]["step"].as_str().unwrap_or_default();
+        step.starts_with("Measuring") && !step.contains("as it is")
     })
     .await;
     d.relaunch().await;
