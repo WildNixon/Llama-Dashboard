@@ -115,6 +115,53 @@ fn apply_sets_one_thing_and_refuses_nonsense() {
 }
 
 #[test]
+fn a_speed_test_changes_speed_and_memory_only() {
+    let to = |flag: &str, value: &str| apply(&model(), &change(flag, value));
+    for flag in [
+        "log-file",
+        "slot-save-path",
+        "kv-offload-dir",
+        "cache-disk",
+        "cdisk",
+        "lcd",
+        "lookup-cache-dynamic",
+    ] {
+        assert!(
+            to(flag, "C:/Users/me/book.txt").is_err(),
+            "{flag} writes a file"
+        );
+    }
+    for flag in [
+        "model",
+        "m",
+        "md",
+        "hf-repo",
+        "host",
+        "port",
+        "api-key",
+        "tools",
+        "rpc",
+        "no-such-flag",
+    ] {
+        assert!(to(flag, "x").is_err(), "{flag}");
+    }
+    for (flag, value) in [
+        ("--ubatch-size", "1024"),
+        ("flash-attn", "on"),
+        ("n-cpu-moe", "8"),
+        ("cache-reuse", "256"),
+        ("spec-type", "ngram-mod"),
+        ("spec-draft-n-max", "5"),
+        ("ngl", "40"),
+        ("no-mmap", "true"),
+        ("tb", "8"),
+    ] {
+        let m = to(flag, value).unwrap();
+        assert_eq!(m.flags[flag.trim_start_matches('-')], value);
+    }
+}
+
+#[test]
 fn a_summary_is_median_low_and_high() {
     let r = summarise(None, &[70.0, 90.0, 80.0], &[]);
     assert_eq!(
