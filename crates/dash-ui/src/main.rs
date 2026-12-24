@@ -4,13 +4,16 @@ mod app;
 mod calls;
 mod chart;
 mod fmt;
-mod history;
+mod live;
+mod log;
 mod models;
 mod net;
-mod now;
+mod overview;
 mod parts;
+mod perf;
 mod profile;
 mod projects;
+mod queue;
 mod scale;
 mod tools;
 mod top;
@@ -47,18 +50,20 @@ fn Page() -> impl IntoView {
     let seen = Memo::new(move |_| app.state.with(|s| s.as_ref().is_some_and(|s| s.ready)));
     view! {
         <top::Top />
-        <main id=move || app.view.get().id() class:aged=move || lost.get() data-view=move || app.view.get().id()>
+        <main id=move || format!("view-{}", app.view.get().id()) class="wrap" class:aged=move || lost.get() data-view=move || app.view.get().id()>
             {move || {
                 if !seen.get() {
                     return view! { <p class="dim">"Waiting for the first reading…"</p> }.into_any();
                 }
-                match app.view.get() {
-                    Screen::Now => view! { <now::Now /> }.into_any(),
+                let view = match app.view.get() {
+                    Screen::Overview => view! { <overview::Overview /> }.into_any(),
+                    Screen::Models => view! { <models::Models /> }.into_any(),
+                    Screen::Performance => view! { <perf::Performance /> }.into_any(),
                     Screen::Projects => view! { <projects::Projects /> }.into_any(),
-                    Screen::Calls => view! { <calls::Calls /> }.into_any(),
-                    Screen::History => view! { <history::HistoryView /> }.into_any(),
                     Screen::Tools => view! { <tools::Tools /> }.into_any(),
-                }
+                    Screen::Log => view! { <log::Log /> }.into_any(),
+                };
+                view! { <top::Advice />{view} }.into_any()
             }}
         </main>
         <parts::Confirm />

@@ -1,5 +1,8 @@
 //! Pieces used by every view.
-use crate::{app::*, words::Badge};
+use crate::{
+    app::*,
+    words::{self, Badge},
+};
 use leptos::{html, prelude::*};
 use wasm_bindgen::JsCast;
 
@@ -14,11 +17,14 @@ pub fn Act(
     /// Why it cannot be used now.
     #[prop(into, optional)]
     blocked: Signal<Option<String>>,
-    #[prop(optional)] class: &'static str,
+    #[prop(into, optional)] class: Signal<String>,
     #[prop(into, optional)] title: String,
     /// What a screen reader hears when the label alone does not name the item.
     #[prop(into, optional)]
     about: Signal<Option<String>>,
+    /// For a button that shows a choice: is it the chosen one?
+    #[prop(into, optional)]
+    pressed: Signal<Option<bool>>,
     #[prop(into)] run: Callback<()>,
 ) -> impl IntoView {
     let app = app();
@@ -33,11 +39,12 @@ pub fn Act(
     view! {
         <button
             type="button"
-            class=class
+            class=move || class.get()
             data-act=move || act.get()
             data-id=move || id.get()
             aria-disabled=move || off.get().to_string()
             aria-busy=move || busy.get().to_string()
+            aria-pressed=move || pressed.get().map(|p| p.to_string())
             aria-label=move || about.get().map(|a| format!("{} {a}", label.get()))
             title=move || why.get().unwrap_or_else(|| title.clone())
             on:click=move |_| {
@@ -63,7 +70,7 @@ pub fn Notes(#[prop(into)] place: Signal<String>) -> impl IntoView {
     move || {
         note.get().map(|n| {
             view! {
-                <div class="note" class:error=n.error role=if n.error { "alert" } else { "status" }>
+                <div class="note beside" class:error=n.error role=if n.error { "alert" } else { "status" }>
                     <span>{n.text}</span>
                     <button type="button" class="plain" data-act="dismiss" on:click=move |_| app.clear(&place.get_untracked())>
                         "Dismiss"
@@ -76,23 +83,59 @@ pub fn Notes(#[prop(into)] place: Signal<String>) -> impl IntoView {
 
 /// A state in words. Old readings are put in the past tense.
 #[component]
-pub fn Pill(#[prop(into)] badge: Signal<Badge>) -> impl IntoView {
+pub fn Status(#[prop(into)] badge: Signal<Badge>) -> impl IntoView {
     let aged = app().is_aged();
     view! {
-        <span class=move || format!("pill {}", badge.with(|b| b.0))>
-            <span class="dot" aria-hidden="true"></span>
-            <span>{move || { if aged.get() { format!("was {}", badge.get().1) } else { badge.get().1 } }}</span>
+        <span class="status">
+            <span class=move || format!("dot {}", badge.with(|b| b.0)) aria-hidden="true"></span>
+            <span>{move || badge.with(|b| if aged.get() { words::past(&b.1) } else { b.1.clone() })}</span>
         </span>
     }
 }
 
-#[component]
-pub fn Bar(#[prop(into)] share: Signal<f64>, #[prop(into)] label: String) -> impl IntoView {
-    let pct = Memo::new(move |_| (share.get() * 100.0).clamp(0.0, 100.0).round());
+/// The same for something that is over, and so cannot get old.
+pub fn status(badge: Badge) -> impl IntoView {
+    view! { <span class="status"><span class=format!("dot {}", badge.0) aria-hidden="true"></span><span>{badge.1}</span></span> }
+}
+
+/// A bar cut into parts: percent and class of each. What is left over stays empty.
+pub fn bar(parts: Vec<(f64, &'static str)>, label: String) -> impl IntoView {
     view! {
-        <span class="bar" class:hot=move || { pct.get() > 90.0 } role="img" aria-label=move || format!("{label} {}%", pct.get())>
-            <i style:width=move || format!("{}%", pct.get())></i>
+        <span class="bar" role="img" aria-label=label>
+            {parts.into_iter().map(|(share, look)| view! {
+                <i class=look style:width=format!("{:.2}%", share.clamp(0.0, 100.0))></i>
+            }).collect_view()}
         </span>
+    }
+}
+
+pub fn share(part: f64, whole: f64) -> f64 {
+    if whole > 0.0 {
+        100.0 * part / whole
+    } else {
+        0.0
+    }
+}
+
+pub fn swatch(look: &'static str, words: impl IntoView) -> impl IntoView {
+    view! { <span><i class=format!("sw {look}")></i>{words}</span> }
+}
+
+/// The boxes of a search field and its label.
+#[component]
+pub fn Search(
+    label: &'static str,
+    name: &'static str,
+    placeholder: &'static str,
+    value: RwSignal<String>,
+) -> impl IntoView {
+    view! {
+        <label class="field fill">
+            <span>{label}</span>
+            <input name=name data-field=name type="search" autocomplete="off" placeholder=placeholder
+                prop:value=move || value.get()
+                on:input=move |e| value.set(event_target_value(&e)) />
+        </label>
     }
 }
 
@@ -188,7 +231,7 @@ pub fn Field(
     #[prop(optional)] placeholder: &'static str,
 ) -> impl IntoView {
     view! {
-        <label>
+        <label class="field">
             <span>{label}</span>
             <input
                 name=name
@@ -215,6 +258,9 @@ pub fn Choice(
     /// (value, words)
     #[prop(into)]
     options: Signal<Vec<(String, String)>>,
+    /// The label is only said, not shown.
+    #[prop(optional)]
+    bare: bool,
 ) -> impl IntoView {
     // The browser shows the first option when nothing matches. The form must mean what the box shows.
     Effect::new(move |_| {
@@ -231,8 +277,8 @@ pub fn Choice(
         }
     });
     view! {
-        <label>
-            <span>{label}</span>
+        <label class="field">
+            <span class:hidden=bare>{label}</span>
             <select name=name data-field=name on:change=move |e| value.set(event_target_value(&e))>
                 <For each=move || options.get() key=|o| o.clone() let:option>
                     <option value=option.0.clone() prop:selected={

@@ -1,6 +1,6 @@
 //! What the state means, in words. Pure, so each sentence can be tested without a browser.
 use crate::fmt;
-use crate::fmt::{clock, percent, plural, short, span};
+use crate::fmt::{percent, short};
 use dash_types::*;
 
 /// A look (`pill` class) and a word. The word alone must be enough.
@@ -8,11 +8,11 @@ pub type Badge = (&'static str, String);
 
 pub fn phase(p: Phase) -> Badge {
     match p {
-        Phase::Stopped => ("off", "stopped".into()),
-        Phase::Starting => ("moving", "starting".into()),
-        Phase::Running => ("good", "running".into()),
-        Phase::Stopping => ("moving", "stopping".into()),
-        Phase::Crashed => ("bad", "stopped unexpectedly".into()),
+        Phase::Stopped => ("off", "Server stopped".into()),
+        Phase::Starting => ("moving", "Server starting".into()),
+        Phase::Running => ("good", "Server running".into()),
+        Phase::Stopping => ("moving", "Server stopping".into()),
+        Phase::Crashed => ("bad", "Server stopped unexpectedly".into()),
     }
 }
 
@@ -33,7 +33,7 @@ pub fn activity(stated: Option<Activity>, stats: Option<&Stats>) -> Activity {
 }
 
 /// A speed to show while something works, which is never 0.
-fn some_speed(tps: f64) -> Option<String> {
+pub fn some_speed(tps: f64) -> Option<String> {
     (tps >= 0.005).then(|| format!("{} tok/s", short(tps)))
 }
 
@@ -57,8 +57,52 @@ pub fn slot_output(s: &Slot) -> String {
     if s.decoded == 0 {
         return "no output yet".into();
     }
-    let speed = some_speed(s.tps).unwrap_or_else(|| "speed not known yet".into());
-    format!("{} tok · {speed}", fmt::count(s.decoded))
+    some_speed(s.tps).unwrap_or_else(|| "speed not known yet".into())
+}
+
+/// How a slot's context is filled: reused, new prompt, written, free. The four always add up to its context.
+pub fn parts(s: &Slot) -> [u64; 4] {
+    let used = s.ctx_used.min(s.n_ctx);
+    let cached = s.cached.min(used);
+    let written = s.decoded.min(used - cached);
+    [cached, used - cached - written, written, s.n_ctx - used]
+}
+
+/// The call's own settings, as far as the server tells them.
+pub fn params(p: &SlotParams, task: Option<i64>) -> String {
+    let two = |name: &str, v: Option<f64>| v.map(|v| format!("{name} {v:.2}"));
+    let bits = [
+        task.map(|t| format!("task {t}")),
+        two("temperature", p.temperature),
+        two("top-p", p.top_p),
+        two("min-p", p.min_p),
+        p.top_k.map(|k| format!("top-k {k}")),
+        two("repeat penalty", p.repeat_penalty),
+        p.n_predict.map(|n| match u64::try_from(n) {
+            Ok(n) => format!("limit {} tokens", fmt::count(n)),
+            Err(_) => "no output limit".into(),
+        }),
+    ];
+    bits.into_iter().flatten().collect::<Vec<_>>().join(" · ")
+}
+
+/// "was writing" for a reading that is old.
+pub fn past(word: &str) -> String {
+    let mut c = word.chars();
+    let first = c.next().map(|f| f.to_lowercase().to_string());
+    format!("was {}{}", first.unwrap_or_default(), c.as_str())
+}
+
+/// The middle one, or the mean of the middle two.
+pub fn median(values: &[f64]) -> Option<f64> {
+    let mut v = values.to_vec();
+    v.sort_by(f64::total_cmp);
+    let m = v.len() / 2;
+    match v.len() {
+        0 => None,
+        n if n % 2 == 1 => Some(v[m]),
+        _ => Some((v[m - 1] + v[m]) / 2.0),
+    }
 }
 
 fn reading_share(stats: Option<&Stats>) -> Option<f64> {
@@ -71,13 +115,13 @@ fn reading_share(stats: Option<&Stats>) -> Option<f64> {
 
 pub fn doing(a: Activity, share: Option<f64>) -> Badge {
     match a {
-        Activity::Idle => ("quiet", "idle".into()),
-        Activity::Generating => ("busy", "generating".into()),
-        Activity::NotAnswering => ("bad", "not answering".into()),
+        Activity::Idle => ("quiet", "Idle".into()),
+        Activity::Generating => ("busy", "Writing".into()),
+        Activity::NotAnswering => ("bad", "Not answering".into()),
         Activity::Reading => (
             "read",
-            share.map_or("reading prompt".into(), |p| {
-                format!("reading prompt {}", percent(p))
+            share.map_or("Reading prompt".into(), |p| {
+                format!("Reading prompt {}", percent(p))
             }),
         ),
     }
@@ -85,35 +129,37 @@ pub fn doing(a: Activity, share: Option<f64>) -> Badge {
 
 pub fn model(m: &Model) -> Badge {
     match m.status.as_str() {
-        "loaded" => doing(
-            activity(m.activity, m.stats.as_ref()),
-            reading_share(m.stats.as_ref()),
-        ),
+        "loaded" => match activity(m.activity, m.stats.as_ref()) {
+            // "Idle" says too little in a list of files: it has to say that the model is in memory.
+            Activity::Idle => ("good", "Loaded".into()),
+            a => doing(a, reading_share(m.stats.as_ref())),
+        },
         "loading" => (
             "moving",
             m.load_progress
-                .map_or("loading".into(), |p| format!("loading {}", percent(p))),
+                .map_or("Loading".into(), |p| format!("Loading {}", percent(p))),
         ),
-        "unloading" => ("moving", "unloading".into()),
+        "unloading" => ("moving", "Unloading".into()),
         "failed" => (
             "bad",
             format!(
-                "failed (exit {})",
+                "Failed (exit {})",
                 m.exit_code.map_or("?".into(), |c| c.to_string())
             ),
         ),
-        "unloaded" if m.missing => ("bad", "file missing".into()),
+        "unloaded" if m.missing => ("bad", "File missing".into()),
+        "unloaded" => ("off", "Not loaded".into()),
         other => ("off", other.into()),
     }
 }
 
 pub fn watched(w: &Watched) -> Badge {
     match (w.up, w.llama) {
-        (false, _) => ("off", "off".into()),
-        (true, false) => ("bad", "other program".into()),
+        (false, _) => ("off", "Off".into()),
+        (true, false) => ("bad", "Other program".into()),
         // The slots are the last ones read. A server that is reading a prompt may not tell them.
         (true, true) if w.note.is_empty() && w.stats.as_ref().is_some_and(|s| !s.slots_ok) => {
-            ("quiet", "on, activity not known".into())
+            ("quiet", "On, activity not known".into())
         }
         (true, true) => {
             let a = match &w.stats {
@@ -127,24 +173,24 @@ pub fn watched(w: &Watched) -> Badge {
 
 pub fn lease(s: LeaseStatus) -> Badge {
     match s {
-        LeaseStatus::Free => ("off", "free".into()),
-        LeaseStatus::Queued => ("quiet", "waiting for the card".into()),
-        LeaseStatus::NeedsAllow => ("read", "needs your Allow".into()),
-        LeaseStatus::Preparing => ("moving", "setting up".into()),
-        LeaseStatus::Active => ("good", "holds the card".into()),
-        LeaseStatus::Refused => ("off", "refused".into()),
-        LeaseStatus::Released => ("off", "released".into()),
-        LeaseStatus::Expired => ("off", "expired".into()),
-        LeaseStatus::Failed => ("bad", "failed".into()),
+        LeaseStatus::Free => ("off", "Free".into()),
+        LeaseStatus::Queued => ("quiet", "Waiting for the card".into()),
+        LeaseStatus::NeedsAllow => ("read", "Needs your Allow".into()),
+        LeaseStatus::Preparing => ("moving", "Setting up".into()),
+        LeaseStatus::Active => ("good", "Holds the card".into()),
+        LeaseStatus::Refused => ("off", "Refused".into()),
+        LeaseStatus::Released => ("off", "Released".into()),
+        LeaseStatus::Expired => ("off", "Expired".into()),
+        LeaseStatus::Failed => ("bad", "Failed".into()),
     }
 }
 
 pub fn run(s: RunStatus) -> Badge {
     match s {
-        RunStatus::Active => ("busy", "in progress".into()),
-        RunStatus::Finished => ("good", "finished".into()),
-        RunStatus::Failed => ("bad", "failed".into()),
-        RunStatus::Abandoned => ("bad", "abandoned".into()),
+        RunStatus::Active => ("busy", "In progress".into()),
+        RunStatus::Finished => ("good", "Finished".into()),
+        RunStatus::Failed => ("bad", "Failed".into()),
+        RunStatus::Abandoned => ("bad", "Abandoned".into()),
     }
 }
 
@@ -196,7 +242,7 @@ pub fn severity(s: Severity) -> Badge {
 }
 
 pub fn slots(n: Option<u32>) -> String {
-    n.map_or("auto".into(), |n| n.to_string())
+    n.map_or("shared".into(), |n| n.to_string())
 }
 
 pub fn project_name(s: &State, id: &str) -> String {
@@ -205,106 +251,6 @@ pub fn project_name(s: &State, id: &str) -> String {
         .find(|p| p.id == id)
         .map_or(id, |p| if p.name.is_empty() { id } else { &p.name })
         .to_owned()
-}
-
-/// Is it working?
-pub fn working(s: &State) -> Badge {
-    let loaded = s.models.iter().filter(|m| m.status == "loaded").count();
-    let silent = s
-        .models
-        .iter()
-        .any(|m| m.status == "loaded" && m.activity == Some(Activity::NotAnswering));
-    match s.server.phase {
-        Phase::Crashed => {
-            let why = if s.server.message.is_empty() { "" } else { " " };
-            (
-                "bad",
-                format!(
-                    "No. The server stopped unexpectedly.{why}{}",
-                    s.server.message
-                ),
-            )
-        }
-        Phase::Stopped => ("off", "The server is stopped.".into()),
-        Phase::Starting => ("moving", "Not yet. The server is starting.".into()),
-        Phase::Stopping => ("moving", "The server is stopping.".into()),
-        Phase::Running if s.server.responsive == Some(false) => (
-            "bad",
-            "No. The server process is running but not answering.".into(),
-        ),
-        Phase::Running if silent => ("bad", "Partly. A loaded model is not answering.".into()),
-        Phase::Running if loaded == 0 => (
-            "good",
-            "Yes. The server is running, with no model loaded.".into(),
-        ),
-        Phase::Running => (
-            "good",
-            format!(
-                "Yes. The server is running with {} loaded.",
-                plural(loaded, "model", "models")
-            ),
-        ),
-    }
-}
-
-/// What is it doing? One line per thing.
-pub fn happening(s: &State) -> Vec<String> {
-    let mut out = Vec::new();
-    if !s.server.step.is_empty() {
-        out.push(format!("{}.", s.server.step.trim_end_matches(['.', '…'])));
-    }
-    if let Some(b) = s
-        .bench
-        .as_ref()
-        .filter(|b| b.status == BenchStatus::Running)
-    {
-        out.push(format!(
-            "Speed test of {}: {} of {} done.",
-            b.model, b.done, b.total
-        ));
-    }
-    for m in s.models.iter().filter(|m| m.status == "loaded") {
-        let speed = m.stats.as_ref().map_or(0.0, |s| s.tps_live);
-        let (_, word) = model(m);
-        out.push(match activity(m.activity, m.stats.as_ref()) {
-            Activity::Reading => match reading_share(m.stats.as_ref()) {
-                Some(p) => format!("{} is reading its prompt, {} done.", m.id, percent(p)),
-                None => format!("{} is reading its prompt.", m.id),
-            },
-            Activity::Generating if some_speed(speed).is_some() => {
-                format!(
-                    "{} is generating at {}.",
-                    m.id,
-                    some_speed(speed).unwrap_or_default()
-                )
-            }
-            _ => format!("{} is {word}.", m.id),
-        });
-    }
-    if out.is_empty() {
-        out.push("Nothing.".into());
-    }
-    out
-}
-
-/// Who holds the card, if anybody asked for it.
-pub fn holder(s: &State, now: f64) -> Option<String> {
-    let l = s
-        .lease
-        .holder
-        .as_ref()
-        .filter(|l| l.status != LeaseStatus::NeedsAllow)?;
-    let verb = if l.status == LeaseStatus::Preparing {
-        "is setting up"
-    } else {
-        "holds the card with"
-    };
-    Some(format!(
-        "{} {verb} {}, for {}.",
-        project_name(s, &l.project),
-        l.profile,
-        span(now - l.since)
-    ))
 }
 
 /// How a profile is named to the API. The project makes it unique.
@@ -339,10 +285,6 @@ pub fn meant(s: &State, named: Option<&str>) -> Option<String> {
         .map(profile_key)
 }
 
-pub fn stats_line(s: &Stats) -> String {
-    format!("last reading {}", clock(s.read_at, true))
-}
-
 /// "cache-type-k = q8_0" lines as the speed test wants them.
 pub fn parse_tests(text: &str) -> Result<Vec<BenchChange>, String> {
     let lines = text.lines().map(str::trim).filter(|l| !l.is_empty());
@@ -375,15 +317,6 @@ pub fn whole(text: &str, what: &str, low: u64, high: u64) -> Result<u64, String>
 mod tests {
     use super::*;
 
-    fn loaded(id: &str, a: Activity) -> Model {
-        Model {
-            id: id.into(),
-            status: "loaded".into(),
-            activity: Some(a),
-            ..Default::default()
-        }
-    }
-
     #[test]
     fn each_activity_has_its_own_word() {
         let words: Vec<String> = [
@@ -396,22 +329,41 @@ mod tests {
         .into();
         assert_eq!(
             words,
-            ["idle", "reading prompt", "generating", "not answering"]
+            ["Idle", "Reading prompt", "Writing", "Not answering"]
         );
-        assert_eq!(doing(Activity::Reading, Some(0.43)).1, "reading prompt 43%");
+        assert_eq!(doing(Activity::Reading, Some(0.43)).1, "Reading prompt 43%");
     }
 
     #[test]
-    fn a_silent_model_is_never_called_working() {
-        let mut s = State {
-            models: vec![loaded("a", Activity::NotAnswering)],
+    fn a_silent_model_is_never_called_loaded_or_idle() {
+        let mut m = Model {
+            status: "loaded".into(),
+            activity: Some(Activity::NotAnswering),
             ..Default::default()
         };
-        s.server.phase = Phase::Running;
-        assert_eq!(working(&s).0, "bad");
-        assert_eq!(happening(&s), ["a is not answering."]);
-        s.server.responsive = Some(false);
-        assert!(working(&s).1.contains("not answering"));
+        assert_eq!(model(&m), ("bad", "Not answering".into()));
+        m.activity = Some(Activity::Idle);
+        assert_eq!(model(&m), ("good", "Loaded".into()));
+        assert_eq!(past("Not answering"), "was not answering");
+    }
+
+    #[test]
+    fn the_context_bar_adds_up() {
+        let slot = |n_ctx, ctx_used, decoded, cached| Slot {
+            n_ctx,
+            ctx_used,
+            decoded,
+            cached,
+            ..Default::default()
+        };
+        assert_eq!(parts(&slot(100, 60, 20, 30)), [30, 10, 20, 40]);
+        assert_eq!(parts(&slot(100, 20, 50, 30)), [20, 0, 0, 80]);
+        for (n, used, out, cached) in [(100, 130, 7, 3), (0, 0, 0, 5), (64, 64, 64, 0)] {
+            assert_eq!(parts(&slot(n, used, out, cached)).iter().sum::<u64>(), n);
+        }
+        assert_eq!(median(&[3.0, 1.0, 2.0]), Some(2.0));
+        assert_eq!(median(&[4.0, 1.0]), Some(2.5));
+        assert_eq!(median(&[]), None);
     }
 
     #[test]
@@ -488,7 +440,7 @@ mod tests {
         assert_eq!(slot_output(&slot(Activity::Generating, 0)), "no output yet");
         assert_eq!(
             slot_output(&slot(Activity::Generating, 9)),
-            "9 tok · speed not known yet"
+            "speed not known yet"
         );
     }
 

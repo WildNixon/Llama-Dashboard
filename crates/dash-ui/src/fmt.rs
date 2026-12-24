@@ -43,6 +43,21 @@ pub fn span(seconds: f64) -> String {
     }
 }
 
+/// Seconds as in a list of calls, without the unit. A short time is not no time.
+pub fn tenths(s: f64) -> String {
+    if s >= 100.0 {
+        format!("{s:.0}")
+    } else if s > 0.0 && s < 0.05 {
+        "<0.1".into()
+    } else {
+        format!("{s:.1}")
+    }
+}
+
+pub fn secs(s: f64) -> String {
+    tenths(s) + " s"
+}
+
 pub fn ms(v: f64) -> String {
     if v < 1000.0 {
         format!("{v:.0} ms")

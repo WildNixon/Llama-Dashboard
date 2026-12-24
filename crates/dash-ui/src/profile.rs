@@ -49,23 +49,24 @@ pub fn Profiles() -> impl IntoView {
     let empty = Memo::new(move |_| names.with(Vec::is_empty));
     let ready = app.pick(|s| s.ready);
     view! {
-        <section aria-labelledby="h-profiles">
-            <div class="head">
-                <h2 id="h-profiles">"Test profiles"</h2>
-                <Show when=move || !empty.get()>
-                    <div class="row">
-                        <Choice label="Profile" name="profile" value=f.profile options=options />
-                        <ProfileButtons key=f.profile />
-                    </div>
-                </Show>
-            </div>
-            <Notes place=Signal::derive(move || slot_of(&f.profile.get())) />
-            <p class="dim">
-                {move || (ready.get() && empty.get()).then_some("No profiles yet. Add them to profiles.json, or a file in the projects folder.")}
-                {move || current.get().map(|p| p.description)}
-                {move || active.get().map(|a| view! { <span class="tag">"set up now: "{a}</span> })}
-            </p>
+        <section class="card pile" aria-labelledby="h-profiles">
+            <h2 id="h-profiles">"Test profile"</h2>
+            {move || (ready.get() && empty.get()).then(|| view! {
+                <p class="empty">"No profiles yet. Add them to profiles.json, or a file in the projects folder."</p>
+            })}
+            <Show when=move || !empty.get()>
+                <Choice label="Profile" name="profile" value=f.profile options=options />
+                <p class="small soft">
+                    {move || current.get().map(|p| p.description)}
+                    " "
+                    {move || active.get().map(|a| view! { <span class="tag">"set up now: "{options.with(|o| o.iter().find(|o| o.0 == a).map_or(a.clone(), |o| o.1.clone()))}</span> })}
+                </p>
+            </Show>
             <Check />
+            <Show when=move || !empty.get()>
+                <div class="row"><ProfileButtons key=f.profile /></div>
+            </Show>
+            <Notes place=Signal::derive(move || slot_of(&f.profile.get())) />
         </section>
     }
 }
@@ -77,6 +78,8 @@ pub fn ProfileButtons(#[prop(into)] key: Signal<String>) -> impl IntoView {
     let applying = app.pick(|s| s.profile.applying.clone());
     let meant = app.pick(|s| words::meant(s, s.profile.applying.as_deref()));
     let this = Memo::new(move |_| meant.with(|m| key.with(|k| m.as_ref() == Some(k))));
+    let active = app.pick(|s| words::meant(s, s.profile.active.as_deref()));
+    let again = Memo::new(move |_| active.with(|a| key.with(|k| a.as_ref() == Some(k))));
     let slot = Signal::derive(move || slot_of(&key.get()));
     let id = Signal::derive(move || Some(key.get()));
     let blocked = Signal::derive(move || {
@@ -87,7 +90,7 @@ pub fn ProfileButtons(#[prop(into)] key: Signal<String>) -> impl IntoView {
     view! {
         <Act act="profile-apply" id=id place=slot class="primary" about=id
             title="Start the server with this profile's settings and load its models"
-            label=Signal::derive(move || if this.get() { "Setting up…" } else { "Set up" }.to_owned())
+            label=Signal::derive(move || if this.get() { "Setting up…" } else if again.get() { "Set up again" } else { "Set up" }.to_owned())
             blocked=blocked
             run=move |_| {
                 let k = key.get_untracked();
@@ -134,53 +137,88 @@ pub fn Check() -> impl IntoView {
 }
 
 fn verdict(c: Readiness) -> impl IntoView {
-    let free = c.gpu.as_ref().map_or(String::new(), |g| {
-        format!(" · {} VRAM free", fmt::gb(g.free_mib))
-    });
-    let asked = |real: Option<String>, asked: Option<String>| {
-        format!(
-            "{}{}",
-            real.unwrap_or("?".into()),
-            asked.map_or(String::new(), |a| format!(" / {a}"))
-        )
+    let line = |mark: &'static str, look: &'static str, what: AnyView| {
+        view! { <li><span class=format!("mark {look}") aria-hidden="true">{mark}</span><span>{what}</span></li> }
     };
-    let list = |items: Vec<String>, look: &'static str| {
-        (!items.is_empty()).then(|| view! { <ul class=format!("say {look}")>{items.into_iter().map(|p| view! { <li>{p}</li> }).collect_view()}</ul> })
-    };
-    let rows = c.models.into_iter().map(|m| view! {
-        <tr>
-            <td class="name">{m.id}{(!m.role.is_empty()).then(|| view! { <span class="tag">{m.role}</span> })}</td>
-            <td data-label="Status">{m.status}</td>
-            <td class="num" data-label="Context (real / asked)">{asked(m.ctx.map(fmt::count), m.ctx_asked.map(fmt::count))}</td>
-            <td class="num" data-label="Slots (real / asked)">{asked(m.slots.map(|s| s.to_string()), m.slots_asked.map(|s| s.to_string()))}</td>
-            <td class="num" data-label="VRAM on card">{m.vram_dedicated_mib.map_or("?".into(), fmt::gb)}</td>
-            <td class="num" data-label="Spilled to system memory">{m.vram_shared_mib.map_or("?".into(), fmt::mem)}</td>
-            <td data-label="Test">{match m.test {
+    let models = c
+        .models
+        .into_iter()
+        .map(|m| {
+            let good = m.status == "loaded" && m.test.as_ref().is_none_or(|t| t.ok);
+            let spill = m.vram_shared_mib.filter(|v| *v > 300.0);
+            let mut bits = Vec::new();
+            bits.extend(m.ctx.map(|c| {
+                let asked = m.ctx_asked.filter(|a| *a != c);
+                format!(
+                    "{} context{}",
+                    fmt::count(c),
+                    asked.map_or(String::new(), |a| format!(" (asked {})", fmt::count(a)))
+                )
+            }));
+            bits.extend(m.slots.map(|n| {
+                let asked = m.slots_asked.filter(|a| *a != n);
+                format!(
+                    "{}{}",
+                    fmt::plural(n as usize, "slot", "slots"),
+                    asked.map_or(String::new(), |a| format!(" (asked {a})"))
+                )
+            }));
+            bits.extend(
+                m.vram_dedicated_mib
+                    .map(|v| format!("{} on the card", fmt::mem(v))),
+            );
+            bits.extend(spill.map(|v| format!("{} spilled to system memory", fmt::mem(v))));
+            bits.push(match m.test {
                 None => "not tested".to_owned(),
                 Some(t) => match (t.ok, t.error) {
-                    (true, _) => format!("passed, {} tok/s", fmt::short(t.tps)),
-                    (_, Some(e)) => format!("failed: {e}"),
-                    _ => format!("failed: {} tok/s, needs {}", fmt::short(t.tps), t.min_tps.map_or("some output".into(), fmt::short)),
+                    (true, _) => format!("test passed at {} tok/s", fmt::short(t.tps)),
+                    (_, Some(e)) => format!("test failed: {e}"),
+                    _ => format!(
+                        "test failed: {} tok/s, needs {}",
+                        fmt::short(t.tps),
+                        t.min_tps.map_or("some output".into(), fmt::short)
+                    ),
                 },
-            }}</td>
-        </tr>
-    }).collect_view();
+            });
+            let (title, rest) = if m.role.is_empty() {
+                (m.id, String::new())
+            } else {
+                (m.role, format!(" {}", m.id))
+            };
+            let (mark, look) = if good {
+                ("✓", "good")
+            } else {
+                ("✕", "bad")
+            };
+            line(
+                mark,
+                look,
+                view! { <b>{title}</b>{rest}" "{m.status}": "{bits.join(", ")} }.into_any(),
+            )
+        })
+        .collect_view();
+    let says = |all: Vec<String>, mark: &'static str, look: &'static str| {
+        all.into_iter()
+            .map(|t| line(mark, look, t.into_any()))
+            .collect_view()
+    };
+    let when = c
+        .time
+        .split_once('T')
+        .map_or(c.time.clone(), |t| t.1.to_owned());
+    let free = c.gpu.as_ref().map_or(String::new(), |g| {
+        format!(" · {} free", fmt::gb(g.free_mib))
+    });
     view! {
-        <div id="check">
-            <p id="check-verdict" data-ready=if c.ready { "1" } else { "0" }>
-                <b class=if c.ready { "say good" } else { "say bad" }>
-                    {c.profile.unwrap_or("No profile".into())}": "{if c.ready { "ready" } else { "not ready" }}
-                </b>
-                <span class="dim">" · checked "{c.time.replace('T', " ")}{free}</span>
-            </p>
-            {list(c.problems, "bad")}
-            {list(c.warnings, "read")}
-            <table class="stack">
-                <thead><tr><th>"Model"</th><th>"Status"</th><th class="num">"Context (real / asked)"</th>
-                    <th class="num">"Slots (real / asked)"</th><th class="num">"VRAM on card"</th>
-                    <th class="num">"Spilled to system memory"</th><th>"Test"</th></tr></thead>
-                <tbody>{rows}</tbody>
-            </table>
+        <div id="check" class="pile near">
+            <div id="check-verdict" class="verdict row apart" data-ready=if c.ready { "1" } else { "0" }>
+                {status((
+                    if c.ready { "good" } else { "bad" },
+                    format!("{}: {}", c.profile.unwrap_or("No profile".into()), if c.ready { "ready" } else { "not ready" }),
+                ))}
+                <span class="tiny soft">{format!("checked {when}{free}")}</span>
+            </div>
+            <ul class="checks">{models}{says(c.problems, "✕", "bad")}{says(c.warnings, "!", "read")}</ul>
         </div>
     }
 }
