@@ -22,7 +22,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dash_rig as R  # noqa: E402
 from dash_rig import MIB, Miss, toml_project, wait, words  # noqa: E402
 
-LANE, TITLE, GRADER_VERSION = "G6", "The new page: every action, phone and keyboard, charts", "g6-v11"
+LANE, TITLE, GRADER_VERSION = "G6", "The new page: every action, phone and keyboard, charts", "g6-v12"
 LONG = "Qwen2.5-VL-3B-Instruct-with-a-rather-long-name-Q4_K_M"
 VIEWS = ("overview", "models", "performance", "projects", "tools", "log")
 m = lambda i, ctx=1024, slots=1, **k: dict({"id": i, "ctx": ctx, "slots": slots}, **k)  # noqa: E731
@@ -105,6 +105,15 @@ class Browser:
 
     def shows(self, pattern, timeout=6):
         return wait(lambda: re.search(pattern, self.text(), re.I), timeout, "the page shows /%s/" % pattern, every=0.3)
+
+
+def soon(run, what, expected, look, timeout=8):
+    """A check of something the page needs a moment for: looked at until it is so, and judged as it then is."""
+    end, seen = time.time() + timeout, look()
+    while seen != expected and time.time() < end:
+        time.sleep(0.25)
+        seen = look()
+    run.check(what, "eq", expected, seen)
 
 
 def buttons(run):
@@ -198,31 +207,76 @@ def buttons(run):
         wait(lambda: not w.pids(), 6, "a confirmed Stop stops the server")
 
 
+FLIP = 0  # for twice(): the second press comes just after the button's meaning has flipped
+
+
+class TooLate(Exception):
+    """This machine pressed later than the promise under test reaches."""
+
+
 def careful(run):
     """Clicks that come twice, and a State that lacks for a moment what the user has chosen."""
     pr = {"p": toml_project({"one": ([m("alpha", 1024)], {}), "two": ([m("beta", 1024)], {})}, allow_unattended=True)}
     w = run.world("careful", projects=pr)
     b = Browser(w)
 
+    still_there = []  # buttons whose opposite never came to the same spot: nothing to press there
+    late = []  # the page promises 700 ms: a second press that this machine brought later than that proves nothing
+
+    flips = {"start": "stop", "stop": "start", "load": "unload", "unload": "load"}
+
+    def flip(act, *ids):
+        """Press, wait until the button at that spot means the opposite, and press again 200 ms later. The milliseconds from the flip."""
+        return b.js("press %s, and again when it has flipped" % act, """let r = null; for (let i = 0; i < 10 && !r; i++) r = await (await K.still(arg.act, arg.ids)).boundingBox().catch(() => null);
+            const x = r.x + r.width / 2, y = r.y + r.height / 2; await page.mouse.click(x, y); let t = Date.now(), end = t + 8000, hit = false;
+            while (!hit && Date.now() < end) { const now = Date.now(); hit = await page.evaluate(([x, y, to]) => { const e = (document.elementFromPoint(x, y) || document.body).closest('[data-act]'); return !!e && e.dataset.act === to; }, [x, y, arg.to]); if (!hit) { t = now; await page.waitForTimeout(15); } }
+            if (!hit) { await page.waitForTimeout(500); return -1; }
+            await page.waitForTimeout(200); await page.mouse.click(x, y); const took = Date.now() - t; await page.waitForTimeout(1500); return took;""", {"act": act, "ids": list(ids) or None, "to": flips[act]})
+
     def twice(act, gap, *ids):
         n = b.sent()
-        b.js("press %s twice, %d ms apart" % (act, gap), """let r = null; for (let i = 0; i < 10 && !r; i++) r = await (await K.still(arg.act, arg.ids)).boundingBox().catch(() => null);
-            const x = r.x + r.width / 2, y = r.y + r.height / 2; await page.mouse.click(x, y); await page.waitForTimeout(arg.gap); await page.mouse.click(x, y); await page.waitForTimeout(1800);""", {"act": act, "ids": list(ids) or None, "gap": gap})
+        real = flip(act, *ids) if gap == FLIP else b.js("press %s twice, %d ms apart" % (act, gap), """let r = null; for (let i = 0; i < 10 && !r; i++) r = await (await K.still(arg.act, arg.ids)).boundingBox().catch(() => null);
+            const x = r.x + r.width / 2, y = r.y + r.height / 2, t = Date.now(); await page.mouse.click(x, y); await page.waitForTimeout(arg.gap); await page.mouse.click(x, y); const took = Date.now() - t; await page.waitForTimeout(1800); return took;""", {"act": act, "ids": list(ids) or None, "gap": gap})
+        if real < 0:
+            still_there.append(act)
+        if gap < 700 and real > 690:  # from before the first press, or the flip, until after the second
+            late.append(real)
+            raise TooLate()
         return [x["url"].split("?")[0].replace("/api/", "") for x in b.js("requests", "return K.net")[n:] if x["method"] == "POST" and re.search(r"server/|models/(un)?load", x["url"])]
+
+    said = lambda gap: "the second time 200 ms after the button has flipped" if gap == FLIP else "%d ms apart" % gap  # noqa: E731
+
+    def once_round(gap):
+        got = twice("start", gap)
+        run.check("Start twice, %s: what the page asked for" % said(gap), "eq", ["server/start"], got[:1] if set(got) == {"server/start"} else got)
+        run.check("and the server runs", "eq", ["running", 1], [w.state()["server"]["phase"], len(w.pids())])
+        got = twice("load", gap, "alpha")
+        run.check("Load twice, %s" % said(gap), "eq", ["models/load"], got[:1] if set(got) == {"models/load"} else got)
+        w.wait_status("alpha", "loaded", 6)
+        got = twice("unload", gap, "alpha")
+        run.check("Unload twice, %s" % said(gap), "eq", ["models/unload"], got[:1] if set(got) == {"models/unload"} else got)
+        w.wait_status("alpha", "unloaded", 6)
+        got = twice("stop", gap)
+        run.check("Stop twice, %s" % said(gap), "eq", ["server/stop"], got[:1] if set(got) == {"server/stop"} else got)
+        run.check("and the server stays down", "eq", ["stopped", {}], [w.state()["server"]["phase"], w.pids()])
     with run.unit("G6-DOUBLE-CLICK"):
-        for gap in (100, 300, 500):
-            got = twice("start", gap)
-            run.check("Start twice, %d ms apart: what the page asked for" % gap, "eq", ["server/start"], got[:1] if set(got) == {"server/start"} else got)
-            run.check("and the server runs", "eq", ["running", 1], [w.state()["server"]["phase"], len(w.pids())])
-            got = twice("load", gap, "alpha")
-            run.check("Load twice, %d ms apart" % gap, "eq", ["models/load"], got[:1] if set(got) == {"models/load"} else got)
-            w.wait_status("alpha", "loaded", 6)
-            got = twice("unload", gap, "alpha")
-            run.check("Unload twice, %d ms apart" % gap, "eq", ["models/unload"], got[:1] if set(got) == {"models/unload"} else got)
-            w.wait_status("alpha", "unloaded", 6)
-            got = twice("stop", gap)
-            run.check("Stop twice, %d ms apart" % gap, "eq", ["server/stop"], got[:1] if set(got) == {"server/stop"} else got)
-            run.check("and the server stays down", "eq", ["stopped", {}], [w.state()["server"]["phase"], w.pids()])
+        for gap in (100, 300, 500, FLIP):
+            for _ in range(5):
+                try:
+                    once_round(gap)
+                    break
+                except TooLate:
+                    time.sleep(1)
+                    w.ok("/api/server/stop", {"confirm": True})
+                    wait(lambda: w.state()["server"]["phase"] == "stopped" and not w.pids(), 10, "the server is down for another try")
+                    b.js("the page shows it", "for (let i = 0; i < 80 && !(await K.shown('start')); i++) await page.waitForTimeout(100); await page.waitForTimeout(800)")
+            else:
+                run.blocked("G6-DOUBLE-CLICK", "this machine is too slow to press twice within 700 ms; the second press came after %s ms" % late)
+                raise R.Stop()
+        if still_there:
+            run.note("double click: the opposite button does not come to the same spot for %s" % ", ".join(still_there))
+        if late:
+            run.note("double click: %d tries came too late and were made again" % len(late))
         got = twice("start", 1500)
         run.check("two presses 1.5 s apart are two wishes: Start, then Stop", "eq", ["server/start", "server/stop"], got)
     with run.unit("G6-SLIDE"):
@@ -233,10 +287,20 @@ def careful(run):
         b.view("models")
         b.js("plant the whole state", "await K.plant(arg)", whole)
         n = b.sent()
-        got = b.js("alpha goes, and beta slides under the pointer", """const r = await (await K.still('load', ['alpha'])).boundingBox(), x = r.x + r.width / 2, y = r.y + r.height / 2; await page.mouse.move(x, y);
+        slide = lambda: b.js("alpha goes, and beta slides under the pointer", """K.planted = arg[1]; const r = await (await K.still('load', ['alpha'])).boundingBox(), x = r.x + r.width / 2, y = r.y + r.height / 2; await page.mouse.move(x, y);
             const under = () => page.evaluate(([x, y]) => { const e = (document.elementFromPoint(x, y) || document.body).closest('[data-act]'); return e ? e.dataset.act + ' ' + e.dataset.id : ''; }, [x, y]);
-            K.planted = arg; let u = ''; for (let i = 0; i < 400 && u !== 'load beta'; i++) { u = await under(); if (u !== 'load beta') await page.waitForTimeout(10); }
-            await page.mouse.click(x, y); await page.waitForTimeout(1200); return u;""", less)
+            K.planted = arg[0]; let u = '', t = Date.now(); for (let i = 0; i < 800 && u !== 'load beta'; i++) { const now = Date.now(); u = await under(); if (u !== 'load beta') { t = now; await page.waitForTimeout(10); } }
+            await page.mouse.click(x, y); const late = Date.now() - t; await page.waitForTimeout(1200); return [u, late];""", [less, whole])
+        for _ in range(6):  # the page promises 400 ms: a click that this machine brought later is made again
+            n = b.sent()
+            got, late_by = slide()
+            if got != "load beta" or late_by < 390:
+                break
+            w.ok("/api/models/unload", {"model": "beta"})
+            w.wait_status("beta", "unloaded", 6)
+        else:
+            run.blocked("G6-SLIDE", "this machine is too slow to click within 400 ms of a button's move: %d ms" % late_by)
+            raise R.Stop()
         run.need("beta's Load button came to where alpha's was", "eq", "load beta", got)
         loads = lambda: [json.loads(x["sent"] or "{}").get("model") for x in b.js("requests", "return K.net")[n:] if x["url"].startswith("/api/models/load")]  # noqa: E731
         run.check("a click in that moment loads nothing", "eq", [[], "unloaded"], [loads(), w.model("beta")["status"]])
@@ -263,13 +327,18 @@ def careful(run):
         ini = w.read("models.ini")
         n = b.sent()
         b.js("a State without beta", "K.planted = arg; await page.waitForTimeout(2500)", lacks)
+        missing = r"missing|not (there|listed|found|in)|gone|no longer"
+        with contextlib.suppress(Miss):
+            wait(lambda: re.search(missing, b.js("the panel", panel)["text"], re.I), 8, "the page has the State without beta", every=0.3)
         got = b.js("the panel", panel)
         run.check("the panel still names beta", "eq", True, "beta" in got["text"] or got["text"][:200])
-        run.check("says that it is missing", "eq", True, bool(re.search(r"missing|not (there|listed|found|in)|gone|no longer", got["text"], re.I)) or got["text"][:300])
+        run.check("says that it is missing", "eq", True, bool(re.search(missing, got["text"], re.I)) or got["text"][:300])
         run.check("and Save is blocked", "eq", False, got["save"])
         b.js("press Save all the same", "const h = await page.$('[data-act=settings-save]'); if (h) await h.click({force: true, timeout: 1000}).catch(() => {}); await page.waitForTimeout(600)")
         run.check("nothing was saved", "eq", [ini, []], [w.read("models.ini"), [x["url"] for x in b.js("requests", "return K.net")[n:] if x["method"] == "POST" and "/api/fit" not in x["url"]]])
         b.js("beta is back", "K.planted = arg; await page.waitForTimeout(2500)", whole)
+        with contextlib.suppress(Miss):
+            wait(lambda: b.js("the panel", panel)["save"], 8, "Save is free again", every=0.3)
         got = b.js("the panel", panel)
         run.check("beta is still chosen, with what was typed", "eq", [True, "3072"], ["beta" in got["text"], got["ctx"]])
         b.click("settings-save")
@@ -414,10 +483,19 @@ def looks(run):
             run.check("#%s: controls that Tab never reaches, of %d" % (v, got["count"]), "eq", [], got["missed"][:6])
             run.check("#%s: controls that look the same with focus" % v, "eq", [], got["dull"][:6])
     with run.unit("G6-KEYBOARD"):
+        def tab_to(what, test, arg, act, i=None):
+            """Tab to a control and wait until it stands still. A redraw in that moment may take the focus along: then Tab again, as a person would."""
+            for _ in range(4):
+                run.need("%s is reached by Tab" % what, "eq", True, b.js("Tab to " + what, "return K.tabTo(%s, arg)" % json.dumps(test), arg))
+                b.js(what + " has come to rest", "await K.still(arg.act, arg.i ? [arg.i] : null)", {"act": act, "i": i})
+                if b.js("focus", "return page.evaluate(([t, a]) => !!document.activeElement && (e => e.dataset && e.dataset.act === t && (!a || e.dataset.id === a))(document.activeElement), arg)", [act, i]):
+                    return
+            raise Miss("%s keeps the focus long enough to be pressed" % what, "in one of 4 tries", "in none")
+
         def key(act, i=None, press="Enter"):
             b.js("find the view of " + act, "await K.still(arg.act, arg.i ? [arg.i] : null)", {"act": act, "i": i})
-            ok = b.js("Tab to " + act, "await page.evaluate(() => { document.activeElement && document.activeElement.blur(); }); return K.tabTo('e.dataset.act === a[0] && (!a[1] || e.dataset.id === a[1])', arg)", [act, i])
-            run.need("%s is reached by Tab" % act, "eq", True, ok)
+            b.js("start at the top", "await page.evaluate(() => { document.activeElement && document.activeElement.blur(); })")
+            tab_to(act, "e.dataset.act === a[0] && (!a[1] || e.dataset.id === a[1])", [act, i], act, i)
             b.js("press", "await page.keyboard.press(arg)", press)
         key("stop")
         b.js("the question comes", "for (let i = 0; i < 50; i++) { if (await K.shown('confirm')) return; await page.waitForTimeout(100); } throw new Error('no visible data-act=confirm')")
@@ -430,10 +508,11 @@ def looks(run):
         key("load", "alpha", "Space")
         w.wait_status("alpha", "loaded")
         key("settings-open", "alpha")
-        b.js("wait", "await page.waitForTimeout(400)")
+        b.js("the panel is there", "await page.waitForFunction(() => [...document.querySelectorAll('[data-field=ctx]')].some(e => window.__gym.seen(e)), null, {timeout: 8000}); await page.waitForTimeout(400)")
         run.need("the context input is reached by Tab", "eq", True, b.js("Tab to context", "return K.tabTo(\"e.tagName === 'INPUT' && (e.dataset.field === 'ctx' || /context|ctx/i.test(window.__gym.label(e)))\", null)"))
         b.js("type", "await page.keyboard.press('Control+A'); await page.keyboard.type('1280')")
-        run.need("save is reached by Tab", "eq", True, b.js("Tab to save", "return K.tabTo(\"e.dataset.act === 'settings-save'\", null)"))
+        tab_to("save", "e.dataset.act === 'settings-save'", None, "settings-save")
+        run.need("the typed context stands in its field", "eq", "1280", b.js("field", "return page.evaluate(() => [...document.querySelectorAll('[data-field=ctx]')].filter(e => window.__gym.seen(e)).map(e => e.value.replace(/\\D/g, ''))[0])"))
         b.js("press", "await page.keyboard.press('Enter')")
         wait(lambda: 1280 in w.slots("alpha"), 12, "a context typed by keyboard reaches the server")
 
@@ -525,8 +604,13 @@ def draw():
     other = next((x for x in range(300, 3900, 10) if all(abs(x - g) > 80 and abs(x - (4096 - g)) > 80 for g in groups)), None)
     if other is None:
         return draw()
-    return {"tps": tenth(31, 120), "reads": reads, "deferred": r.randrange(2, 9), "wait": tenth(3, 9), "longest": tenth(31, 60), "used": used, "total": float(total), "util": r.randrange(21, 96), "temp": r.randrange(41, 83),
+    f = {"tps": tenth(31, 120), "reads": reads, "deferred": r.randrange(5, 10), "wait": tenth(3, 9), "longest": tenth(31, 60), "used": used, "total": float(total), "util": r.randrange(21, 96), "temp": r.randrange(41, 83),
             "parts": parts, "reading": r.randrange(1500, 3500, 7), "other": other, "temperature": r.randrange(11, 99) / 100, "task": r.randrange(3000, 9000), "ago": ago, "queue": sorted(r.sample(range(80, 880, 70), 2), reverse=True)}
+    # No figure may stand on the page for another reason: a page that lacks it would pass by chance.
+    tenths = [f["tps"], f["wait"], f["longest"], used / 1024, (total - used) / 1024, total / 1024, 191.2, 55.5, 2.0] + reads + [x + 2 for x in reads]
+    percents = [f["util"], 100 * used / total, 100 - 100 * used / total] + [100 * x / 4096 for x in (sum(parts), f["reading"], 3311)]
+    apart = lambda xs, d: all(abs(a - c) > d for i, a in enumerate(xs) for c in xs[:i])  # noqa: E731
+    return f if apart(tenths, 0.11) and all(abs(f["util"] - x) > 1.01 for x in percents[1:]) else draw()
 
 
 def planted(w, f):
@@ -562,32 +646,32 @@ def design(run):
     with run.unit("G6-TABS"):
         for v in VIEWS:
             b.js("tab " + v, "const h = (await page.$$(`[data-tab=\"${arg}\"]`)); for (const e of h) if (await e.evaluate(x => window.__gym.seen(x))) { await e.click(); await page.waitForTimeout(250); return; } throw new Error('no visible data-tab=' + arg)", v)
-            run.check("the tab %s opens its view, and the address says so" % v, "eq", [[v], "#" + v], [tab_open(b), b.js("address", "return page.evaluate(() => location.hash)")])
+            soon(run, "the tab %s opens its view, and the address says so" % v, [[v], "#" + v], lambda: [tab_open(b), b.js("address", "return page.evaluate(() => location.hash)")])
         for old, new in (("now", "overview"), ("calls", "performance"), ("history", "performance")):
             b.js("old address", "await page.evaluate(h => { location.hash = '#' + h; }, arg); await page.waitForTimeout(400)", old)
-            run.check("#%s opens %s" % (old, new), "eq", [new], tab_open(b))
+            soon(run, "#%s opens %s" % (old, new), [new], lambda: tab_open(b))
         b.view("overview")
-        run.check("a running server offers Stop and not Start", "eq", [False, True], [b.js("start", "return K.shown('start')"), b.js("stop", "return K.shown('stop')")])
+        soon(run, "a running server offers Stop and not Start", [False, True], lambda: [b.js("start", "return K.shown('start')"), b.js("stop", "return K.shown('stop')")])
     with run.unit("G6-FIND"):
         b.view("models")
         rows = lambda: sorted(b.js("models shown", "return page.evaluate(() => [...new Set([...document.querySelectorAll('[data-act=settings-open]')].filter(e => window.__gym.seen(e) && e.dataset.id !== '*').map(e => e.dataset.id))])"))  # noqa: E731
 
         def pick(f):
             b.js("filter " + f, "const e = await page.$(`[data-filter=\"${arg}\"]`); await e.click(); await page.waitForTimeout(300)", f)
-        run.check("all models", "eq", sorted(mids), rows())
+        soon(run, "all models", sorted(mids), rows)
         for f, want in (("loaded", ["alpha", "gamma-vl"]), ("vision", ["delta-vl", "gamma-vl"]), ("all", sorted(mids))):
             pick(f)
-            run.check("filter " + f, "eq", sorted(want), rows())
+            soon(run, "filter " + f, sorted(want), rows)
         b.field("model-search", "find|search", "ta")
         b.js("wait", "await page.waitForTimeout(400)")
-        run.check("search 'ta'", "eq", ["beta", "delta-vl"], rows())
+        soon(run, "search 'ta'", ["beta", "delta-vl"], rows)
         pick("vision")
-        run.check("search and filter together", "eq", ["delta-vl"], rows())
+        soon(run, "search and filter together", ["delta-vl"], rows)
         run.check("pressing a button does not lose the typed text", "eq", "ta", b.js("typed", "return page.evaluate(() => document.querySelector('[data-field=model-search]').value)"))
         pick("all")
         b.field("model-search", "find|search", "ALPHA")
         b.js("wait", "await page.waitForTimeout(400)")
-        run.check("search in capitals", "eq", ["alpha"], rows())
+        soon(run, "search in capitals", ["alpha"], rows)
         b.field("model-search", "find|search", "")
     with run.unit("G6-FIT-PANEL"):
         before = w.read("models.ini")
@@ -659,7 +743,7 @@ def design(run):
     with run.unit("G6-LOG"):
         b.view("log")
         seen = lambda: [i for i, x in enumerate(s["log"]) if x.split()[-1] in b.text() and re.sub(r"\s+", " ", x)[-24:] in re.sub(r"\s+", " ", b.text())]  # noqa: E731
-        run.check("all four lines at first", "eq", [0, 1, 2, 3], seen())
+        soon(run, "all four lines at first", [0, 1, 2, 3], seen)
         for x in s["events"]:
             run.check("what the dashboard did: %s" % x[1], "eq", True, x[1] in b.text() and x[0] in b.text())
 
@@ -667,14 +751,16 @@ def design(run):
             b.js("log filter " + kind, "const e = await page.$(`[data-logf=\"${arg}\"]`); await e.click(); await page.waitForTimeout(400)", kind)
         for kind, want in (("bad", [2]), ("load", [0]), ("req", [1]), ("all", [0, 1, 2, 3])):
             logf(kind)
-            run.check("filter %s shows the lines" % kind, "eq", want, seen())
+            soon(run, "filter %s shows the lines" % kind, want, seen)
         b.field("log-search", "find|search", str(f["task"]))
         b.js("wait", "await page.waitForTimeout(400)")
-        run.check("search for a task number", "eq", [1], seen())
+        soon(run, "search for a task number", [1], seen)
         b.field("log-search", "find|search", "")
         s["log"] = ["planted line %d" % i for i in range(118)]
         grow = lambda n: b.js("more lines", """
             K.planted = arg; await page.waitForTimeout(4500);
+            const newest = arg.log[arg.log.length - 1]; for (let i = 0; i < 40 && !(await page.evaluate(() => document.body.textContent)).includes(newest); i++) await page.waitForTimeout(250);
+            await page.waitForTimeout(300);
             return page.evaluate(() => { const last = [...document.querySelectorAll('*')].filter(e => e.scrollHeight > e.clientHeight + 40 && e.clientHeight > 60 && /auto|scroll/.test(getComputedStyle(e).overflowY) && /planted line/.test(e.textContent)).pop();
                 return last ? Math.round(last.scrollHeight - last.scrollTop - last.clientHeight) : 'no scrolling box with the log'; })""", dict(s, log=s["log"][n:] + ["planted line %d" % (118 + i) for i in range(n)]))  # noqa: E731
         run.check("Follow is on: pixels left under the newest line", "le", 40, grow(3))
@@ -768,13 +854,12 @@ def live_data(run):
         b.shows(r"waiting for a (free )?slot|waited", 8)
         run.check("the notice names the model", "eq", True, "alpha" in b.text())
         b.click("advice-open")
-        b.js("wait", "await page.waitForTimeout(500)")
-        got = b.js("settings open", "return page.evaluate(() => { const e = [...document.querySelectorAll('[data-field=ctx]')].find(e => window.__gym.seen(e)); return e ? e.value.replace(/\\D/g, '') : null; })")
-        run.check("its button opens that model's settings: view, context", "eq", [["models"], "2048"], [tab_open(b), got])
+        got = lambda: b.js("settings open", "return page.evaluate(() => { const e = [...document.querySelectorAll('[data-field=ctx]')].find(e => window.__gym.seen(e)); return e ? e.value.replace(/\\D/g, '') : null; })")
+        soon(run, "its button opens that model's settings: view, context", [["models"], "2048"], lambda: [tab_open(b), got()])
         b.view("overview")
         b.click("advice-hide")
         b.js("wait", "await page.waitForTimeout(1500)")
-        run.check("hidden after it is dismissed", "eq", False, b.js("still there", "return K.shown('advice-open')"))
+        soon(run, "hidden after it is dismissed", False, lambda: b.js("still there", "return K.shown('advice-open')"))
     with run.unit("G6-TILES"):
         w.set_fake(draft_accept=0.6)
         base = words("tile", 700)

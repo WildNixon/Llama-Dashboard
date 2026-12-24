@@ -16,17 +16,20 @@ STORED = '''<div class="card"><label>Time range <select data-field="range"><opti
 SCRIPT = r'''
 new MutationObserver(ms=>{for(const m of ms)for(const e of m.addedNodes)if(e.querySelectorAll)for(const x of [e,...e.querySelectorAll('[data-style]')])if(x.dataset&&x.dataset.style)x.style.cssText=x.dataset.style}).observe(document.body,{childList:true,subtree:true});
 for(const x of document.querySelectorAll('[data-style]'))x.style.cssText=x.dataset.style;
-let xagain=null;const xlast={},xplace={};
+let xagain=null;const xlast={},xplace={},xmeans={},xflip={};
+// When a button's meaning flips (Start and Stop, Load and Unload): the pause of 700 ms counts from there.
+function xmeaning(){const now={};for(const b of document.querySelectorAll('[data-act=start],[data-act=stop],[data-act=load],[data-act=unload]'))if(b.getClientRects().length&&!b.disabled){const k=b.dataset.id||'server';now[k]=(now[k]||'')+b.dataset.act}
+ for(const k in now){if(xmeans[k]&&xmeans[k]!==now[k])xflip[k]=Date.now();xmeans[k]=now[k]}}
 setInterval(()=>{for(const b of document.querySelectorAll('[data-act][data-id]')){const k=b.dataset.act+b.dataset.id,r=b.getBoundingClientRect(),y=Math.round(r.top+scrollY);if(!r.width)continue;const p=xplace[k];if(!p||p.y!==y)xplace[k]={y,t:p?Date.now():0}}},20);
 if(!SLIDEBUG)document.addEventListener('click',e=>{const b=e.target.closest('[data-act][data-id]');if(!b)return;const p=xplace[b.dataset.act+b.dataset.id],y=Math.round(b.getBoundingClientRect().top+scrollY);if(p&&(p.y!==y||Date.now()-p.t<400)){e.stopImmediatePropagation();e.preventDefault()}},true);
 
-if(!DOUBLEBUG)document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b||!['start','stop','load','unload'].includes(b.dataset.act))return;const t=Date.now(),k=b.dataset.id||'server';if(t-(xlast[k]||0)<900){e.stopImmediatePropagation();e.preventDefault()}else xlast[k]=t},true);
+if(!DOUBLEBUG)document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b||!['start','stop','load','unload'].includes(b.dataset.act))return;const t=Date.now(),k=b.dataset.id||'server';if(t-(xlast[k]||0)<900||t-(xflip[k]||0)<700){e.stopImmediatePropagation();e.preventDefault()}else xlast[k]=t},true);
 const xq=s=>document.querySelector(s);
 const xpost=post;post=async function(path,body){const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json','X-Llama-Dash':'1'},body:JSON.stringify(body||{})}),j=await r.json();
  if(r.status===409&&j.needs_confirm){xagain=()=>act('x','/'+path.slice(1),{...body,confirm:j.holder});xq('#xasktext').textContent=j.error;xq('#xask').hidden=false;return{ok:true,note:'Waiting for your answer'}}return j};
 const xb=(a,id,t)=>`<button data-act="${a}" data-id="${esc(id)}">${t}</button> `;
 function xopts(sel,v){const h=v.map(([a,b])=>`<option value="${esc(a)}">${esc(b)}</option>`).join('');if(sel.__h!==h){const o=sel.value;sel.__h=h;sel.innerHTML=h;if(o&&!v.some(x=>String(x[0])===o)&&!CHOICEBUG)sel.add(new Option(o+' (missing)',o));if([...sel.options].some(x=>x.value===o))sel.value=o}}
-const xrender=render;render=function(){xrender();if(!state||!state.ready)return;const L=[...(state.lease.holder?[state.lease.holder]:[]),...state.lease.queue];
+const xrender=render;render=function(){xrender();xmeaning();if(!state||!state.ready)return;const L=[...(state.lease.holder?[state.lease.holder]:[]),...state.lease.queue];
  setHTML(xq('#xallow'),L.filter(x=>x.status==='needs_allow').map(x=>`<div class="row">${esc(x.project)} asks for the card ${xb('allow',x.id,'Allow')}${xb('deny',x.id,'Deny')}</div>`).join(''));
  setHTML(xq('#xlease'),L.map(x=>`<div class="row">${esc(x.project)} ${x.status} ${xb('release',x.id,'Release')}</div>`).join(''));
  setHTML(xq('#xprofiles'),state.profile.names.map(p=>{const i=p.project+'/'+p.name;return `<div class="row">${esc(i)} ${xb('profile-apply',i,'Set up')}${xb('profile-check',i,'Check')}</div>`}).join(''));
