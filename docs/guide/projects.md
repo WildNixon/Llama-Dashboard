@@ -23,7 +23,7 @@ models = [
 5. Press **Will it fit?** on the profile. This estimates the card memory and loads nothing.
 6. Press **Set up**. The dashboard starts the server with these settings, loads the models and has each write a few words as a test. **Check** compares the profile with what is loaded, at any time.
 
-If the file has a mistake, the project is shown with the reason, and no other project is disturbed. Correct it and save; it is read again at once. A key that means nothing is named in a warning, with its line, and the project still works.
+If the file has a mistake, the project is shown with the reason, and no other project is disturbed. Correct it and save; it is read again at once. A key that means nothing, or a value that cannot be used, is left out. The project still works, and shows a warning with the line and, where it can tell, what you probably meant: `Line 2: "allow_unatended" means nothing and is left out. Did you mean "allow_unattended"?`
 
 The `id` of a model is its name in `models.ini`, between the square brackets. It is also the name shown under **Models**.
 
@@ -94,7 +94,7 @@ The models stay loaded when a lease ends, until the next project needs other one
 | **Deny** | refuses the request. Its program is told |
 | **Release** | ends the hold of the project that has the card. The next in line gets its turn |
 
-If you press something that would disturb a project that has the card, such as **Unload** or **Set up** for another project, the page names that project and asks first. If you go on with something that takes the card, such as **Set up** or **Stop server**, its lease ends and its program is told why. After **Unload** or a changed setting it keeps the card, but its next call may fail.
+If you press something that would disturb a project that has the card, such as **Unload** or **Set up** for another project, the page names that project and asks first. If you go on with something that takes the card or its models away, such as **Set up**, **Stop server** or **Unload**, its lease ends and its program is told why. If you load one more model or change a setting, it keeps the card, but its next call may fail.
 
 ### Stop
 
@@ -140,4 +140,4 @@ Change `config.json`, then restart the dashboard. A project's file needs no rest
 
 ## Finding better settings
 
-**Tools** has a **Speed test**. It measures a profile as it is, then one change at a time, and puts the original back. It reloads the models many times, so it takes minutes and needs the card for itself. It never changes your files. If a change is worth it, it gives the exact text to paste into the project's file and says where it goes.
+**Tools** has a **Speed test**. It measures a profile as it is, then one change at a time, and puts the original back. It reloads the models many times, so it takes minutes and needs the card for itself. It never changes your files. If a change is worth it, it shows the exact text to paste into the project's file, and says in which file, profile and model it goes.
