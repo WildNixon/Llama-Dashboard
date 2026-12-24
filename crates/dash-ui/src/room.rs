@@ -171,5 +171,7 @@ mod tests {
             ..card(None, &[])
         };
         assert_eq!(judge(100.0, 600.0, &nothing).verdict, "unknown");
+        // More than the whole card holds: nothing unknown can change that.
+        assert_eq!(judge(10300.0, 600.0, &nothing).verdict, "spills");
     }
 }
