@@ -19,6 +19,12 @@ async fn fit_and_probe() {
     assert!(f["verdict"].is_string());
     let f = d.act("/api/fit", json!({"profile": "small"})).await;
     assert_eq!(f["models"].as_array().unwrap().len(), 2);
+    // The part that reads images counts too. C's is made 3 MiB here.
+    std::fs::write(d.path("models/mmproj-x.gguf"), vec![0u8; 3 << 20]).unwrap();
+    let f = d
+        .act("/api/fit", json!({"model": C, "ctx": 4096, "slots": 1}))
+        .await;
+    assert_eq!(f["models"][0]["model_mib"], 4.0, "{f}");
     d.fails("/api/fit", json!({"model": "nope"}), "models.ini")
         .await;
     assert_eq!(d.post("/api/fit", json!({})).await.0, 400);

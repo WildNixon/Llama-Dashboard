@@ -255,6 +255,7 @@ async fn a_button_that_disturbs_a_project_asks_first() {
 async fn an_applied_profile_is_an_implicit_lease() {
     let d = Dash::new(json!({})).await;
     d.project("one", FREE, "");
+    d.project("two", FREE, "");
     d.act("/api/profile/apply", json!({"name": "small"})).await;
     let h = d.state().await["lease"]["holder"].clone();
     assert_eq!(
@@ -284,6 +285,20 @@ async fn an_applied_profile_is_an_implicit_lease() {
     .await;
     let s = d.state().await;
     assert_eq!(s["profile"]["active"], "p");
+    assert_eq!(d.ok("/api/profile/ready?name=one/p").await["ready"], true);
+    let l = d
+        .act("/api/lease", json!({"project": "two", "profile": "two/p"}))
+        .await["lease"]
+        .clone();
+    assert_eq!(
+        (&l["status"], &l["profile"]),
+        (&json!("queued"), &json!("p"))
+    );
+    d.act("/api/lease/deny", json!({"id": l["id"]})).await;
+    assert_eq!(
+        d.lease(l["id"].as_str().unwrap()).await["status"],
+        "refused"
+    );
 }
 
 #[tokio::test]

@@ -78,7 +78,15 @@ impl App {
                 m.flags.entry(key.clone()).or_insert_with(|| v.clone());
             }
             let path = std::path::Path::new(&k.path);
-            models.push(fit::estimate(&exe, path, &m.id, &m, self.cfg.default_gpu_layers).await);
+            let mut row = fit::estimate(&exe, path, &m.id, &m, self.cfg.default_gpu_layers).await;
+            if row.error.is_none() {
+                // The estimate leaves out the part that reads images, which goes on the card too.
+                let images = k.mmproj.as_ref().and_then(|p| std::fs::metadata(p).ok());
+                let mib = images.map_or(0.0, |f| f.len() as f64 / 1_048_576.0);
+                row.model_mib += mib;
+                row.total_mib += mib;
+            }
+            models.push(row);
         }
         let (card, other) = self.card_and_others();
         fit::judge(models, card, other, self.cfg.fit_margin_mib)

@@ -29,6 +29,9 @@ fn mime(name: &str) -> &'static str {
     }
 }
 
+/// Only our own files, and nothing written into the page itself.
+const POLICY: &str = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; connect-src 'self'";
+
 fn send(name: &str, body: impl IntoResponse) -> Response {
     let headers: [(HeaderName, &str); 3] = [
         (header::CONTENT_TYPE, mime(name)),
@@ -49,10 +52,9 @@ pub async fn classic() -> Response {
 
 /// A file of the page by its path without the leading slash.
 pub fn find(name: &str) -> Option<Response> {
-    FILES
-        .iter()
-        .find(|(n, _)| *n == name)
-        .map(|(n, bytes)| send(n, *bytes))
+    FILES.iter().find(|(n, _)| *n == name).map(|(n, bytes)| {
+        ([(header::CONTENT_SECURITY_POLICY, POLICY)], send(n, *bytes)).into_response()
+    })
 }
 
 pub fn html(text: String) -> Response {

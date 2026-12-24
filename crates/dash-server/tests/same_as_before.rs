@@ -653,7 +653,14 @@ async fn t18_settings() {
 async fn pages_versions_and_a_foreign_port() {
     let d = Dash::new(json!({})).await;
     let page = |path: &str| d.http.get(d.url(path)).send();
-    assert!(page("/").await.unwrap().text().await.unwrap().contains("<"));
+    let first = page("/").await.unwrap();
+    // The page is there only when it was built before this program.
+    if let Some(policy) = first.headers().get("content-security-policy") {
+        assert!(policy.to_str().unwrap().starts_with("default-src 'none'"));
+        let wasm = page("/dash-ui_bg.wasm").await.unwrap();
+        assert_eq!(wasm.headers()["content-type"], "application/wasm");
+    }
+    assert!(first.text().await.unwrap().contains("Llama"));
     let classic = page("/classic").await.unwrap().bytes().await.unwrap();
     assert_eq!(classic, include_bytes!("../../../index.html")[..]);
     let version = d.command(&["--version"]).output().unwrap();
