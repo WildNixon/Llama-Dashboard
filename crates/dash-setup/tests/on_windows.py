@@ -160,6 +160,13 @@ def main(package):
         assert "# second" not in (dash / "docs/API.md").read_text()
         assert json.loads((dash / "setup/installed.json").read_text())["run"] == first
 
+        print("   A dashboard on another port than config.json says counts as in use")
+        config = (dash / "config.json").read_text(encoding="utf-8")
+        (dash / "config.json").write_text(config.replace(str(PORT), str(PORT + 5)), encoding="utf-8")
+        said = run(new / SETUP, "install", "--dir", dash, "--yes", ok=False)
+        assert "may be in use" in said and ping()
+        (dash / "config.json").write_text(config, encoding="utf-8")
+
         print("7. Uninstall, as Windows does it")
         command = entry()["UninstallString"]
         assert command == f'"{dash / SETUP}" uninstall --pause', command
