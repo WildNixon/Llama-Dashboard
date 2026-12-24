@@ -16,7 +16,7 @@ def main(out, program, setup):
         "llama-dash.ico": "crates/dash-setup/assets/llama-dash.ico",
         "docs/API.md": "docs/API.md",
     }
-    files |= {f: f for f in ("start_llama_dash.bat", "check_on_pc.py")}
+    files |= {f: f for f in ("start_llama_dash.bat", "check_on_pc.py", "LICENSE")}
     for folder, kind in (("docs/guide", "*.md"), ("projects", "*.toml")):
         files |= {p.as_posix(): p for p in sorted(pathlib.Path(folder).glob(kind))}
     for name, source in files.items():

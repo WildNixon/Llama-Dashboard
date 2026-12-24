@@ -68,3 +68,7 @@ The tests need no graphics card and no model: a stand-in plays llama.cpp's part.
 ## The old version
 
 `launcher.py`, `index.html`, `test_dashboard.py` and `start_dashboard.bat` are the first version, in Python. They stay until 1.0. Both use port 8780, so run one at a time.
+
+## License
+
+[MIT](LICENSE)

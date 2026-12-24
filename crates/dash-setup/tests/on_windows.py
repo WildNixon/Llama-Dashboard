@@ -182,7 +182,7 @@ def main(package):
         wait("setup has deleted itself", lambda: not (dash / SETUP).exists(), 15)
         left = sorted(p.name for p in dash.iterdir())
         print("left:", left)
-        assert not [n for n in left if n.startswith(("llama-dash", "setup", "docs", "check_on", "build", "start_llama"))]
+        assert not [n for n in left if n.startswith(("llama-dash", "setup", "docs", "check_on", "build", "start_llama", "LICENSE"))]
         assert all((dash / n).read_text() == text for n, text in mine.items() if n != "config.json")
         assert json.loads((dash / "config.json").read_text())["dashboard_port"] == PORT
         assert "# mine" in project.read_text() and (dash / "dash.db").is_file()
