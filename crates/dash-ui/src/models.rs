@@ -517,7 +517,7 @@ fn LiveFit(shown: Memo<String>, now: Memo<(String, String)>) -> impl IntoView {
             // One estimate runs at a time. Another button or window may have pushed this one out: then it asks again.
             for tries in 0_u32.. {
                 let got = net::post("/api/fit", &body).await.and_then(|v| {
-                    serde_json::from_value::<Fit>(v)
+                    net::typed::<Fit>(&v)
                         .map_err(|e| format!("The estimate could not be read ({e})."))
                 });
                 if latest.try_get_value() != Some(mine) {
@@ -697,22 +697,17 @@ pub fn fit(app: App, key: &str, mut body: Value) {
     let keep = key.to_owned();
     let about = fit_subject(&body);
     forget_fit(app, key);
-    app.press(
-        key,
-        "/api/fit",
-        body,
-        move |v| match serde_json::from_value::<Fit>(v.clone()) {
-            Ok(fit) => {
-                app.fits.update(|f| {
-                    f.insert(keep, (about, fit));
-                });
-                None
-            }
-            Err(e) => Some(format!(
-                "The estimate could not be read ({e}). Reload the page."
-            )),
-        },
-    );
+    app.press(key, "/api/fit", body, move |v| match net::typed::<Fit>(v) {
+        Ok(fit) => {
+            app.fits.update(|f| {
+                f.insert(keep, (about, fit));
+            });
+            None
+        }
+        Err(e) => Some(format!(
+            "The estimate could not be read ({e}). Reload the page."
+        )),
+    });
 }
 
 #[component]

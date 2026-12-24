@@ -179,6 +179,8 @@ pub fn unix_now() -> f64 {
     js_sys::Date::now() / 1000.0
 }
 
+type Done = Box<dyn FnOnce(&Value) -> Option<String>>;
+
 impl App {
     pub fn new() -> Self {
         Self {
@@ -308,6 +310,11 @@ impl App {
         body: Value,
         done: impl FnOnce(&Value) -> Option<String> + 'static,
     ) {
+        self.press_boxed(slot, path, body, Box::new(done));
+    }
+
+    // Apart, so that it is compiled once and not for each button.
+    fn press_boxed(self, slot: &str, path: &str, body: Value, done: Done) {
         if self.busy.with_untracked(|b| b.contains(slot)) {
             return;
         }
@@ -543,8 +550,31 @@ where
         error: RwSignal::new(None),
         loading: RwSignal::new(false),
     };
+    let put = move |text: Option<(&str, &str)>| {
+        let new = text.map(|(path, text)| net::read(path, text)).transpose()?;
+        out.data.try_set(new);
+        Ok(())
+    };
+    ask_and_put(
+        Memo::new(move |_| path()),
+        Box::new(again),
+        Arc::new(put),
+        (out.error, out.loading),
+    );
+    out
+}
+
+/// Reads an answer (its path and text) into its place, or empties that.
+type Put = Arc<dyn Fn(Option<(&str, &str)>) -> Result<(), String> + Send + Sync>;
+
+/// The part of `fetched` that does not depend on what is fetched.
+fn ask_and_put(
+    path: Memo<Option<String>>,
+    again: Box<dyn Fn() -> u64 + Send + Sync>,
+    put: Put,
+    (error, loading): (RwSignal<Option<String>>, RwSignal<bool>),
+) {
     let latest = StoredValue::new(0_u64);
-    let path = Memo::new(move |_| path());
     // The question under way, and whether it was asked again meanwhile.
     let under_way = StoredValue::new((None::<String>, false));
     let shown = StoredValue::new(String::new());
@@ -561,28 +591,29 @@ where
         under_way.set_value((Some(path.clone()), false));
         latest.update_value(|n| *n += 1);
         let mine = latest.get_value();
-        out.loading.set(true);
+        loading.set(true);
+        let put = put.clone();
         spawn_local(async move {
-            let answer = net::get::<T>(&path, 20_000).await;
+            let answer = net::text(&path, 20_000).await;
             // The view may have closed, or a newer question may be out.
             if latest.try_get_value() != Some(mine) {
                 return;
             }
-            out.loading.try_set(false);
+            loading.try_set(false);
             let again = under_way.try_update_value(|u| std::mem::take(u).1);
-            let failed = answer.is_err();
-            match answer {
-                Ok(v) => {
+            let read = answer.and_then(|text| put(Some((&path, &text))));
+            let failed = read.is_err();
+            match read {
+                Ok(()) => {
                     shown.try_set_value(subject(&path));
-                    out.data.try_set(Some(v));
-                    out.error.try_set(None);
+                    error.try_set(None);
                 }
                 Err(e) => {
                     // What was shown for another question must not stand under this one.
                     if shown.try_get_value() != Some(subject(&path)) {
-                        out.data.try_set(None);
+                        let _ = put(None);
                     }
-                    out.error.try_set(Some(e));
+                    error.try_set(Some(e));
                 }
             }
             if failed {
@@ -593,7 +624,6 @@ where
             }
         });
     });
-    out
 }
 
 #[cfg(test)]
