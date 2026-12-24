@@ -222,3 +222,48 @@ fn text_is_split_and_checked_through_the_server() {
     let text: String = texts[1..].iter().map(|t| t.as_str().unwrap()).collect();
     assert!(text.contains("w300") && text.ends_with("w500"), "{text:?}");
 }
+
+/// With its usual settings llama.cpp moves by more than the limit for this
+/// model, and `--engine` is the way out.
+fn a_failed_server_check_points_to_the_engine(variable: &str) {
+    let Some(program) = program(variable) else {
+        eprintln!("skipped: {variable} is not set");
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let model = common::write("lfm2", Weights::Packed, dir.path());
+    let tokens: Vec<_> = Weights::Packed
+        .tokens()
+        .iter()
+        .map(u32::to_string)
+        .collect();
+    let check = |from: &str, value: &std::ffi::OsStr| {
+        Command::new(env!("CARGO_BIN_EXE_dash-lab"))
+            .args(["check", "--tokens", &tokens.join(","), "--model"])
+            .arg(&model)
+            .arg(from)
+            .arg(value)
+            .output()
+            .unwrap()
+    };
+    let (mut running, url) = start(&program, &model, 512, &[]);
+    let done = check("--server", url.as_ref());
+    assert_eq!(done.status.code(), Some(1));
+    let said = String::from_utf8_lossy(&done.stderr);
+    assert!(said.contains("Use --engine"), "{said}");
+
+    let done = check("--engine", program.as_ref());
+    assert!(done.status.success(), "{done:?}");
+    // Someone else's server is left alone.
+    assert!(running.0.try_wait().unwrap().is_none());
+}
+
+#[test]
+fn a_failed_server_check_points_to_the_engine_b9524() {
+    a_failed_server_check_points_to_the_engine("LLAMA_REAL_B9524");
+}
+
+#[test]
+fn a_failed_server_check_points_to_the_engine_b13681() {
+    a_failed_server_check_points_to_the_engine("LLAMA_REAL_B13681");
+}

@@ -7,6 +7,7 @@
 
 pub mod check;
 pub mod config;
+pub mod engine;
 pub mod gguf;
 pub mod memory;
 pub mod model;
