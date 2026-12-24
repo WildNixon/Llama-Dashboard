@@ -140,7 +140,10 @@ async fn a_client_that_leaves_ends_the_work() {
             .iter()
             .all(|s| s["is_processing"] == false)
     );
-    assert_eq!(fake.log().matches("cancel task, id_task").count(), 3);
+    fake.until("three lines about it", async || {
+        fake.log().matches("cancel task, id_task").count() == 3
+    })
+    .await;
 }
 
 #[tokio::test]
@@ -354,7 +357,10 @@ async fn a_batch_and_copies_are_tasks_of_their_own() {
         .await;
     assert_eq!(copies["choices"].as_array().unwrap().len(), 2);
     assert_eq!(fake.ledger().await.len(), 4);
-    assert_eq!(fake.log().matches("is_child = 1").count(), 1);
+    fake.until("the line about the child call", async || {
+        fake.log().matches("is_child = 1").count() == 1
+    })
+    .await;
 }
 
 #[tokio::test]

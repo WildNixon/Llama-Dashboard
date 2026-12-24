@@ -1,7 +1,7 @@
 //! The reader against running servers: every request the fake server's ledger knows must come out of the log once, with the
 //! same numbers. A real build has no ledger, so there the client's answers are compared.
 mod common;
-use common::{Server, folder, real, until};
+use common::{Server, folder, real, settled, until};
 use dash_engine::log::{LogCall, LogEvent, LogParser};
 use dash_types::CallStatus;
 use serde_json::{Value, json};
@@ -138,6 +138,8 @@ async fn against_the_ledger(build: &str) {
     assert_eq!(asker.ask(broken).await.unwrap().0, 500);
 
     let ledger = server.ledger();
+    // The router passes its child's lines on a moment after the answer.
+    settled(async || calls(&server.log()).len() >= ledger.len()).await;
     let calls = calls(&server.log());
     assert!(calls.iter().filter(|c| c.draft_accepted > Some(0)).count() >= 3);
     assert_eq!(
