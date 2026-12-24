@@ -93,6 +93,8 @@ pub struct App {
     pub(crate) log_reader: tokio::sync::Mutex<LogReader>,
     /// Servers whose slots are being read right now, so a slow one is not asked twice.
     pub(crate) being_read: Mutex<std::collections::HashSet<String>>,
+    /// Models that will be read again as soon as the reading under way is over.
+    pub(crate) read_next: Mutex<std::collections::HashSet<String>>,
     pub(crate) models_gate: tokio::sync::Mutex<()>,
     pub(crate) process_gate: tokio::sync::Mutex<()>,
     pub(crate) gateway: crate::gateway::Gateway,
@@ -146,6 +148,7 @@ impl App {
                 lease_token: Mutex::default(),
                 bench_token: Mutex::default(),
                 being_read: Mutex::default(),
+                read_next: Mutex::default(),
                 models_gate: Default::default(),
                 process_gate: Default::default(),
                 gateway: Default::default(),

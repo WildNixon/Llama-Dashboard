@@ -22,7 +22,7 @@ const KEPT_PORTS: usize = 64;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum LogEvent {
-    /// `===== dashboard start YYYY-MM-DD HH:MM:SS =====`, written by us before each server start.
+    /// `===== dashboard start YYYY-MM-DD HH:MM:SS.mmm =====`, written by us before each server start.
     ServerStart {
         at: f64,
     },

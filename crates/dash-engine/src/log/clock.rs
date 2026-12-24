@@ -1,11 +1,16 @@
 //! Local wall-clock time to unix seconds.
 use time::{PrimitiveDateTime, macros::format_description};
 
-/// `YYYY-MM-DD HH:MM:SS` in this PC's time zone. In the hour that happens twice in autumn one of the two is taken.
+/// `YYYY-MM-DD HH:MM:SS` in this PC's time zone, with or without a fraction of the second. In the hour that happens twice in autumn one of the two is taken.
 pub fn unix(text: &str) -> Option<f64> {
     let format = format_description!("[year]-[month]-[day] [hour]:[minute]:[second]");
-    let local = PrimitiveDateTime::parse(text.trim(), format).ok()?;
-    zone::unix(local)
+    let (whole, part) = text.trim().split_once('.').unwrap_or((text.trim(), "0"));
+    if part.is_empty() || !part.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let part: f64 = format!("0.{part}").parse().ok()?;
+    let local = PrimitiveDateTime::parse(whole, format).ok()?;
+    Some(zone::unix(local)? + part)
 }
 
 #[cfg(windows)]
@@ -76,6 +81,8 @@ mod tests {
         let at = super::unix("2026-06-15 12:00:00").unwrap();
         // 12:00 UTC, moved by at most 14 hours.
         assert!((at - 1_781_524_800.0).abs() <= 14.0 * 3600.0, "{at}");
+        assert_eq!(super::unix("2026-06-15 12:00:00.250"), Some(at + 0.25));
+        assert_eq!(super::unix("2026-06-15 12:00:00.x"), None);
         assert_eq!(super::unix("2026-13-15 12:00:00"), None);
         assert_eq!(super::unix("yesterday"), None);
     }

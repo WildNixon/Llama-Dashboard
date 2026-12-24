@@ -329,3 +329,38 @@ async fn leases_outlive_the_dashboard() {
     assert_eq!(r["status"], "abandoned");
     d.lease_is(&waits, "active").await;
 }
+
+/// Every call keeps its run, and nothing is set up a second time, however soon the dashboard is killed.
+#[tokio::test]
+async fn a_kill_right_after_a_lease_is_ready() {
+    for calls in [0, 1, 1] {
+        let mut d = Dash::new(json!({})).await;
+        d.project("one", FREE, "");
+        let id = d.leased("one", json!({})).await;
+        let run = d.lease(&id).await["run_id"].clone();
+        for _ in 0..calls {
+            d.generate(A, 5, 7).await;
+        }
+        d.relaunch().await;
+        for _ in 0..3 {
+            d.generate(A, 5, 7).await;
+        }
+        d.until("all rows", 5, async || {
+            d.calls().await.len() == d.ledger().len()
+        })
+        .await;
+        let l = d.lease(&id).await;
+        assert_eq!((&l["status"], &l["run_id"]), (&json!("active"), &run));
+        let rows = d.calls().await;
+        assert!(rows.iter().all(|c| c["run_id"] == run), "{rows:#?}");
+        // The one long answer is the setup's test generation.
+        let mut wrote: Vec<u64> = rows
+            .iter()
+            .filter_map(|c| c["out_tokens"].as_u64())
+            .collect();
+        wrote.sort();
+        let mut want = vec![7; 3 + calls];
+        want.push(32);
+        assert_eq!(wrote, want);
+    }
+}

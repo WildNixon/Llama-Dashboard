@@ -259,8 +259,8 @@ impl App {
 
     fn call_from_log(&self, c: LogCall, r: &LogReader, now: f64) -> Call {
         let first = r.last_pass == 0.0;
-        // The start line has whole seconds, so the log's clock can be up to a second early. While we are following,
-        // the call ended after our last look.
+        // The old dashboard's start line has whole seconds, so the log's clock can be up to a second early. While we
+        // are following, the call ended after our last look.
         let ts = c.ended.unwrap_or(now).min(now);
         let ts = if first { ts } else { ts.max(r.last_pass) };
         let (prompt_s, gen_s) = (c.prompt_ms / 1000.0, c.gen_ms / 1000.0);
@@ -324,11 +324,14 @@ impl App {
 
     fn take_calls(&self, calls: Vec<Call>) {
         let last = calls.iter().map(|c| c.ts).fold(0.0, f64::max);
+        let models: std::collections::BTreeSet<String> =
+            calls.iter().map(|c| c.model.clone()).collect();
         {
             let mut l = self.live();
             calls.into_iter().for_each(|c| l.add_call(c));
         }
         self.book().heard(last);
+        models.iter().for_each(|m| self.read_soon(m));
     }
 
     /// Before a server starts: read the old log to its end, rotate it when it is large, and write the start line that
@@ -348,13 +351,14 @@ impl App {
             .create(true)
             .append(true)
             .open(&r.path)?;
-        f.write_all(
-            format!(
-                "\n===== dashboard start {} =====\n",
-                util::stamp_spaced(util::now())
-            )
-            .as_bytes(),
-        )
+        // To the millisecond: every call gets its time from this line, and its run from its time.
+        let now = util::now();
+        let ms = ((now - now.floor()) * 1000.0) as u32;
+        let line = format!(
+            "\n===== dashboard start {}.{ms:03} =====\n",
+            util::stamp_spaced(now)
+        );
+        f.write_all(line.as_bytes())
     }
 
     /// Finished calls worked out from the server's counters, when its log cannot be read. Close calls are merged.

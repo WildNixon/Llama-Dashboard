@@ -393,3 +393,55 @@ async fn runs_reports_and_history() {
         "{reuse}"
     );
 }
+
+/// The run's sums are the ledger's, less the calls that broke off, and the run says how many those are.
+#[tokio::test]
+async fn a_run_adds_up_to_the_ledger() {
+    both_builds(async |build| {
+        let d = Dash::new(json!({})).await;
+        d.project("one", "allow_unattended = true\nauto_restart = true", "");
+        d.fake(json!({"build": build, "gen_tps": 60}));
+        let id = d.leased("one", json!({})).await;
+        for n in 3..8 {
+            d.generate(A, 6, n).await;
+        }
+        // One client leaves in the middle of its answer.
+        let _ = tokio::time::timeout(Duration::from_millis(300), d.generate(A, 10, 2000)).await;
+        d.until("the ledger has it", 5, async || {
+            d.ledger().iter().any(|c| c["status"] == "cancelled")
+        })
+        .await;
+        // And one call dies with the server.
+        let pid = d.pid().await;
+        tokio::join!(
+            async { tokio::time::timeout(Duration::from_secs(1), d.http.post(d.router_url("/completion"))
+                .json(&json!({"model": A, "prompt": "a b c", "n_predict": 2000, "ignore_eos": true})).send()).await.ok() },
+            async {
+                tokio::time::sleep(Duration::from_millis(400)).await;
+                kill(pid);
+            }
+        );
+        d.state_where("it runs again", 25, |s| {
+            s["server"]["pid"].as_u64().is_some_and(|p| p != pid) && s["lease"]["holder"]["status"] == "active"
+                && s["run"]["summary"]["restarts"] == 1 && s["server"]["step"] == ""
+        })
+        .await;
+        d.generate(A, 6, 9).await;
+        d.act("/api/lease/release", json!({"id": id})).await;
+        let run = d.lease(&id).await["run_id"].clone();
+        let whole: Vec<Value> = d.ledger().into_iter().filter(|c| c["status"] == "ok").collect();
+        let sum = |k: &str| whole.iter().map(|c| c[k].as_u64().unwrap()).sum::<u64>();
+        d.until("the run adds up", 5, async || {
+            let s = d.ok(&format!("/api/runs/{run}")).await["run"]["summary"].clone();
+            s["unknown_tokens"] == 2
+                && s["cancelled"].as_u64().unwrap() + s["errors"].as_u64().unwrap() == 2
+                && s["calls"] == whole.len() + 2
+                && ["prompt", "reused", "out"].iter().all(|k| s[format!("{k}_tokens")] == sum(k))
+        })
+        .await;
+        let page = d.http.get(d.url(&format!("/api/runs/{run}/report"))).send().await.unwrap();
+        let page = page.text().await.unwrap();
+        assert!(page.contains("not known for 2 calls"));
+    })
+    .await;
+}
