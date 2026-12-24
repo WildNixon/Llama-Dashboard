@@ -34,4 +34,5 @@ futures-util = "0.3"
 
 [profile.release]
 strip = true
-lto = "thin"
+lto = "fat"
+codegen-units = 1
