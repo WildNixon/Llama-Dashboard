@@ -2,7 +2,6 @@
 //! what only the gateway knows. The bytes themselves pass through dash-server.
 use crate::{
     app::{App, lock},
-    live::STUCK_S,
     util,
 };
 use dash_types::*;
@@ -59,10 +58,10 @@ impl Passes {
     }
 
     /// Whether a call keeps this lease alive. A long answer that comes in one piece is silent here for all its time;
-    /// then the model's own readings say that it is busy, as for a call made without the gateway.
-    pub fn under_way(&self, lease: &str, now: f64) -> bool {
+    /// then the model's own readings say that it moves, as for a call made without the gateway.
+    pub fn under_way(&self, lease: &str, now: f64, silence: f64) -> bool {
         let mut open = self.open.values();
-        open.any(|(l, heard)| l == lease && now - heard < STUCK_S)
+        open.any(|(l, heard)| l == lease && now - heard < silence)
     }
 }
 
@@ -215,13 +214,13 @@ mod tests {
     fn a_silent_call_keeps_only_its_own_lease_and_not_for_ever() {
         let mut p = Passes::default();
         let one = p.open("one", 10.0);
-        assert!(p.under_way("one", 909.0));
-        assert!(!p.under_way("two", 10.0), "the next holder's lease");
-        assert!(!p.under_way("one", 910.0));
+        assert!(p.under_way("one", 909.0, 900.0));
+        assert!(!p.under_way("two", 10.0, 900.0), "the next holder's lease");
+        assert!(!p.under_way("one", 910.0, 900.0));
         p.open.get_mut(&one).unwrap().1 = 905.0;
-        assert!(p.under_way("one", 1800.0), "it goes on");
+        assert!(p.under_way("one", 1800.0, 900.0), "it goes on");
         p.open.remove(&one);
-        assert!(!p.under_way("one", 905.0));
+        assert!(!p.under_way("one", 905.0, 900.0));
     }
 
     #[test]

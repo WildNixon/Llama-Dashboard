@@ -211,13 +211,7 @@ impl App {
                         model,
                         task,
                         progress,
-                    } => {
-                        let mut l = self.live();
-                        if l.progress.len() > 1000 {
-                            l.progress.clear();
-                        }
-                        l.progress.insert((model, task), progress);
-                    }
+                    } => self.live().prompt_read(model, task, progress),
                     LogEvent::ServerStart { .. } | LogEvent::Spawn { .. } => {}
                 }
             }

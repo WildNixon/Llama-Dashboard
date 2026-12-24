@@ -26,6 +26,8 @@ pub struct Options {
     pub dir: PathBuf,
     /// Seconds to wait before each restart after a crash. Its length is the number of tries.
     pub restart_waits_s: Vec<f64>,
+    /// A call that has not moved for so many seconds no longer keeps its lease.
+    pub silence_s: f64,
 }
 
 impl Options {
@@ -33,6 +35,7 @@ impl Options {
         Self {
             dir: dir.into(),
             restart_waits_s: vec![2.0, 10.0, 30.0],
+            silence_s: 900.0,
         }
     }
 }

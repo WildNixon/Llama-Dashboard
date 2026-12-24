@@ -365,10 +365,22 @@ async fn a_kill_right_after_a_lease_is_ready() {
     }
 }
 
-/// Sends a request and leaves after `ms`, as a closed tab or a short time limit does.
+/// Sends a whole request and leaves after `ms`, as a closed tab or a short time limit does.
 async fn ask_and_leave(d: &Dash, path: &str, body: Value, ms: u64) {
-    let left = tokio::time::timeout(Duration::from_millis(ms), d.post(path, body)).await;
-    assert!(left.is_err(), "{path} was over before the client left");
+    use tokio::io::AsyncWriteExt;
+    let body = body.to_string();
+    let head = format!(
+        "POST {path} HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nX-Llama-Dash: 1\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n",
+        d.port,
+        body.len()
+    );
+    let mut c = tokio::net::TcpStream::connect(("127.0.0.1", d.port))
+        .await
+        .unwrap();
+    c.write_all((head + &body).as_bytes()).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(ms)).await;
+    let early = c.try_read(&mut [0; 1]);
+    assert!(early.is_err(), "{path} was over before the client left");
 }
 
 #[tokio::test]
@@ -418,4 +430,47 @@ async fn an_action_goes_on_when_its_client_leaves() {
     ask_and_leave(&d, "/api/server/stop", json!({}), 20).await;
     d.state_where("stopped", 8, |s| s["server"]["phase"] == "stopped")
         .await;
+}
+
+#[test]
+fn a_call_keeps_the_card_as_long_as_it_moves() {
+    in_own_process(
+        "a_call_keeps_the_card_as_long_as_it_moves",
+        moving_and_frozen(),
+    );
+}
+
+async fn moving_and_frozen() {
+    let d = Dash::folder(json!({}));
+    d.project("one", FREE, "");
+    d.inside(|o| o.silence_s = 3.0, dash_platform::native())
+        .await;
+    let body = json!({"model": A, "prompt": "a b c", "max_tokens": 500, "ignore_eos": true});
+    for to in [
+        d.router_url("/v1/completions"),
+        d.url("/gw/one/v1/completions"),
+    ] {
+        // A token every 2 s, or the first one only. The model says that it is busy, both times.
+        for (tps, stays) in [(0.5, true), (0.0001, false)] {
+            fake_here(json!({"load_ms": 50, "gen_tps": 400}));
+            let id = d.leased("one", json!({"ttl_s": 2})).await;
+            fake_here(json!({"load_ms": 50, "gen_tps": tps}));
+            let call = tokio::spawn(d.http.post(&to).json(&body).send());
+            d.until("the model is busy", 2, async || {
+                d.model(A).await["stats"]["busy"] == 1
+            })
+            .await;
+            tokio::time::sleep(Duration::from_millis(7500)).await;
+            let (l, m) = (d.lease(&id).await, d.model(A).await);
+            assert_eq!(m["stats"]["busy"], 1);
+            let want = if stays { "active" } else { "expired" };
+            assert_eq!(l["status"], want, "{to} at {tps} tokens/s: {l}");
+            call.abort();
+            d.act("/api/lease/release", json!({"id": id})).await;
+            d.until("the call is over", 5, async || {
+                d.model(A).await["stats"]["busy"] == 0
+            })
+            .await;
+        }
+    }
 }
