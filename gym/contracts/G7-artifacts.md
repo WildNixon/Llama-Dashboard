@@ -17,3 +17,7 @@ leaves `target/release/llama-dash` and `target/release/fake-llama-server`. The l
 ## A unit
 
 One behaviour named above, driven once with inputs the grader chose. The grader decides the inputs; the builder does not see them before the counted run.
+
+## Amendment 1, 2026-12-24 (no counted data exists)
+
+The fake server takes `draft_accept` (0 to 1, default 0 = no drafting): each call then drafts tokens, the given share is accepted, the log carries the real build's draft lines, and the ledger rows have `draft` and `draft_accepted`. `Call.draft_tokens` and `draft_accepted` equal the ledger's, and are null when there is no drafting (question 2, DIAG-06).

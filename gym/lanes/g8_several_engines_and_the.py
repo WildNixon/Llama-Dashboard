@@ -1,296 +1,231 @@
-"""G8: an example lane. Prereg: gym/prereg/G8.json. Contract: gym/contracts/G8-artifacts.md.
+"""G8: Several engines, and the lab. Prereg: gym/prereg/G8.json. Contract: gym/contracts/G8-artifacts.md.
 
-A complete, tiny lane to copy: it shows every part a lane needs, on a task small enough to read in one sitting.
-Replace the task with your own; keep the parts.
-
-The task: the thing under test answers "what is the median of these numbers?". The builder's command writes
-samples.jsonl into the run folder, one unit per line: {"id": "...", "values": [numbers], "answer": number}.
-
-    the grader      pure code. It works the truth out itself (its own median, never the builder's function) and
-                    reads only the run folder: it imports nothing from the project.
-    the unit        one distinct list of values. A list seen twice counts once.
-    the null        the mean of the values: the strongest answer that knows nothing about medians. The headline
-                    must beat it on the same units (a paired bootstrap by unit, from gym_kit).
-    the veto        padding. Repeating one easy unit raises n and the score at no cost, so repeats count once; and
-                    a list of fewer than MIN_VALUES numbers is skipped and counted (any answerer gets it right).
-    the control     the truth rotated by one unit. An honest set of answers scores near zero against it; if the
-                    rotated key scores above CONTROL_MAX the units cannot tell right from wrong, and the run is VOID.
-    the self-check  every run: the true key must score 100 and an all-wrong key 0 through the one grading
-                    function, or the run is VOID.
-
-The bar and the minimum n are the prereg's (bars[b1].threshold, min_n.units). While the prereg leaves them empty
-the lane can only say MEASURING. Run this file with no argument for its selftest.
+Two engines are two folders with their own copy of the fake server, one speaking b9524 and one b13681. Which one runs
+is read from the process table. The counts of G3 are taken on each, chosen by project, and on real llama-server builds
+where the machine has them. The lab gets a small random model written here, and its numbers are compared with a forward
+pass worked out here from the same weights. Selftest: run with no argument.
 """
 from __future__ import annotations
 
 import json
 import os
-import random
-import statistics
-import subprocess
+import shutil
 import sys
+import time
 
-GYM = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-if GYM not in sys.path:
-    sys.path.insert(0, GYM)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import dash_rig as R  # noqa: E402
+import g3_true_numbers as G3  # noqa: E402
+import tiny_gguf as T  # noqa: E402
+from dash_rig import Miss, toml_project, wait, words  # noqa: E402
 
-import gym_kit  # noqa: E402
-
-LANE = "G8"
-TITLE = "Several engines, and the lab"
-GRADER_VERSION = "g8-v1"
-
-# The command that makes the artifacts, as the builder's contract names it: a list of arguments, run in the
-# checkout with GYM_RUN_DIR set to the run folder. It must write the files the contract lists into that folder.
-# Empty: the lane's own stand-in writes them, so the example runs before any project code exists. A stand-in is
-# not the thing under test: a counted run on it is VOID.
-COLLECT = []
-COLLECT_TIMEOUT_S = 600
-
-ARTIFACT = "samples.jsonl"
-MIN_VALUES = 3       # a shorter list is skipped: the null solves it
-CONTROL_MAX = 20.0   # the rotated key may score at most this, in percent
-TOLERANCE = 1e-9
+LANE, TITLE, GRADER_VERSION = "G8", "Several engines side by side, and the lab", "g8-v1"
+PAIR = [{"id": "alpha", "role": "one", "ctx": G3.CTX, "slots": 1}, {"id": "beta", "role": "many", "ctx": G3.CTX, "slots": 4}]
 
 
-class LaneRefused(Exception):
-    gym_refused = True
+def engine(d, name, build, fake):
+    """A folder with its own copy of the server, started through a script that sets the build it speaks."""
+    home = os.path.join(d, "engines", name)
+    os.makedirs(os.path.join(home, "bin"))
+    real = os.path.join(home, "bin", "fake-llama-server")
+    shutil.copy2(fake, real)
+    p = os.path.join(home, "fake-llama-server")
+    with open(p, "w") as fh:
+        fh.write('#!/bin/sh\nFAKE_LLAMA_BUILD=%s exec "%s" "$@"\n' % (build, real))
+    os.chmod(p, 0o755)
+    return p
 
 
-def prereg():
-    """The registered numbers: (bar in percent or None, minimum units or None)."""
-    path = os.path.join(GYM, "prereg", LANE + ".json")
-    try:
-        with open(path, encoding="utf-8") as fh:
-            doc = json.load(fh)
-    except (OSError, ValueError):
-        return None, None
-    bar = next((b.get("threshold") for b in doc.get("bars") or [] if isinstance(b, dict) and b.get("id") == "b1"), None)
-    min_n = (doc.get("min_n") or {}).get("units") if isinstance(doc.get("min_n"), dict) else None
-    number = lambda v: v if isinstance(v, (int, float)) and not isinstance(v, bool) else None  # noqa: E731
-    return number(bar), number(min_n)
+def two_engines(run, name, projects, **kw):
+    d = os.path.join(run.dir, name + "-engines")
+    old, new = engine(d, "old", "b9524", run.bins.fake), engine(d, "new", "b13681", run.bins.fake)
+    return run.world(name, exe=old, engines={"new": new}, projects=projects, build=None, **kw)
 
 
-# ------------------------------------------------------------------------------------------ collect
+def running(w):
+    """Which engine folders the llama-servers of this world run from."""
+    return sorted({n for c in w.pids().values() for n in ("old", "new") if "/engines/%s/" % n in c})
 
-def _stand_in(run_dir):
-    rng = random.Random(0)
-    with open(os.path.join(run_dir, ARTIFACT), "w", encoding="utf-8", newline="\n") as fh:
-        for i in range(40):
-            values = [rng.randrange(1, 1000) for _ in range(rng.choice((5, 7, 9)))]
-            fh.write(json.dumps({"id": "u%02d" % i, "values": values, "answer": sorted(values)[len(values) // 2]}) + "\n")
+
+def switch(run):
+    pr = {"a": toml_project({"main": (PAIR, {})}, allow_unattended=True), "b": toml_project({"main": (PAIR, {})}, allow_unattended=True, engine="new"), "c": toml_project({"main": (PAIR, {})}, allow_unattended=True, engine="nowhere")}
+    w = two_engines(run, "switch", pr)
+    with run.unit("G8-ENGINES"):
+        want = []
+        for i, (p, folder, eng) in enumerate((("a", "old", "default"), ("b", "new", "new"), ("a", "old", "default"))):
+            before = set(w.pids())
+            x = w.hold(p, "main")
+            run.check("%d. project %s: the program that runs" % (i, p), "eq", [folder], running(w))
+            run.check("%d. the one before is gone" % i, "eq", [], [q for q in before if R.alive(q)])
+            run.check("%d. Server.engine" % i, "eq", eng, w.state()["server"]["engine"])
+            n = 31 + i
+            w.gen("alpha", words("sw%d" % i, n), 5)
+            c = wait(lambda n=n: next((c for c in w.calls("n=20") if c["prompt_tokens"] == n), None), 5, "the call has a row")
+            run.check("%d. Call.engine and project" % i, "eq", [eng, p], [c["engine"], c["project"]])
+            want.append(eng)
+            w.ok("/api/lease/release", {"id": x["id"]})
+        run.check("older rows keep their engine", "eq", want, [c["engine"] for c in w.calls() if c["prompt_tokens"] in (31, 32, 33)])
+        wait(lambda: len(w.calls()) >= len(w.ledger()), 5, "every call has a row")
+        time.sleep(1.5)
+        run.check("one row per call over three servers, whose task numbers start again", "eq", len(w.ledger()), len(w.calls()))
+        run.control("the-other-engine", "eq", ["new"], running(w), ["old"])
+        r = w.api("/api/lease", {"project": "c", "profile": "main"})  # an engine nobody configured
+        why = r["error"] if not r["ok"] else w.wait_lease(r["lease"]["id"], "failed", "refused", timeout=15)["message"]
+        run.check("an unknown engine: refused or failed, with a reason", "eq", True, bool(why))
+
+
+def counts(build):
+    folder = "old" if build == "b9524" else "new"
+
+    def go(run):
+        w = two_engines(run, "counts-" + build, {"p": toml_project({"main": (PAIR, {})}, allow_unattended=True, engine="default" if folder == "old" else "new")}, fake={"prompt_tps": 20000, "gen_tps": 800})
+        with run.unit("G8-COUNTS-" + build):
+            w.hold("p", "main")
+            run.need("the engine that runs", "eq", [folder], running(w))
+            early = {(r["model"], r["task"]) for r in w.ledger()}  # the set-up's test generations
+            sent = G3.mixed(w, "e" + build, 100)
+            want, led = G3.truth(w, sent)
+            run.check("calls in the ledger", "eq", len(sent) + len(early), len(led))
+            rows = [r for r in G3.rows_settle(w, len(led)) if (r["model"], r["task"]) not in early]
+            bad = G3.compare(rows, want)
+            run.check("rows that differ from the ledger (100 calls)", "eq", [], bad[:8])
+            run.check("Call.engine of every row", "eq", ["default" if folder == "old" else "new"], sorted({r["engine"] for r in rows}))
+            planted = [{"model": k[0], "task": k[1], "prompt_tokens": t["new"], "reused_tokens": t["reused"], "out_tokens": t["out"], "status": t["status"][0], "reason": ""} for k, t in want.items()]
+            run.control("rotated-ledger", "eq", [], G3.compare(planted if bad else rows, G3.rotate(want)))
+    return go
+
+
+def real(build):
+    unit = "G8-REAL-" + build
+
+    def go(run):
+        exe, model = os.environ.get("LLAMA_REAL_" + build.upper()), os.environ.get("LLAMA_REAL_MODEL")
+        if not (exe and model and os.path.isfile(exe) and os.path.isfile(model)):
+            run.blocked(unit, "LLAMA_REAL_%s and LLAMA_REAL_MODEL name no files here" % build.upper())
+            return
+        with run.unit(unit):
+            w = run.world("real-" + build, exe=os.path.abspath(exe), models=("tiny",), star="n-gpu-layers = 0\nc = 512\nparallel = 1", start=False)
+            os.remove(w.model_path("tiny"))
+            os.symlink(os.path.abspath(model), w.model_path("tiny"))
+            w.start_dash()
+            w.ok("/api/server/start", timeout=120)
+            w.ok("/api/models/load", {"model": "tiny"})
+            w.wait_status("tiny", "loaded", 90)
+            want = []
+            for i, (n, out) in enumerate(((20, 8), (60, 12), (60, 5), (90, 1), (3, 30), (90, 20))):
+                p = words("real" if i in (1, 2, 3, 5) else "x%d" % i, n)
+                g = w.gen("tiny", p, out, ignore_eos=True, temperature=0)
+                run.need("a call to the real server (%s)" % g.raw[:200], "eq", 200, g.status)
+                t = g.json["timings"]
+                want.append([t["prompt_n"], g.json["tokens_evaluated"] - t["prompt_n"], t["predicted_n"], "ok"])
+            g = w.gen("tiny", words("far too long", 700), 4)
+            run.need("a prompt over the context", "eq", 400, g.status)
+            want.append([0, 0, 0, "rejected"])
+            rows = G3.rows_settle(w, len(want), 10)
+            got = [[0 if r["status"] == "rejected" else r["prompt_tokens"], r["reused_tokens"], r["out_tokens"], r["status"]] for r in rows]
+            run.check("new, reused, output and status of each call, against the server's own timings", "eq", want, got)
+            run.check("reuse was exercised", "ge", 20, max(x[1] for x in want))
+    return go
+
+
+def lab_program(run):
+    """The lab, built on its own: it is outside the workspace the contract's command builds."""
+    if run.bins.lab:
+        return run.bins.lab
+    root, crate = run.bins.root, os.path.join(run.bins.root, "crates", "dash-lab")
+    places = [os.path.join(crate, "target", "release", "dash-lab"), os.path.join(root, "target", "release", "dash-lab")]
+    fresh = [p for p in places if os.path.isfile(p) and os.path.getmtime(p) > R.newest_source(root)]
+    if not fresh:
+        if not os.path.isfile(os.path.join(crate, "Cargo.toml")):
+            raise Miss("the lab's crate", "crates/dash-lab/Cargo.toml", "not there")
+        rc, out = R.run_command(["cargo", "build", "--release", "--manifest-path", os.path.join(crate, "Cargo.toml")], root, os.path.join(run.dir, "lab-build.log"), 1500)
+        fresh = [p for p in places if os.path.isfile(p)]
+        if rc != 0 or not fresh:
+            raise Miss("cargo build of crates/dash-lab", "exit 0 and a dash-lab program", "exit %s, %s: %s" % (rc, fresh, out[-500:]))
+    return [fresh[0]]
+
+
+def heavy(run):
+    env = dict(os.environ)
+    if run.bins.bug:
+        env["STANDIN_BUG"] = run.bins.bug
+    d = os.path.join(run.dir, "lab")
+    os.makedirs(d, exist_ok=True)
+    p = lambda n: os.path.join(d, n)  # noqa: E731
+    toks = [1, 17, 42, 5, 17, 60, 23]
+    w = T.weights()
+    T.write(p("tiny.gguf"), w)
+    att, lens = T.forward(w, toks)
+    right = T.top(lens[-1][-1], 10)
+    T.reference(p("right.json"), right)
+    T.reference(p("other.json"), T.top(T.forward(w, toks[:-1] + [24])[1][-1][-1], 10))
+    T.reference(p("shifted.json"), [[t, lp - 1.0] for t, lp in right])
+    box = []
+
+    def lab(cmd, ref, out=None):
+        args = [cmd, "--model", p("tiny.gguf"), "--tokens", ",".join(map(str, toks)), "--reference", p(ref)] + (["--out", p(out)] if out else [])
+        return R.run_command(box[0] + args, d, p("lab-%s-%s.log" % (cmd, ref)), 60, env)
+    with run.unit("G8-LAB-CHECK"):
+        box.append(lab_program(run))
+        rc, out = lab("check", "right.json")
+        run.check("check against the right predictions: exit code (%s)" % out[-200:], "eq", 0, rc)
+        for ref, what in (("other.json", "another prompt's predictions"), ("shifted.json", "the right tokens, each log-probability off by 1")):
+            run.check("check against %s: exit code" % what, "ne", 0, lab("check", ref)[0])
+            rc, _ = lab("run", ref, "out-" + ref)
+            left = os.listdir(p("out-" + ref)) if os.path.isdir(p("out-" + ref)) else []
+            run.check("run against %s: refused, and nothing drawn" % what, "eq", [True, []], [rc != 0, [f for f in left if f in ("lab.json", "lab.html")]])
+    with run.unit("G8-LAB-RUN"):
+        if not box:
+            box.append(lab_program(run))
+        rc, out = lab("run", "right.json", "out")
+        run.need("run: exit code (%s)" % out[-300:], "eq", 0, rc)
+        run.need("files", "eq", [True, True], [os.path.isfile(p("out/" + f)) for f in ("lab.json", "lab.html")])
+        with open(p("out/lab.json"), encoding="utf-8") as fh:
+            doc = json.load(fh, object_pairs_hook=R.J)
+        n, L, H = len(toks), T.HP["layers"], T.HP["heads"]
+        run.check("layers, heads, tokens", "eq", [L, H, toks], [doc["layers"], doc["heads"], [t.get("token") if isinstance(t, dict) else t for t in doc["tokens"]]])
+        a = doc["attention"]
+        shape = lambda x: [len(x)] + shape(x[0]) if isinstance(x, list) else []  # noqa: E731
+        run.need("shape of attention: layer, head, to, from", "eq", [L, H, n, n], shape(a))
+        cells = [(x, y, t, f) for x in range(L) for y in range(H) for t in range(n) for f in range(n)]
+        far = lambda m: max(abs(m[x][y][t][f] - att[x][y][t][f]) for x, y, t, f in cells)  # noqa: E731
+        run.check("attention, against this lane's own forward pass: largest difference", "le", 0.002, far(a))
+        turned = [[[list(c) for c in zip(*h)] for h in ly] for ly in att]
+        run.control("attention-turned-round", "le", 0.002, far(turned))
+        e = doc["entropy_bits"]
+        run.check("entropy in bits: largest difference", "le", 0.01, max(abs(e[x][y][t] - T.entropy_bits(att[x][y][t])) for x, y, t, f in cells if f == 0))
+        run.need("shape of the lens: layer, position", "eq", [L, n], shape(doc["lens"])[:2])
+        worst, wrong = 0.0, []
+        for x in range(L):
+            for t in range(n):
+                g, best = doc["lens"][x][t][0], T.top(lens[x][t], 2)
+                worst = max(worst, abs(g["p"] - lens[x][t][g["token"]]))
+                if g["token"] != best[0][0] and best[0][1] - best[1][1] > 0.01:
+                    wrong.append([x, t, g["token"], best[0][0]])
+        run.check("the lens: first guesses that are not the likeliest token", "eq", [], wrong)
+        run.check("the lens: largest difference in probability", "le", 0.005, worst)
+        run.check("the last layer's guess is the model's prediction", "eq", right[0][0], doc["lens"][-1][-1][0]["token"])
+
+
+def drive(run):
+    out = [(switch, ["G8-ENGINES"])] + [(counts(b), ["G8-COUNTS-" + b]) for b in R.BUILDS] + [(heavy, ["G8-LAB-CHECK", "G8-LAB-RUN"])]
+    return out + [(real(b), ["G8-REAL-" + b]) for b in R.BUILDS]
 
 
 def collect(run_dir, root, mode):
-    """Make the artifacts in run_dir. Returns the facts the runner keeps in the manifest."""
-    if not COLLECT:
-        _stand_in(run_dir)
-        return {"stand_in": True}
-    env = dict(os.environ, GYM_RUN_DIR=run_dir)
-    try:
-        r = subprocess.run(list(COLLECT), cwd=root, env=env, capture_output=True, text=True, timeout=COLLECT_TIMEOUT_S)
-    except (OSError, subprocess.SubprocessError) as e:
-        return {"stand_in": False, "command": list(COLLECT), "error": "%s: %s" % (type(e).__name__, e)}
-    with open(os.path.join(run_dir, "collect.log"), "w", encoding="utf-8", newline="\n") as fh:
-        fh.write(r.stdout + r.stderr)
-    return {"stand_in": False, "command": list(COLLECT), "exit": r.returncode}
-
-
-# ------------------------------------------------------------------------------------------ grade
-
-def truth_of(values):
-    """The grader's own definition of the target."""
-    return statistics.median(values)
-
-
-def null_of(values):
-    return sum(values) / len(values)
-
-
-def right(answer, truth):
-    return isinstance(answer, (int, float)) and not isinstance(answer, bool) and abs(answer - truth) <= TOLERANCE
-
-
-def score(answers, key):
-    """Percent of the units answered right against a key. The one grading function: the headline, the control and
-    the self-check all go through it."""
-    if not key:
-        return None
-    return 100.0 * sum(1 for a, k in zip(answers, key) if right(a, k)) / len(key)
-
-
-def selfcheck():
-    key = [1.0, 2.0, 3.0, 4.0]
-    problems = []
-    if score(key, key) != 100.0:
-        problems.append("grader self-check: the true key did not score 100")
-    if score([k + 1 for k in key], key) != 0.0:
-        problems.append("grader self-check: an all-wrong key did not score 0")
-    return problems
-
-
-def load_run(run_dir):
-    def opt(name):
-        try:
-            with open(os.path.join(run_dir, name), encoding="utf-8") as fh:
-                return json.load(fh)
-        except (OSError, ValueError):
-            return None
-    rows, bad = [], 0
-    try:
-        with open(os.path.join(run_dir, ARTIFACT), encoding="utf-8") as fh:
-            for line in fh:
-                if not line.strip():
-                    continue
-                try:
-                    row = json.loads(line)
-                except ValueError:
-                    row = None
-                values = row.get("values") if isinstance(row, dict) else None
-                if (isinstance(values, list) and values
-                        and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in values)):
-                    rows.append(row)
-                else:
-                    bad += 1
-        found = True
-    except OSError:
-        found = False
-    return {"dir": run_dir, "manifest": opt("manifest.json") or {}, "rows": rows, "bad_rows": bad, "found": found}
-
-
-def evaluate(run, bar=None, min_n=None):
-    """The verdict on a run, as a pure function of what the run folder held."""
-    m = run["manifest"]
-    collect_facts = m.get("collect") if isinstance(m.get("collect"), dict) else {}
-    counted = m.get("mode") == "counted"
-    void = list(selfcheck())
-    if not run["found"]:
-        void.append("the run folder has no %s" % ARTIFACT)
-    if collect_facts.get("error") or collect_facts.get("exit") not in (None, 0):
-        void.append("the collect command failed (%s)" % (collect_facts.get("error") or "exit %s" % collect_facts.get("exit")))
-    if counted and collect_facts.get("stand_in"):
-        void.append("the artifacts are the lane's stand-in, not the thing under test (set COLLECT from the contract)")
-    if counted and m.get("tree_clean_after") is False:
-        void.append("blast radius: the run changed the checkout (is the run folder git-ignored?)")
-
-    units, repeats, short = {}, 0, 0
-    for row in run["rows"]:
-        values = row["values"]
-        if len(values) < MIN_VALUES:
-            short += 1
-            continue
-        key = tuple(sorted(values))
-        if key in units:
-            repeats += 1
-            continue
-        units[key] = row
-    ids = list(units)
-    truth = [truth_of(units[k]["values"]) for k in ids]
-    answers = [units[k].get("answer") for k in ids]
-    nulls = [null_of(units[k]["values"]) for k in ids]
-    n = len(ids)
-    headline = score(answers, truth)
-    null_score = score(nulls, truth)
-    rotated = score(answers, truth[1:] + truth[:1]) if n > 1 else None
-    if rotated is not None and rotated > CONTROL_MAX:
-        void.append("control: the truth rotated by one unit still scores %.1f (at most %.1f allowed): the units "
-                    "cannot tell a right answer from a wrong one" % (rotated, CONTROL_MAX))
-    pairs = [(i, 100.0 * right(nulls[i], truth[i]), 100.0 * right(answers[i], truth[i])) for i in range(n)]
-    ci = gym_kit.paired_bootstrap(pairs)
-
-    if void:
-        word, why = gym_kit.decide(n, 0, void=void)
-    elif bar is None or min_n is None:
-        word, why = "MEASURING", "the prereg registers no bar or minimum n yet, so nothing can be decided"
-    else:
-        guards = [] if headline is None or headline >= bar else ["b1: %.1f%% right is under the bar %.1f%%" % (headline, bar)]
-        word, why = gym_kit.decide(n, min_n, lo=ci["lo"], hi=ci["hi"], bar=0.0, guards_failed=guards)
-        if word in ("PASS", "MARGINAL", "FAIL") and not guards:
-            why = "answers minus the null, in points: " + why
-    if collect_facts.get("stand_in"):
-        why = "(stand-in artifacts) " + why
-    return {
-        "lane": LANE, "grader": GRADER_VERSION, "run_id": m.get("run_id") or os.path.basename(os.path.normpath(run["dir"])),
-        "verdict": word, "why": why, "n": 0 if word == "VOID" else n, "headline": headline, "bar": bar, "min_n": min_n,
-        "null": null_score, "delta": ci["mean"], "delta_ci": [ci["lo"], ci["hi"]], "control_rotated": rotated,
-        "skipped": {"repeated_units": repeats, "short_units": short, "unreadable_rows": run["bad_rows"]},
-        "void": void, "stand_in": bool(collect_facts.get("stand_in")),
-    }
+    return R.collect(run_dir, root, drive)
 
 
 def grade(run_dir):
-    bar, min_n = prereg()
-    return evaluate(load_run(run_dir), bar, min_n)
+    return R.evaluate(R.load_run(run_dir), R.load_prereg(LANE), GRADER_VERSION)
 
 
 def honest_grade(result, run_dir):
-    s = result["skipped"]
-    fmt = lambda v: "none" if v is None else "%.1f" % v  # noqa: E731
-    return "\n".join([
-        "# %s honest grade: %s" % (LANE, result["run_id"]),
-        "",
-        "1. **Verdict: %s.** %s" % (result["verdict"], result["why"]),
-        "2. **Headline:** %s%% of %d units right (bar %s); the null scores %s%%; answers minus the null %s points, "
-        "CI [%s, %s], by unit." % (fmt(result["headline"]), result["n"], fmt(result["bar"]), fmt(result["null"]),
-                                   fmt(result["delta"]), fmt(result["delta_ci"][0]), fmt(result["delta_ci"][1])),
-        "3. **What did not hold:** %s" % ("; ".join(result["void"]) or "nothing voided the run."),
-        "4. **Ceiling:** 100% right is the most this grader can show; a run pinned there needs a harder task, not more runs.",
-        "5. **Exercised:** the rotated-key control scored %s%% (limit %.1f); %d repeated, %d short and %d unreadable "
-        "rows were left out." % (fmt(result["control_rotated"]), CONTROL_MAX, s["repeated_units"], s["short_units"], s["unreadable_rows"]),
-        "6. **Evidence:** run `%s`; series `gym/series/%s.json`; prereg `gym/prereg/%s.json`." % (run_dir, LANE, LANE),
-        "7. **Rollback:** this lane deploys nothing.",
-        "",
-    ])
-
-
-# ------------------------------------------------------------------------------------------ selftest
-
-def _rows(n=40, wrong=0, seed=1, size=7):
-    rng = random.Random(seed)
-    rows = []
-    for i in range(n):
-        values = [rng.randrange(1, 1000) for _ in range(size)]
-        rows.append({"id": "s%d" % i, "values": values, "answer": statistics.median(values) + (1 if i < wrong else 0)})
-    return rows
-
-
-def _run(rows, mode="dev", stand_in=False, clean=True, found=True):
-    return {"dir": "selftest", "found": found, "rows": rows, "bad_rows": 0,
-            "manifest": {"run_id": "selftest", "mode": mode, "tree_clean_after": clean, "collect": {"stand_in": stand_in}}}
+    return R.honest_grade(result, run_dir, R.load_prereg(LANE))
 
 
 def selftest():
-    """Every verdict word this lane can say, and each control, reached by a planted run."""
-    good = _rows()
-    padded = _rows(n=5) * 8                                    # 40 rows, 5 units: the padding veto must see 5
-    null_like = [dict(r, answer=null_of(r["values"])) for r in _rows()]  # a candidate that is the null cannot beat it
-    flat = [{"id": "f%d" % i, "values": [5, 5, 5, i], "answer": 5} for i in range(40)]  # every truth is 5
-    cases = [
-        ("PASS", _run(good), 90, 20, "honest answers clear the bar and beat the null"),
-        ("FAIL", _run(_rows(wrong=30)), 90, 20, "30 of 40 wrong: under the bar"),
-        ("MARGINAL", _run(null_like), 0, 20, "the null as a candidate: it can tie the null, never beat it"),
-        ("MEASURING", _run(good), 90, 200, "40 units against a minimum of 200"),
-        ("MEASURING", _run(padded), 90, 20, "padding: 40 rows are 5 units"),
-        ("MEASURING", _run(good), None, None, "no bar registered"),
-        ("VOID", _run(flat), 90, 20, "the rotated-key control still scores: the units cannot fail"),
-        ("VOID", _run(good, mode="counted", stand_in=True), 90, 20, "a counted run on the stand-in"),
-        ("VOID", _run(good, mode="counted", clean=False), 90, 20, "the run changed the checkout"),
-        ("VOID", _run([], found=False), 90, 20, "no artifact"),
-    ]
-    bad = 0
-    for want, run, bar, min_n, what in cases:
-        got = evaluate(run, bar, min_n)
-        ok = got["verdict"] == want and (want != "VOID" or got["n"] == 0)
-        bad += not ok
-        print("  %s %s selftest: want %-9s got %-9s %s" % ("ok  " if ok else "FAIL", LANE, want, got["verdict"], what))
-    padded_n = evaluate(_run(padded), 90, 1)["n"]
-    if padded_n != 5:
-        bad += 1
-        print("  FAIL %s selftest: padding counted %d units, expected 5" % (LANE, padded_n))
-    for problem in selfcheck():
-        bad += 1
-        print("  FAIL " + problem)
-    return 1 if bad else 0
+    return R.selftest(LANE, drive, [("engine_ignored", "G8-ENGINES"), ("merge_calls", "G8-COUNTS-b13681")], p1_bugs=[("lab_draws_anyway", "G8-LAB-CHECK"), ("lab_transposed", "G8-LAB-RUN")])
 
 
 if __name__ == "__main__":

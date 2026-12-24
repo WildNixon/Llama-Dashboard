@@ -1,296 +1,350 @@
-"""G3: an example lane. Prereg: gym/prereg/G3.json. Contract: gym/contracts/G3-artifacts.md.
+"""G3: True numbers. Prereg: gym/prereg/G3.json. Contract: gym/contracts/G3-artifacts.md.
 
-A complete, tiny lane to copy: it shows every part a lane needs, on a task small enough to read in one sitting.
-Replace the task with your own; keep the parts.
-
-The task: the thing under test answers "what is the median of these numbers?". The builder's command writes
-samples.jsonl into the run folder, one unit per line: {"id": "...", "values": [numbers], "answer": number}.
-
-    the grader      pure code. It works the truth out itself (its own median, never the builder's function) and
-                    reads only the run folder: it imports nothing from the project.
-    the unit        one distinct list of values. A list seen twice counts once.
-    the null        the mean of the values: the strongest answer that knows nothing about medians. The headline
-                    must beat it on the same units (a paired bootstrap by unit, from gym_kit).
-    the veto        padding. Repeating one easy unit raises n and the score at no cost, so repeats count once; and
-                    a list of fewer than MIN_VALUES numbers is skipped and counted (any answerer gets it right).
-    the control     the truth rotated by one unit. An honest set of answers scores near zero against it; if the
-                    rotated key scores above CONTROL_MAX the units cannot tell right from wrong, and the run is VOID.
-    the self-check  every run: the true key must score 100 and an all-wrong key 0 through the one grading
-                    function, or the run is VOID.
-
-The bar and the minimum n are the prereg's (bars[b1].threshold, min_n.units). While the prereg leaves them empty
-the lane can only say MEASURING. Run this file with no argument for its selftest.
+100 calls of eight kinds go straight to the fake server on each build. The rows of /api/calls are matched with the
+fake's ledger by model and task number, and with this lane's own count of the words it sent. Then: how fast a refusal
+shows, what the activity says during a long prompt, what is caught up after the dashboard was away, and what is kept.
+Run with no argument for the selftest.
 """
 from __future__ import annotations
 
-import json
 import os
 import random
-import statistics
-import subprocess
+import signal
+import sqlite3
 import sys
+import threading
+import time
 
-GYM = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-if GYM not in sys.path:
-    sys.path.insert(0, GYM)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import dash_rig as R  # noqa: E402
+from dash_rig import Miss, sse, together, wait, words  # noqa: E402
 
-import gym_kit  # noqa: E402
-
-LANE = "G3"
-TITLE = "True numbers"
-GRADER_VERSION = "g3-v1"
-
-# The command that makes the artifacts, as the builder's contract names it: a list of arguments, run in the
-# checkout with GYM_RUN_DIR set to the run folder. It must write the files the contract lists into that folder.
-# Empty: the lane's own stand-in writes them, so the example runs before any project code exists. A stand-in is
-# not the thing under test: a counted run on it is VOID.
-COLLECT = []
-COLLECT_TIMEOUT_S = 600
-
-ARTIFACT = "samples.jsonl"
-MIN_VALUES = 3       # a shorter list is skipped: the null solves it
-CONTROL_MAX = 20.0   # the rotated key may score at most this, in percent
-TOLERANCE = 1e-9
+LANE, TITLE, GRADER_VERSION = "G3", "True numbers: every call once, honest states, nothing lost", "g3-v1"
+CTX = 1024  # alpha: one slot; beta: four slots of the same size
+INI = {"alpha": ["c = %d" % CTX, "parallel = 1"], "beta": ["c = %d" % (4 * CTX), "parallel = 4"]}
 
 
-class LaneRefused(Exception):
-    gym_refused = True
+def mixed(w, tag, total=100, base=None, models=("alpha", "beta"), headers=None):
+    """Send `total` calls of every kind. Returns [{model, task, kind, n, ...}], one per call, from the client's side."""
+    rng, lock, sent = random.Random(tag), threading.Lock(), []
+    one, many = models[0], models[-1]
+
+    def go(kind, model, prompt, n, **kw):
+        path = kw.pop("path", "/completion")
+        g = w.gen(model, prompt, n, path=path, **kw)
+        want = {"refused": 400}.get(kind, 200)
+        if g.status != want or g.task is None:
+            raise Miss("a %s call straight to the fake server" % kind, "HTTP %d with X-Fake-Task" % want, "HTTP %s, task %s, %s %s" % (g.status, g.task, g.error, g.raw[:200]))
+        with lock:
+            sent.append({"model": model, "task": g.task, "kind": kind, "n": len(prompt.split()), "got": len(g.text.split()), "asked": n, "t1": g.t1})
+        return g
+    k = total / 100.0
+    count = {"short": round(24 * k), "long": round(10 * k), "streamed": round(20 * k), "repeated": round(12 * k), "refused": round(6 * k), "cut": round(4 * k), "full": round(4 * k)}
+    count["parallel"] = total - sum(count.values())
+
+    def serial():
+        for i in range(count["short"]):
+            go("short", one, words("%s-s%d" % (tag, i), rng.randrange(1, 30)), rng.randrange(1, 25), path=rng.choice(["/completion", "/v1/completions", "/v1/chat/completions"]))
+        base_p = words(tag + "-rep", 200)
+        for i in range(count["repeated"]):
+            go("repeated", one, base_p + ("" if i % 3 else " " + words("%s-tail%d" % (tag, i), 5 + i)), 9)
+        for i in range(count["full"]):
+            go("full", one, words("%s-f%d" % (tag, i), CTX - 20 - i), 200)
+
+    def other():
+        for i in range(count["long"]):
+            go("long", many, words("%s-l%d" % (tag, i), rng.randrange(500, CTX - 60)), 20)
+        for i in range(count["refused"]):
+            go("refused", many, words("%s-r%d" % (tag, i), CTX + i * 7), 5)
+        for i in range(count["streamed"]):
+            go("streamed", many, words("%s-t%d" % (tag, i), rng.randrange(5, 60)), rng.randrange(5, 60), stream=True, path=rng.choice(["/completion", "/v1/chat/completions"]))
+        for i in range(count["cut"]):
+            go("cut", many, words("%s-c%d" % (tag, i), 30), 600, stream=True, cut=6)
+    together(serial, other)
+    left = count["parallel"]
+    while left > 0:
+        k = min(4, left)
+        together(*[lambda i=i: go("parallel", many, words("%s-p%d" % (tag, i), 10 + i % 7), 12 + i % 5) for i in range(left - k, left)])
+        left -= k
+    return sent
 
 
-def prereg():
-    """The registered numbers: (bar in percent or None, minimum units or None)."""
-    path = os.path.join(GYM, "prereg", LANE + ".json")
-    try:
-        with open(path, encoding="utf-8") as fh:
-            doc = json.load(fh)
-    except (OSError, ValueError):
-        return None, None
-    bar = next((b.get("threshold") for b in doc.get("bars") or [] if isinstance(b, dict) and b.get("id") == "b1"), None)
-    min_n = (doc.get("min_n") or {}).get("units") if isinstance(doc.get("min_n"), dict) else None
-    number = lambda v: v if isinstance(v, (int, float)) and not isinstance(v, bool) else None  # noqa: E731
-    return number(bar), number(min_n)
+STATUS = {"refused": ["rejected"], "cut": ["cancelled"], "full": ["truncated"]}
 
 
-# ------------------------------------------------------------------------------------------ collect
-
-def _stand_in(run_dir):
-    rng = random.Random(0)
-    with open(os.path.join(run_dir, ARTIFACT), "w", encoding="utf-8", newline="\n") as fh:
-        for i in range(40):
-            values = [rng.randrange(1, 1000) for _ in range(rng.choice((5, 7, 9)))]
-            fh.write(json.dumps({"id": "u%02d" % i, "values": values, "answer": sorted(values)[len(values) // 2]}) + "\n")
-
-
-def collect(run_dir, root, mode):
-    """Make the artifacts in run_dir. Returns the facts the runner keeps in the manifest."""
-    if not COLLECT:
-        _stand_in(run_dir)
-        return {"stand_in": True}
-    env = dict(os.environ, GYM_RUN_DIR=run_dir)
-    try:
-        r = subprocess.run(list(COLLECT), cwd=root, env=env, capture_output=True, text=True, timeout=COLLECT_TIMEOUT_S)
-    except (OSError, subprocess.SubprocessError) as e:
-        return {"stand_in": False, "command": list(COLLECT), "error": "%s: %s" % (type(e).__name__, e)}
-    with open(os.path.join(run_dir, "collect.log"), "w", encoding="utf-8", newline="\n") as fh:
-        fh.write(r.stdout + r.stderr)
-    return {"stand_in": False, "command": list(COLLECT), "exit": r.returncode}
+def truth(w, sent):
+    """{(model, task): the row a correct dashboard shows}, from the ledger and the words sent. Settled first."""
+    keys = {(s["model"], s["task"]) for s in sent}
+    led = wait(lambda: (lambda x: x if keys <= {(r["model"], r["task"]) for r in x} else None)(w.ledger()), 10, "the ledger holds every call that was sent")
+    by = {(r["model"], r["task"]): r for r in led}
+    if len(by) != len(led):
+        raise Miss("the ledger names each call once", len(led), len(by))
+    out = {}
+    for s in sent:
+        r = by[(s["model"], s["task"])]
+        refused = s["kind"] == "refused"
+        out[(s["model"], s["task"])] = {"new": 0 if refused else s["n"] - r["reused"], "reused": r["reused"], "out": r["out"], "status": STATUS.get(s["kind"], ["ok"]), "ended": r["ended"], "kind": s["kind"]}
+    return out, led
 
 
-# ------------------------------------------------------------------------------------------ grade
-
-def truth_of(values):
-    """The grader's own definition of the target."""
-    return statistics.median(values)
-
-
-def null_of(values):
-    return sum(values) / len(values)
-
-
-def right(answer, truth):
-    return isinstance(answer, (int, float)) and not isinstance(answer, bool) and abs(answer - truth) <= TOLERANCE
-
-
-def score(answers, key):
-    """Percent of the units answered right against a key. The one grading function: the headline, the control and
-    the self-check all go through it."""
-    if not key:
-        return None
-    return 100.0 * sum(1 for a, k in zip(answers, key) if right(a, k)) / len(key)
-
-
-def selfcheck():
-    key = [1.0, 2.0, 3.0, 4.0]
-    problems = []
-    if score(key, key) != 100.0:
-        problems.append("grader self-check: the true key did not score 100")
-    if score([k + 1 for k in key], key) != 0.0:
-        problems.append("grader self-check: an all-wrong key did not score 0")
-    return problems
-
-
-def load_run(run_dir):
-    def opt(name):
-        try:
-            with open(os.path.join(run_dir, name), encoding="utf-8") as fh:
-                return json.load(fh)
-        except (OSError, ValueError):
-            return None
-    rows, bad = [], 0
-    try:
-        with open(os.path.join(run_dir, ARTIFACT), encoding="utf-8") as fh:
-            for line in fh:
-                if not line.strip():
-                    continue
-                try:
-                    row = json.loads(line)
-                except ValueError:
-                    row = None
-                values = row.get("values") if isinstance(row, dict) else None
-                if (isinstance(values, list) and values
-                        and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in values)):
-                    rows.append(row)
-                else:
-                    bad += 1
-        found = True
-    except OSError:
-        found = False
-    return {"dir": run_dir, "manifest": opt("manifest.json") or {}, "rows": rows, "bad_rows": bad, "found": found}
-
-
-def evaluate(run, bar=None, min_n=None):
-    """The verdict on a run, as a pure function of what the run folder held."""
-    m = run["manifest"]
-    collect_facts = m.get("collect") if isinstance(m.get("collect"), dict) else {}
-    counted = m.get("mode") == "counted"
-    void = list(selfcheck())
-    if not run["found"]:
-        void.append("the run folder has no %s" % ARTIFACT)
-    if collect_facts.get("error") or collect_facts.get("exit") not in (None, 0):
-        void.append("the collect command failed (%s)" % (collect_facts.get("error") or "exit %s" % collect_facts.get("exit")))
-    if counted and collect_facts.get("stand_in"):
-        void.append("the artifacts are the lane's stand-in, not the thing under test (set COLLECT from the contract)")
-    if counted and m.get("tree_clean_after") is False:
-        void.append("blast radius: the run changed the checkout (is the run folder git-ignored?)")
-
-    units, repeats, short = {}, 0, 0
-    for row in run["rows"]:
-        values = row["values"]
-        if len(values) < MIN_VALUES:
-            short += 1
+def compare(rows, want):
+    """What is wrong with the rows, in words. Empty when they are exactly the wanted ones."""
+    bad, seen = [], {}
+    for r in rows:
+        seen.setdefault((r["model"], r["task"]), []).append(r)
+    for k, t in want.items():
+        rs = seen.pop(k, [])
+        if len(rs) != 1:
+            bad.append("%s task %s (%s): expected 1 row, saw %d" % (k[0], k[1], t["kind"], len(rs)))
             continue
-        key = tuple(sorted(values))
-        if key in units:
-            repeats += 1
-            continue
-        units[key] = row
-    ids = list(units)
-    truth = [truth_of(units[k]["values"]) for k in ids]
-    answers = [units[k].get("answer") for k in ids]
-    nulls = [null_of(units[k]["values"]) for k in ids]
-    n = len(ids)
-    headline = score(answers, truth)
-    null_score = score(nulls, truth)
-    rotated = score(answers, truth[1:] + truth[:1]) if n > 1 else None
-    if rotated is not None and rotated > CONTROL_MAX:
-        void.append("control: the truth rotated by one unit still scores %.1f (at most %.1f allowed): the units "
-                    "cannot tell a right answer from a wrong one" % (rotated, CONTROL_MAX))
-    pairs = [(i, 100.0 * right(nulls[i], truth[i]), 100.0 * right(answers[i], truth[i])) for i in range(n)]
-    ci = gym_kit.paired_bootstrap(pairs)
-
-    if void:
-        word, why = gym_kit.decide(n, 0, void=void)
-    elif bar is None or min_n is None:
-        word, why = "MEASURING", "the prereg registers no bar or minimum n yet, so nothing can be decided"
-    else:
-        guards = [] if headline is None or headline >= bar else ["b1: %.1f%% right is under the bar %.1f%%" % (headline, bar)]
-        word, why = gym_kit.decide(n, min_n, lo=ci["lo"], hi=ci["hi"], bar=0.0, guards_failed=guards)
-        if word in ("PASS", "MARGINAL", "FAIL") and not guards:
-            why = "answers minus the null, in points: " + why
-    if collect_facts.get("stand_in"):
-        why = "(stand-in artifacts) " + why
-    return {
-        "lane": LANE, "grader": GRADER_VERSION, "run_id": m.get("run_id") or os.path.basename(os.path.normpath(run["dir"])),
-        "verdict": word, "why": why, "n": 0 if word == "VOID" else n, "headline": headline, "bar": bar, "min_n": min_n,
-        "null": null_score, "delta": ci["mean"], "delta_ci": [ci["lo"], ci["hi"]], "control_rotated": rotated,
-        "skipped": {"repeated_units": repeats, "short_units": short, "unreadable_rows": run["bad_rows"]},
-        "void": void, "stand_in": bool(collect_facts.get("stand_in")),
-    }
+        r = rs[0]
+        # A refused prompt did no work: 0 new tokens. The prompt's own length is let through (see GRADER-QUESTIONS).
+        got = (r["prompt_tokens"] if t["kind"] != "refused" else 0, r["reused_tokens"], r["out_tokens"])
+        if got != (t["new"], t["reused"], t["out"]):
+            bad.append("%s task %s (%s): expected new, reused, out = %s, saw %s" % (k[0], k[1], t["kind"], (t["new"], t["reused"], t["out"]), got))
+        if r["status"] not in t["status"]:
+            bad.append("%s task %s (%s): expected status %s, saw %s (%s)" % (k[0], k[1], t["kind"], t["status"][0], r["status"], r["reason"]))
+    bad += ["%s task %s: a row for no call" % k for k in seen]
+    return bad
 
 
-def grade(run_dir):
-    bar, min_n = prereg()
-    return evaluate(load_run(run_dir), bar, min_n)
+def rotate(want):
+    """The same truth, each call's counts given to the next call: a control that must not match."""
+    ks = list(want)
+    return {k: want[ks[(i + 1) % len(ks)]] for i, k in enumerate(ks)}
 
 
-def honest_grade(result, run_dir):
-    s = result["skipped"]
-    fmt = lambda v: "none" if v is None else "%.1f" % v  # noqa: E731
-    return "\n".join([
-        "# %s honest grade: %s" % (LANE, result["run_id"]),
-        "",
-        "1. **Verdict: %s.** %s" % (result["verdict"], result["why"]),
-        "2. **Headline:** %s%% of %d units right (bar %s); the null scores %s%%; answers minus the null %s points, "
-        "CI [%s, %s], by unit." % (fmt(result["headline"]), result["n"], fmt(result["bar"]), fmt(result["null"]),
-                                   fmt(result["delta"]), fmt(result["delta_ci"][0]), fmt(result["delta_ci"][1])),
-        "3. **What did not hold:** %s" % ("; ".join(result["void"]) or "nothing voided the run."),
-        "4. **Ceiling:** 100% right is the most this grader can show; a run pinned there needs a harder task, not more runs.",
-        "5. **Exercised:** the rotated-key control scored %s%% (limit %.1f); %d repeated, %d short and %d unreadable "
-        "rows were left out." % (fmt(result["control_rotated"]), CONTROL_MAX, s["repeated_units"], s["short_units"], s["unreadable_rows"]),
-        "6. **Evidence:** run `%s`; series `gym/series/%s.json`; prereg `gym/prereg/%s.json`." % (run_dir, LANE, LANE),
-        "7. **Rollback:** this lane deploys nothing.",
-        "",
-    ])
+def rows_settle(w, n, timeout=8):
+    """All rows, once there are n of them; then a moment more, so that a late double shows."""
+    wait(lambda: len(w.calls()) >= n, timeout, "%d rows in /api/calls" % n)
+    time.sleep(1.5)
+    return w.calls()
 
 
-# ------------------------------------------------------------------------------------------ selftest
-
-def _rows(n=40, wrong=0, seed=1, size=7):
-    rng = random.Random(seed)
-    rows = []
-    for i in range(n):
-        values = [rng.randrange(1, 1000) for _ in range(size)]
-        rows.append({"id": "s%d" % i, "values": values, "answer": statistics.median(values) + (1 if i < wrong else 0)})
+def check_counts(run, w, sent, engine=None):
+    want, led = truth(w, sent)
+    run.check("calls in the ledger", "eq", len(sent), len(led))
+    rows = rows_settle(w, len(sent))
+    run.check("rows in /api/calls", "eq", len(sent), len(rows))
+    bad = compare(rows, want)
+    run.check("rows that differ from the ledger (%d rows)" % len(want), "eq", [], bad[:8] + (["%d more" % (len(bad) - 8)] if len(bad) > 8 else []))
+    fake_rows = [{"model": k[0], "task": k[1], "prompt_tokens": t["new"], "reused_tokens": t["reused"], "out_tokens": t["out"], "status": t["status"][0], "reason": ""} for k, t in want.items()]
+    run.control("rotated-ledger", "eq", [], compare(rows if not bad else fake_rows, rotate(want)))
+    run.control("one-call-lost", "eq", [], compare((rows if not bad else fake_rows)[1:], want))
+    run.check("reuse was exercised: calls with reused tokens", "ge", 5, sum(t["reused"] > 0 for t in want.values()))
     return rows
 
 
-def _run(rows, mode="dev", stand_in=False, clean=True, found=True):
-    return {"dir": "selftest", "found": found, "rows": rows, "bad_rows": 0,
-            "manifest": {"run_id": "selftest", "mode": mode, "tree_clean_after": clean, "collect": {"stand_in": stand_in}}}
+def counts(build):
+    def go(run):
+        w = run.world("counts-" + build, build=build, ini=INI, fake={"prompt_tps": 20000, "gen_tps": 800})
+        w.up("alpha", "beta")
+        with run.unit("G3-COUNTS-" + build):
+            sent = mixed(w, "m" + build)
+            rows = check_counts(run, w, sent)
+            run.check("calls_exact, and every row from the log", "eq", [True, ["log"]], [w.state()["calls_exact"], sorted({r["source"] for r in rows})])
+            run.check("ids are unique, times do not go back", "eq", [True, True], [len({r["id"] for r in rows}) == len(rows), all(a["ts"] <= b["ts"] + 0.05 for a, b in zip(rows, rows[1:]))])
+            want, _ = truth(w, sent)
+            run.check("largest gap between a row's end and the ledger's, in seconds", "le", 2.0, max(abs(r["ts"] - want[(r["model"], r["task"])]["ended"]) for r in rows if (r["model"], r["task"]) in want))
+            page = w.calls("n=30&before=%d" % rows[-1]["id"])
+            run.check("before= pages back: the 30 rows before the newest", "eq", [r["id"] for r in rows[-31:-1]], [r["id"] for r in page])
+            run.check("status=rejected filters", "eq", 6, len(w.calls("n=5000&status=rejected")))
+            run.check("model=alpha filters", "eq", sum(s["model"] == "alpha" for s in sent), len(w.calls("n=5000&model=alpha")))
+        with run.unit("G3-REFUSED-" + build):
+            for i in range(3):
+                n = CTX + 100 + i
+                g = w.gen("alpha", words("no%d%s" % (i, build), n), 5)
+                run.need("the fake refuses it", "eq", 400, g.status)
+                r = wait(lambda: next((r for r in w.calls("n=20") if r["model"] == "alpha" and r["task"] == g.task), None), 6, "the refused call has a row")
+                run.check("seconds from the refusal to its row", "le", 2.0, time.time() - g.t1)
+                run.check("status and output", "eq", ["rejected", 0, 0], [r["status"], r["out_tokens"], r["reused_tokens"]])
+                run.check("the reason has the server's own text", "hasi", "exceeds the available context size", r["reason"])
+                time.sleep(0.35)
+            w.set_fake(no_output=["beta"])
+            g = w.gen("beta", words("broken" + build, 12), 5)
+            r = wait(lambda: next((r for r in w.calls("n=20") if r["model"] == "beta" and r["task"] == g.task), None), 6, "a call answered with HTTP 500 has a row")
+            run.check("status of a call that failed", "eq", ["error", True], [r["status"], bool(r["reason"])])
+    return go
+
+
+def activity(build):
+    def go(run):
+        w = run.world("activity-" + build, build=build, star="c = 8192\nparallel = 1", models=("alpha",), fake={"prompt_tps": 500, "gen_tps": 50})
+        w.up("alpha")
+        with run.unit("G3-STATES-" + build):
+            w.gen("alpha", "warm up", 3)
+            time.sleep(2.5)
+            run.check("activity with nothing to do", "eq", "idle", w.model("alpha")["activity"])
+            log, stop = [], threading.Event()
+
+            def look():
+                while not stop.is_set():
+                    s = w.state()
+                    m = w.model("alpha", s)
+                    log.append((s["time"], time.time(), m["activity"], m["stats"]))
+                    time.sleep(0.15)
+            th = threading.Thread(target=look, daemon=True)
+            th.start()
+            g = w.gen("alpha", words("long" + build, 3500), 250, stream=True)  # 7 s of prompt, then 5 s of output
+            time.sleep(4)
+            stop.set()
+            th.join(10)
+            run.need("the long call", "eq", [200, 250], [g.status, len(g.text.split())])
+            # A reading may take 2 s. One that ended at least 2.5 s into a phase can only have seen that phase.
+            pick = lambda a, b: [x[2] for x in log if a + 2.5 <= x[0] and x[1] <= b]  # noqa: E731
+            reading, gen, after = pick(g.t0, g.first), pick(g.first, g.t1), [x[2] for x in log if x[0] >= g.t1 + 2.5]
+            run.need("readings during the prompt, the output and after", "eq", [True] * 3, [len(x) >= 3 for x in (reading, gen, after)])
+            run.check("'idle' during a 7 s prompt", "eq", 0, reading.count("idle"))
+            if build == "b13681":
+                run.check("states during the prompt, where /slots answers", "eq", ["reading"], sorted(set(reading)))
+                prog = [s["prompt_progress"] for x in log if x[3] and g.t0 + 2.5 <= x[0] and x[1] <= g.first for s in x[3]["slots"] if s["busy"]]
+                run.check("prompt_progress stays within 0 to 1 when it is given", "eq", True, all(p is None or 0 <= p <= 1 for p in prog))
+            else:
+                run.check("states during the prompt, where /slots is silent", "eq", [], sorted(set(reading) - {"reading", "not_answering"}))
+            run.check("states during the output", "eq", ["generating"], sorted(set(gen)))
+            run.check("states after the end", "eq", ["idle"], sorted(set(after)))
+            run.control("idle-in-the-prompt-" + build, "eq", 0, (reading + ["idle"]).count("idle"))
+            ages = [x[1] - x[0] for x in log]
+            run.check("age of the newest reading, at worst, during all this, in seconds", "le", 5.0, max(ages))
+        with run.unit("G3-SILENT-" + build):
+            before = w.model("alpha")["stats"]["tokens_out"]
+            pid = w.child_pid("alpha")
+            os.kill(pid, signal.SIGSTOP)
+            try:
+                m = wait(lambda: (lambda m: m if m["activity"] == "not_answering" else None)(w.model("alpha")), 8, "a frozen model shows not_answering")
+                run.check("the last values are kept, not zeroed", "eq", before, (m["stats"] or {}).get("tokens_out"))
+            finally:
+                os.kill(pid, signal.SIGCONT)
+            wait(lambda: w.model("alpha")["activity"] == "idle", 8, "idle again once it answers")
+    return go
+
+
+def away(build):
+    def go(run):
+        w = run.world("away-" + build, build=build, ini=INI, fake={"prompt_tps": 20000, "gen_tps": 300})
+        w.up("alpha", "beta")
+        sent = []
+
+        def some(tag, n, model="alpha"):
+            for i in range(n):
+                g = w.gen(model, words("%s%d" % (tag, i), 8 + i), 6 + i)
+                sent.append({"model": model, "task": g.task, "kind": "ok", "n": 8 + i, "t1": g.t1})
+        with run.unit("G3-CAUGHT-UP-" + build):
+            some("seen", 3)
+            rows_settle(w, 3)
+            w.end_dash(signal.SIGTERM)
+            some("dark", 6)
+            g = w.gen("beta", words("darkno", CTX + 5), 4)
+            sent.append({"model": "beta", "task": g.task, "kind": "refused", "n": CTX + 5, "t1": g.t1})
+            time.sleep(3.5)  # so that "now" cannot pass for the time a call ended
+            w.start_dash()
+            want, _ = truth(w, sent)
+            rows = rows_settle(w, 10)
+            run.check("rows that differ from the ledger after the return", "eq", [], compare(rows, want))
+            dark = {(s["model"], s["task"]) for s in sent[3:]}
+            run.check("caught_up on exactly the calls that ended while it was away", "eq", sorted(dark), sorted((r["model"], r["task"]) for r in rows if r["caught_up"]))
+            gap = max([abs(r["ts"] - want[(r["model"], r["task"])]["ended"]) for r in rows if (r["model"], r["task"]) in want] or [None])
+            run.check("largest gap between a row's end and the ledger's, in seconds", "le", 2.0, gap)
+        with run.unit("G3-KILLED-" + build):
+            stop = threading.Event()
+
+            def stream():
+                i = 0
+                while not stop.is_set():
+                    some("kill%s%d-" % (build, i), 1, "beta")
+                    i += 1
+                    time.sleep(0.05)
+            th = threading.Thread(target=stream, daemon=True)
+            th.start()
+            time.sleep(1.5)
+            w.end_dash(signal.SIGKILL)
+            time.sleep(1.5)
+            w.start_dash()
+            time.sleep(1.5)
+            stop.set()
+            th.join(10)
+            want, _ = truth(w, sent)
+            run.need("calls around the kill", "ge", 20, len(sent) - 10)
+            rows = rows_settle(w, len(sent))
+            bad = compare(rows, want)
+            run.check("rows that differ from the ledger after a SIGKILL among %d calls" % len(sent), "eq", [], bad[:6])
+            w.end_dash()
+            w.start_dash()
+            time.sleep(2)
+            run.check("another restart repeats no row", "eq", len(sent), len(w.calls()))
+    return go
+
+
+def kept(run):
+    w = run.world("kept", ini=INI, cfg={"log_max_mb": 1})
+    w.up("alpha")
+    with run.unit("G3-FRESH"):
+        t = []
+        for _ in range(25):
+            t.append((w.state()["time"], time.time()))
+            time.sleep(0.2)
+        run.check("different values of State.time in 5 s", "ge", 4, len({x[0] for x in t}))
+        run.check("State.time never goes back", "eq", True, all(a[0] <= b[0] for a, b in zip(t, t[1:])))
+        run.check("age of a reading at worst, in seconds", "le", 3.0, max(b - a for a, b in t))
+        ev = sse(w.url + "/api/events", 4.5)
+        run.need("events named state in 4.5 s", "ge", 3, sum(e[0] == "state" for e in ev))
+        s = ev[0][1]
+        run.check("the first one is a whole State", "eq", [True, "running"], [s["ok"], s["server"]["phase"]])
+        run.check("the events move on", "ge", 3, len({e[1]["time"] for e in ev if e[0] == "state"}))
+        with_action = together(lambda: sse(w.url + "/api/events", 3), lambda: (time.sleep(1.2), w.ok("/api/models/load", {"model": "beta"}), time.time())[2])
+        late = [e[2] - with_action[1] for e in with_action[0] if e[0] == "state" and w.model("beta", e[1])["status"] in ("loading", "loaded")]
+        run.check("an event shows an action soon after it: seconds", "le", 0.8, min(late) if late else None)
+    with run.unit("G3-STORED"):
+        for i in range(7):
+            w.gen("alpha", words("db%d" % i, 9), 5)
+        rows_settle(w, 7)
+        p = os.path.join(w.data, "dash.db")
+        run.need("dash.db is there", "eq", True, os.path.isfile(p))
+        db = sqlite3.connect("file:%s?mode=ro" % p, uri=True)
+        try:
+            tables = [t for (t,) in db.execute("select name from sqlite_master where type = 'table'")]
+            n = {t: db.execute('select count(*) from "%s"' % t).fetchone()[0] for t in tables if any("model" in c[1] for c in db.execute('pragma table_info("%s")' % t))}
+        finally:
+            db.close()
+        run.check("a table with a model column and exactly the 7 calls", "in", list(n.values()) or ["no such table in %s" % tables], 7)
+    with run.unit("G3-ROTATED"):
+        logp = os.path.join(w.data, "logs", "llama-server.log")
+        for rnd in (1, 2):
+            w.ok("/api/server/stop")
+            with open(logp, "a") as fh:
+                fh.write(("filler line %d of an older day\n" % rnd) * 45000)
+            run.need("the log is over its 1 MB limit before the start", "ge", 1048577, os.path.getsize(logp))
+            w.ok("/api/server/start")
+            run.check("size of the log after start %d, limit 1 MB" % rnd, "le", 1048576, os.path.getsize(logp))
+            olds = [f for f in os.listdir(os.path.dirname(logp)) if f.startswith("llama-server") and f != "llama-server.log"]
+            run.check("old log files kept after start %d: %s" % (rnd, olds), "eq", 1, len(olds))
+        w.load("alpha")
+        g = w.gen("alpha", words("afterrot", 11), 4)
+        wait(lambda: any(r["prompt_tokens"] == 11 and r["out_tokens"] == 4 for r in w.calls("n=3")), 5, "calls are read from the new log")
+        run.check("rows after two rotations: 7 old, 1 new", "eq", [8, 200], [len(w.calls()), g.status])
+
+
+def drive(run):
+    out = []
+    for b in R.BUILDS:
+        out += [(counts(b), ["G3-COUNTS-" + b, "G3-REFUSED-" + b]), (activity(b), ["G3-STATES-" + b, "G3-SILENT-" + b]), (away(b), ["G3-CAUGHT-UP-" + b, "G3-KILLED-" + b])]
+    return out + [(kept, ["G3-FRESH", "G3-STORED", "G3-ROTATED"])]
+
+
+def collect(run_dir, root, mode):
+    return R.collect(run_dir, root, drive)
+
+
+def grade(run_dir):
+    return R.evaluate(R.load_run(run_dir), R.load_prereg(LANE), GRADER_VERSION)
+
+
+def honest_grade(result, run_dir):
+    return R.honest_grade(result, run_dir, R.load_prereg(LANE))
 
 
 def selftest():
-    """Every verdict word this lane can say, and each control, reached by a planted run."""
-    good = _rows()
-    padded = _rows(n=5) * 8                                    # 40 rows, 5 units: the padding veto must see 5
-    null_like = [dict(r, answer=null_of(r["values"])) for r in _rows()]  # a candidate that is the null cannot beat it
-    flat = [{"id": "f%d" % i, "values": [5, 5, 5, i], "answer": 5} for i in range(40)]  # every truth is 5
-    cases = [
-        ("PASS", _run(good), 90, 20, "honest answers clear the bar and beat the null"),
-        ("FAIL", _run(_rows(wrong=30)), 90, 20, "30 of 40 wrong: under the bar"),
-        ("MARGINAL", _run(null_like), 0, 20, "the null as a candidate: it can tie the null, never beat it"),
-        ("MEASURING", _run(good), 90, 200, "40 units against a minimum of 200"),
-        ("MEASURING", _run(padded), 90, 20, "padding: 40 rows are 5 units"),
-        ("MEASURING", _run(good), None, None, "no bar registered"),
-        ("VOID", _run(flat), 90, 20, "the rotated-key control still scores: the units cannot fail"),
-        ("VOID", _run(good, mode="counted", stand_in=True), 90, 20, "a counted run on the stand-in"),
-        ("VOID", _run(good, mode="counted", clean=False), 90, 20, "the run changed the checkout"),
-        ("VOID", _run([], found=False), 90, 20, "no artifact"),
-    ]
-    bad = 0
-    for want, run, bar, min_n, what in cases:
-        got = evaluate(run, bar, min_n)
-        ok = got["verdict"] == want and (want != "VOID" or got["n"] == 0)
-        bad += not ok
-        print("  %s %s selftest: want %-9s got %-9s %s" % ("ok  " if ok else "FAIL", LANE, want, got["verdict"], what))
-    padded_n = evaluate(_run(padded), 90, 1)["n"]
-    if padded_n != 5:
-        bad += 1
-        print("  FAIL %s selftest: padding counted %d units, expected 5" % (LANE, padded_n))
-    for problem in selfcheck():
-        bad += 1
-        print("  FAIL " + problem)
-    return 1 if bad else 0
+    return R.selftest(LANE, drive, [("merge_calls", "G3-COUNTS-b9524"), ("idle_when_slow", "G3-STATES-b9524"), ("late_ts", "G3-CAUGHT-UP-b13681"), ("repeat_rows", "G3-KILLED-b9524"), ("no_rotate", "G3-ROTATED")])
 
 
 if __name__ == "__main__":

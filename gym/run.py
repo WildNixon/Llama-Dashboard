@@ -67,7 +67,7 @@ import gym_kit  # noqa: E402
 
 # Lane name -> its file under lanes/, without ".py". Keep one lane per line: other tools read the names here as text.
 LANES = {
-    "G1": "g1_example",
+    "G1": "g1_foundations",
     "G2": "g2_same_as_today_in_rust",
     "G3": "g3_true_numbers",
     "G4": "g4_projects_leases_and_fit",

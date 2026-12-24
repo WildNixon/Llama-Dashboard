@@ -20,3 +20,7 @@ leaves `target/release/llama-dash` and `target/release/fake-llama-server`. The l
 ## A unit
 
 One behaviour named above, driven once with inputs the grader chose. The grader decides the inputs; the builder does not see them before the counted run.
+
+## Amendment 1, 2026-12-24 (no counted data exists)
+
+The page is built by `bash crates/dash-ui/build.sh` BEFORE `cargo build --release --workspace`, which embeds it (question 4). Inputs carry `data-field`: `ctx`, `slots`, `model`, `prompt`, `profile`, `a` and `b`, as the grader reads it (question 1). `data-id` of a profile is `project/profile` (question 26).
