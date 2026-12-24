@@ -25,7 +25,7 @@ function draw(s){S=s;$('#srv').textContent='Server '+s.server.phase;
  const L=[...(s.lease.holder?[s.lease.holder]:[]),...s.lease.queue];
  put($('#lease'),L.map(x=>`<div class="row">${esc(x.project)} ${x.status} ${x.status=='needs_allow'?btn('allow',x.id,'Allow')+btn('deny',x.id,'Deny'):''}${btn('release',x.id,'Release')}</div>`).join(''));
  put($('#profiles'),s.profile.names.map(p=>{const i=p.project=='default'?p.name:p.project+'/'+p.name;return `<div class="row">${esc(i)} ${btn('profile-apply',i,'Set up')}${btn('profile-check',i,'Check')}</div>`}).join(''));
- put($('#calls'),s.calls.map(c=>`<div class="row">${esc(c.model)} ${c.status} ${c.out_tokens}</div>`).join(''));
+ put($('#calls'),s.calls.slice().reverse().map(c=>`<div class="row">${esc(c.model)} ${c.status} ${c.tokens_known?c.out_tokens:'not known'}</div>`).join(''));
  opts($('[data-field=model]'),s.models.map(m=>[m.id,m.id]));opts($('[data-field=profile]'),s.profile.names.filter(p=>p.project!='default').map(p=>[p.project+'/'+p.name,p.project+'/'+p.name]))}
 async function refresh(){draw(await(await fetch('/api/state')).json())}
 async function hist(){const h=await(await fetch('/api/history?metric=tps&points=60')).json();let o='';for(const s of h.series){const v=s.points.map(p=>p.v).filter(x=>x!=null),M=Math.max(...v,1);let d='',pen=false;

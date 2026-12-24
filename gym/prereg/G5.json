@@ -131,7 +131,7 @@
  ],
  "contract": {
   "path": "gym/contracts/G5-artifacts.md",
-  "sha256": "633877cd3fb3eed7aeaa18b6838ff5260f06a54eb3a87ace7f79ea9d7e7c3973"
+  "sha256": "6711ba9f17c9a2981401d23c414ae9724a0978c0785e145f08cc13f5aa8bb15e"
  },
  "constants_pinned_in_code": [
   "WAITS = 2, 10, 30 s, back within 8 s more",
@@ -153,6 +153,23 @@
    "before_data": "gym/series/G5.json held no point: no counted data existed",
    "reason": "docs/API.md, Runs: the list is newest first",
    "what": "checked in G5-RUN-LIVES-ON; grader g5-v3. No bar moved"
+  },
+  {
+   "id": "A3",
+   "at": "2026-12-24T04:49:13+00:00",
+   "by": "independent grader session",
+   "before_data": "gym/series/G5.json held no point: no counted data existed",
+   "reason": "the contract's amendment 1: tokens_known in a run's sums",
+   "what": "contract pinned again; the sums leave out a call with tokens_known false, unknown_tokens must count it and the page must say so; grader g5-v4. No bar moved",
+   "contract_sha256_before": "633877cd3fb3eed7aeaa18b6838ff5260f06a54eb3a87ace7f79ea9d7e7c3973"
+  },
+  {
+   "id": "A4",
+   "at": "2026-12-24T04:57:55+00:00",
+   "by": "independent grader session",
+   "before_data": "gym/series/G5.json held no point: no counted data existed",
+   "reason": "first dry runs on the real program; each point is the lane's own mistake, found from the outside",
+   "what": "a run's calls after a return are counted, not compared by place (their order is G3's to check); a spill's notice is known by its amount too; grader g5-v5. No bar moved"
   }
  ]
 }

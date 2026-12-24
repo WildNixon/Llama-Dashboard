@@ -20,7 +20,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dash_rig as R  # noqa: E402
 from dash_rig import MIB, Miss, toml_project, wait, words  # noqa: E402
 
-LANE, TITLE, GRADER_VERSION = "G6", "The new page: every action, phone and keyboard, charts", "g6-v2"
+LANE, TITLE, GRADER_VERSION = "G6", "The new page: every action, phone and keyboard, charts", "g6-v5"
 LONG = "Qwen2.5-VL-3B-Instruct-with-a-rather-long-name-Q4_K_M"
 VIEWS = ("now", "projects", "calls", "history", "tools")
 m = lambda i, ctx=1024, slots=1, **k: dict({"id": i, "ctx": ctx, "slots": slots}, **k)  # noqa: E731
@@ -56,6 +56,9 @@ class Browser:
 
     def view(self, v):
         self.js("view #" + v, "await K.go(arg); await page.waitForTimeout(500)", v)
+
+    def unfold(self):
+        self.js("open the folded sections", "await K.unfold(); await page.waitForTimeout(200)")
 
     def click(self, act, *ids):
         self.js("press data-act=%s %s" % (act, "/".join(ids)), "return K.press(arg.act, arg.ids)", {"act": act, "ids": list(ids) or None})
@@ -250,10 +253,20 @@ def looks(run):
     w.gen(LONG, words("refused", 1200), 3)
     w.ask("asks", "main")
     b = Browser(w)
+    with run.unit("G6-NOT-KNOWN"):
+        g = w.gen(LONG, words("leaves", 10), 500, stream=True, cut=4)
+        c = wait(lambda: next((c for c in w.calls("n=5") if c["task"] == g.task and c["model"] == LONG), None), 6, "a call whose client left has a row")
+        run.check("its status", "eq", "cancelled", c["status"])
+        b.view("calls")
+        if c.get("tokens_known") is False:
+            b.shows(r"not known|unknown")
+        else:
+            b.shows(r"cancel")
     with run.unit("G6-PHONE"):
         b.js("phone width", "await page.setViewportSize({width: 390, height: 844}); await page.waitForTimeout(400)")
         for v in VIEWS:
             b.view(v)
+            b.unfold()
             got = b.js("widths", """return page.evaluate(() => { const W = document.documentElement.clientWidth;
                 const wide = [...document.querySelectorAll('body *')].filter(e => window.__gym.seen(e) && e.getBoundingClientRect().right > W + 1).slice(-3).map(e => e.tagName + '.' + e.className + ' to ' + Math.round(e.getBoundingClientRect().right));
                 return {scroll: Math.max(document.documentElement.scrollWidth, document.body.scrollWidth), wide}; })""")
@@ -264,6 +277,7 @@ def looks(run):
             b.js("colour scheme", "await page.emulateMedia({colorScheme: arg}); await page.waitForTimeout(300)", scheme)
             for v in VIEWS:
                 b.view(v)
+                b.unfold()
                 c = b.js("contrast", "return page.evaluate(() => window.__gym.contrast())")
                 run.check("#%s, %s: texts were found" % (v, scheme), "ge", 3, c["all"])
                 run.check("#%s, %s: texts under 4.5 to 1, of %d (%d over a picture left out)" % (v, scheme, c["all"], c["skipped"]), "eq", [], c["low"][:6])
@@ -274,8 +288,9 @@ def looks(run):
     with run.unit("G6-FOCUS"):
         for v in VIEWS:
             b.view(v)
+            b.unfold()
             got = b.js("tab through #" + v, """
-                const all = () => page.evaluate(() => { const o = {}; for (const e of document.querySelectorAll('[data-act],a[href],button,input,select,textarea')) if (window.__gym.seen(e) && !e.disabled && !e.closest('[aria-hidden=true]') && !['tab', 'radio', 'menuitem', 'option'].includes(e.getAttribute('role')) && e.type !== 'radio') o[window.__gym.key(e)] = window.__gym.look(e); return o; });
+                const all = () => page.evaluate(() => { const o = {}; for (const e of document.querySelectorAll('[data-act],a[href],button,summary,input,select,textarea')) if (window.__gym.seen(e) && !e.disabled && !e.closest('[aria-hidden=true]') && !['tab', 'radio', 'menuitem', 'option'].includes(e.getAttribute('role')) && e.type !== 'radio') o[window.__gym.key(e)] = window.__gym.look(e); return o; });
                 await page.evaluate(() => { document.activeElement && document.activeElement.blur(); window.scrollTo(0, 0); });
                 const plain = await all(), reached = {}, count = Object.keys(plain).length;
                 for (let i = 0; i < count * 2 + 25; i++) { await page.keyboard.press('Tab'); await page.waitForTimeout(15);
@@ -354,10 +369,10 @@ def drive(run):
     probe = subprocess.run(["node", "-e", "require('playwright')"], capture_output=True, text=True) if shutil.which("node") else None
     if probe is None or probe.returncode:
         def none(run):
-            for x in u("POLICY SERVER SETTINGS PROFILES LEASES COMPARE SPEED-LIMIT TOOLS PHONE CONTRAST FOCUS KEYBOARD HISTORY GAPS"):
+            for x in u("POLICY SERVER SETTINGS PROFILES LEASES COMPARE SPEED-LIMIT TOOLS NOT-KNOWN PHONE CONTRAST FOCUS KEYBOARD HISTORY GAPS"):
                 run.blocked(x, "this machine has no Node with Playwright")
         return [(none, u("SERVER"))]
-    return [(buttons, u("POLICY SERVER SETTINGS PROFILES LEASES")), (tools, u("COMPARE SPEED-LIMIT TOOLS")), (looks, u("PHONE CONTRAST FOCUS KEYBOARD")), (charts, u("HISTORY GAPS"))]
+    return [(buttons, u("POLICY SERVER SETTINGS PROFILES LEASES")), (tools, u("COMPARE SPEED-LIMIT TOOLS")), (looks, u("NOT-KNOWN PHONE CONTRAST FOCUS KEYBOARD")), (charts, u("HISTORY GAPS"))]
 
 
 def collect(run_dir, root, mode):

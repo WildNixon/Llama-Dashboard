@@ -6,7 +6,7 @@ const AsyncFunction = (async () => {}).constructor;
 // Helpers that run inside the page.
 const inPage = () => {
   const G = window.__gym = {};
-  G.seen = e => { if (!e || !e.getClientRects().length) return false; const s = getComputedStyle(e), r = e.getBoundingClientRect(); return s.visibility !== 'hidden' && r.width > 1 && r.height > 1; };
+  G.seen = e => { if (!e || !e.getClientRects().length) return false; if (e.checkVisibility && !e.checkVisibility()) return false; const s = getComputedStyle(e), r = e.getBoundingClientRect(); return s.visibility !== 'hidden' && r.width > 1 && r.height > 1; };
   G.label = e => [e.getAttribute('aria-label'), e.name, e.id, e.placeholder, e.title, ...[...(e.labels || [])].map(l => l.textContent)].filter(Boolean).join(' ').trim();
   G.key = e => [e.tagName, e.dataset.act || '', e.dataset.id || '', e.dataset.field || '', e.dataset.act ? '' : (G.label(e) || e.textContent || '').trim().slice(0, 40)].join('|');
   G.look = e => { const s = getComputedStyle(e); return [s.outlineStyle === 'none' || parseFloat(s.outlineWidth) === 0 ? 'none' : s.outlineStyle + s.outlineWidth + s.outlineColor, s.boxShadow, s.borderColor, s.backgroundColor, s.textDecorationLine].join('/'); };
@@ -46,7 +46,7 @@ const inPage = () => {
     const by = {}; for (const l of r) (by[l.svg] = by[l.svg] || []).push(l);
     const out = [];
     for (const ls of Object.values(by)) {
-      const curves = ls.filter(l => l.h > 1.5); if (!curves.length) continue;  // flat lines are axes and grids
+      const curves = ls.filter(l => l.h > 1.5 && l.x1 - l.x0 > 1.5); if (!curves.length) continue;  // level and upright lines are axes, grids and ticks
       const x0 = Math.min(...curves.map(l => l.x0)), x1 = Math.max(...curves.map(l => l.x1)); if (x1 - x0 < 20) continue;
       out.push({width: Math.round(x1 - x0), curves: curves.length, inside: curves.reduce((n, l) => n + l.xs.filter(x => (x - x0) / (x1 - x0) > from && (x - x0) / (x1 - x0) < to).length, 0)});
     }
@@ -63,10 +63,12 @@ const VIEWS = ['now', 'projects', 'calls', 'history', 'tools'];
   page.on('dialog', d => d.accept());
   page.on('pageerror', e => errors.push(String(e).slice(0, 300)));
   page.on('console', m => { if (m.type() === 'error') errors.push(m.text().slice(0, 300)); });
-  page.on('response', async r => { const u = r.url(); if (u.includes('/api/') && !u.includes('/api/events') && !u.includes('/api/state')) { let body = ''; try { body = (await r.text()).slice(0, 20000); } catch (e) { /* gone */ } net.push({method: r.request().method(), url: u.replace(/^https?:\/\/[^/]+/, ''), status: r.status(), body, sent: r.request().postData()}); } });
+  page.on('response', async r => { const u = r.url(); if (u.includes('/api/') && !u.includes('/api/events') && !u.includes('/api/state')) { let body = ''; try { body = (await r.text()).slice(0, 4000000); } catch (e) { /* gone */ } net.push({method: r.request().method(), url: u.replace(/^https?:\/\/[^/]+/, ''), status: r.status(), body, sent: r.request().postData()}); } });
   await page.addInitScript(inPage);
   const K = {net, errors, page, context, view: null,
     async go(v) { K.view = v; await page.evaluate(h => { location.hash = '#' + h; }, v); await page.waitForTimeout(150); },
+    // Open every folded section, so that what is inside is judged too.
+    async unfold() { return page.evaluate(() => { const c = [...document.querySelectorAll('details:not([open])')].filter(e => window.__gym.seen(e)); c.forEach(e => { e.open = true; }); return c.length; }); },
     // The first visible control for an action, looked for in the open view and then in every other one.
     async find(act, ids, ms = 8000) {
       const end = Date.now() + ms, sel = `[data-act="${act}"]`;

@@ -18,7 +18,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dash_rig as R  # noqa: E402
 from dash_rig import MIB, call, generate, toml_project, wait, words  # noqa: E402
 
-LANE, TITLE, GRADER_VERSION = "G7", "Diagnosis and speed: findings, probe, speed test, reuse, gateway", "g7-v2"
+LANE, TITLE, GRADER_VERSION = "G7", "Diagnosis and speed: findings, probe, speed test, reuse, gateway", "g7-v4"
 m = lambda i, ctx=1024, slots=1, **k: dict({"id": i, "ctx": ctx, "slots": slots}, **k)  # noqa: E731
 
 
@@ -119,8 +119,9 @@ def memory_causes(run):
     with run.unit("G7-CACHE-RAM"):
         appears(run, w, "cache_ram")
     with run.unit("G7-LOW-REUSE"):
+        w.set_fake(prompt_tps=2500)  # reading costs real time: 16 x 1500 tokens, 10 s of prompts
         for i in range(16):
-            w.gen("alpha", words("new%d" % i, 900), 5)
+            w.gen("alpha", words("new%d" % i, 1500), 5)
         appears(run, w, "low_reuse", "alpha")
 
 
@@ -325,12 +326,15 @@ def gateway(run):
             gw(P, chat("writer", base + " " + words("t%d" % i, 10), 5))
         wait(lambda: len(w.calls()) >= len(w.ledger()), 5, "every call has a row")
         rep = {r["model"]: r for r in w.fetch("/api/reuse?project=book&days=7")["models"]}
-        led = [r for r in w.ledger() if r["model"] == "alpha"]
-        rows = [c for c in w.calls() if c["model"] == "alpha" and c["status"] != "rejected"]
+        mine = [c for c in w.calls() if c["model"] == "alpha" and c["status"] != "rejected"]
+        rows = [c for c in mine if c.get("tokens_known") is not False]
+        run.check("calls whose tokens are not known: at most the one whose client left", "le", 1, len(mine) - len(rows))
+        led = [r for r in w.ledger() if r["model"] == "alpha" and r["task"] in {c["task"] for c in rows}]
         new, old = sum(c["prompt_tokens"] for c in rows), sum(r["reused"] for r in led)
         run.check("reused tokens were there to count", "ge", 1500, old)
         a = rep.get("alpha") or {}
-        run.check("alpha: calls, new and reused tokens", "eq", [len(led), new, old], [a.get(k) for k in ("calls", "prompt_tokens", "reused_tokens")])
+        run.check("alpha: new and reused tokens", "eq", [new, old], [a.get(k) for k in ("prompt_tokens", "reused_tokens")])
+        run.check("alpha: calls, with or without the one whose tokens are not known", "in", [len(rows), len(mine)], a.get("calls"))
         run.check("alpha: percent", "near", [100.0 * old / (new + old), 0.6], a.get("reuse_pct"))
         run.check("a word of advice", "eq", True, bool(a.get("advice")))
         run.check("nothing for a project without calls", "eq", [], [r for r in w.fetch("/api/reuse?project=other&days=7")["models"] if r["calls"]])

@@ -30,7 +30,7 @@ From the independent grader session, on the contracts G1 to G8 and G10 as pinned
 | 16 | G4 | `server/start` "with a different setup" asks for a confirm, but its body names no setup | Not driven |
 | 17 | G5 | What does the phase say after the 4th crash? | `stopped` or `crashed`; no new process either way |
 | 18 | G5 | How soon after its wait must a restart be complete? | Within 8 s of the 2, 10 or 30 s wait, reload and test included |
-| 19 | G5 | How are run events and notices recognised? | A watched server's names the port. A spill's kind or text contains `spill` or `shared` |
+| 19 | G5 | How are run events and notices recognised? | A watched server's names the port. A spill's event contains `spill` or `shared`; its notice `spill` or the planted amount |
 | 20 | G7 | How is the context named in a speed test's `tests`? | `{"setting": "ctx", "value": "768"}`, per slot, as in the settings |
 | 21 | G7 | Is the thrown-away sample one of `repeats`, or extra? | Either: at least 2 samples must remain |
 | 22 | G7 | Does a speed test by the project that holds the card need `confirm`? | The lane sends `"confirm": true` and judges the setup afterwards, not the lease |

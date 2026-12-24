@@ -12,7 +12,7 @@
  "unit_of_inference": "one named behaviour, driven with inputs the grader chose; it holds when every one of its checks holds. Checks are never averaged",
  "statistic": "units that hold; the headline (percent of units that hold) is only for the chart",
  "min_n": {
-  "units": 14
+  "units": 15
  },
  "bars": [
   {
@@ -57,6 +57,12 @@
    "id": "G6-TOOLS",
    "req": "PAGE-01",
    "what": "fit, probe with the typed prompt, bench-start and bench-cancel",
+   "p": "P0"
+  },
+  {
+   "id": "G6-NOT-KNOWN",
+   "req": "DATA-01",
+   "what": "a call whose client left shows as cancelled, and its tokens as not known",
    "p": "P0"
   },
   {
@@ -172,6 +178,30 @@
    "reason": "the contract's amendment 1, and the Content-Security-Policy in docs/API.md",
    "what": "contract pinned again; unit G6-POLICY added; a profile's data-id is project/profile and nothing else; min_n is 14; grader g6-v2. No bar moved",
    "contract_sha256_before": "8aeace92e509ed3c8cebd77db505a69e27188edc5cf104520e73e5431360ef54"
+  },
+  {
+   "id": "A2",
+   "at": "2026-12-24T04:49:13+00:00",
+   "by": "independent grader session",
+   "before_data": "gym/series/G6.json held no point: no counted data existed",
+   "reason": "G3's amendment 1: the page never shows such a count as a number",
+   "what": "unit G6-NOT-KNOWN added; min_n is 15; grader g6-v3. No bar moved"
+  },
+  {
+   "id": "A3",
+   "at": "2026-12-24T04:57:55+00:00",
+   "by": "independent grader session",
+   "before_data": "gym/series/G6.json held no point: no counted data existed",
+   "reason": "first dry runs on the real program; each point is the lane's own mistake, found from the outside",
+   "what": "answers over 20 kB were cut before they were read; controls inside a closed section were taken for visible. Closed sections are now opened and what is in them is judged too, in width, contrast and focus; grader g6-v4. No bar moved"
+  },
+  {
+   "id": "A4",
+   "at": "2026-12-24T05:01:09+00:00",
+   "by": "independent grader session",
+   "before_data": "gym/series/G6.json held no point: no counted data existed",
+   "reason": "first dry runs on the real program; each point is the lane's own mistake, found from the outside",
+   "what": "upright ticks of an axis are no part of a curve; grader g6-v5. No bar moved"
   }
  ]
 }

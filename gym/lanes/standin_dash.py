@@ -727,7 +727,7 @@ class Dash:
             return {"calls": len(cs) + ("report_off_by_one" in BUGS), "prompt_tokens": sum(c["prompt_tokens"] for c in cs), "reused_tokens": sum(c["reused_tokens"] for c in cs), "out_tokens": sum(c["out_tokens"] for c in cs),
                     "tps_p50": median([c["gen_tps"] for c in cs if c["gen_tps"]]), "ttft_p50_ms": median(tt), "ttft_p95_ms": pct(tt, 0.95)}
         n = lambda s: sum(c["status"] == s for c in cs)  # noqa: E731
-        su = dict(part(cs), ok=n("ok"), rejected=n("rejected"), errors=n("error"), cancelled=n("cancelled"), truncated=n("truncated"), restarts=r["restarts"], vram_peak_mib=None, spill_peak_mib=None,
+        su = dict(part(cs), ok=n("ok"), rejected=n("rejected"), errors=n("error"), cancelled=n("cancelled"), truncated=n("truncated"), unknown_tokens=sum(not c["tokens_known"] for c in cs), restarts=r["restarts"], vram_peak_mib=None, spill_peak_mib=None,
                   by_model=[dict(part([c for c in cs if c["model"] == m]), model=m, not_ok=sum(c["status"] != "ok" for c in cs if c["model"] == m), draft_tokens=0, draft_accepted=0) for m in sorted({c["model"] for c in cs})],
                   warnings=r["events"], slowest=sorted(cs, key=lambda c: -c["total_s"])[:5])
         return dict({k: v for k, v in r.items() if k not in ("events", "restarts")}, summary=su)
@@ -763,7 +763,9 @@ class Dash:
                      "out_tokens": r["out"], "gen_s": gs, "total_s": gs, "gen_tps": round(r["out"] / gs, 1) if r["out"] else None, "project": g.get("project") or (run and run["project"]), "run_id": run and run["id"],
                      "engine": self.engine, "task": r["task"], "status": r["status"], "reason": {"rejected": "Too long: the request exceeds the available context size", "error": "HTTP 500 no output"}.get(r["status"]),
                      "reused_tokens": r["reused"], "n_ctx": self.ctx_of(r["model"]), "ttft_ms": g.get("ttft") or (ps * 1e3 if r["status"] != "rejected" else None), "ttft_exact": bool(g.get("ttft")), "draft_tokens": r["draft"] or (0 if "draft_zero" in BUGS else None), "draft_accepted": r["draft_accepted"] or (0 if "draft_zero" in BUGS else None),
-                     "source": "gateway" if g else "log", "caught_up": late}
+                     "source": "gateway" if g else "log", "caught_up": late, "tokens_known": r["status"] != "cancelled"}
+                if not c["tokens_known"]:
+                    c.update(prompt_tokens=0, reused_tokens=0, out_tokens=0, gen_tps=None, ttft_ms=None, tokens_known="zero_known" in BUGS)
                 self.seen = i + 1
                 if "merge_calls" in BUGS and self.calls and self.calls[-1]["model"] == c["model"] and c["ts"] - self.calls[-1]["ts"] < 0.03:
                     self.calls[-1]["out_tokens"] += c["out_tokens"]
@@ -1199,7 +1201,7 @@ def serve(D):
             if p == "/api/reuse":
                 ms = []
                 for mid in sorted({c["model"] for c in D.calls}):
-                    cs = [c for c in D.calls if c["model"] == mid and q.get("project") in (None, c["project"]) and c["status"] != "rejected"]
+                    cs = [c for c in D.calls if c["tokens_known"] and c["model"] == mid and q.get("project") in (None, c["project"]) and c["status"] != "rejected"]
                     a, b = sum(c["prompt_tokens"] for c in cs), sum(c["reused_tokens"] for c in cs)
                     if cs:
                         ms.append({"model": mid, "calls": len(cs), "prompt_tokens": a, "reused_tokens": b, "reuse_pct": 100.0 * b / (a + b), "advice": "ok"})

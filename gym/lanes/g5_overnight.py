@@ -18,7 +18,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dash_rig as R  # noqa: E402
 from dash_rig import Miss, toml_project, wait, words  # noqa: E402
 
-LANE, TITLE, GRADER_VERSION = "G5", "Overnight: recovery, awake, warnings, a true report", "g5-v3"
+LANE, TITLE, GRADER_VERSION = "G5", "Overnight: recovery, awake, warnings, a true report", "g5-v5"
 MODELS = [{"id": "alpha", "role": "writer", "ctx": 1024, "slots": 1}, {"id": "beta", "role": "grader", "ctx": 2048, "slots": 1}]
 pro = lambda models=MODELS, **k: toml_project({"main": (models, {})}, **dict({"allow_unattended": True}, **k))  # noqa: E731
 
@@ -196,7 +196,7 @@ def warnings(run):
         w.set_gpu(gpu)
         ev = wait(lambda: [e for e in info()[0][n:] if "spill" in (e["kind"] + e["text"]).lower() or "shared" in e["text"].lower()], 8, "a run event for 1400 MiB of spill")
         run.check("severity", "in", ["warning", "problem"], ev[0]["severity"])
-        wait(lambda: any("spill" in s.lower() or "shared" in s.lower() for s in info()[1]), 3, "a notice for the spill")
+        wait(lambda: any(re.search(r"1[,. ]?400|1\.4", s) or "spill" in s.lower() for s in info()[1]), 3, "a notice for the 1400 MiB of spill")
 
 
 def expected(rows):
@@ -222,6 +222,10 @@ def report(run):
         sent.append(("beta", g.task, 10, "cut"))
         led = wait(lambda: (lambda d: d if all((s[0], s[1]) in d for s in sent) else None)({(r["model"], r["task"]): r for r in w.ledger()}), 5, "the ledger holds every call")
         rows = [dict(led[(a, t)], new=0 if k == "refused" else n - led[(a, t)]["reused"], kind=k) for a, t, n, k in sent]
+        cut = next(c for c in wait(lambda: w.calls() if len(w.calls()) >= len(led) else None, 5, "every call has a row") if (c["model"], c["task"]) == ("beta", g.task))
+        unknown = cut.get("tokens_known") is False  # G3's amendment 1: then the sums leave this call's tokens out
+        if unknown:
+            rows[-1].update(new=0, reused=0, out=0)
         want, setup = expected(rows), [r for k, r in led.items() if k not in {(s[0], s[1]) for s in sent}]
         run.check("the set-up's own calls are its test generations", "eq", [tests, True], [len(setup), tests >= 2])
         wait(lambda: len(w.calls()) >= len(led), 5, "every call has a row")
@@ -235,6 +239,7 @@ def report(run):
         mine["prompt_tokens"] = sum(c["prompt_tokens"] for c in tested)
         run.check("summary equals the ledger (%d calls and %d of the set-up)" % (len(sent), len(setup)), "eq", {k: want[k] + mine[k] for k in want}, got)
         run.control("one-more-call", "eq", dict(want, calls=want["calls"] + mine["calls"] + 1), {k: want[k] + mine[k] for k in want})
+        run.check("unknown_tokens: calls whose counts the sums leave out", "eq", int(unknown), s["unknown_tokens"])
         run.check("ok, cancelled, errors", "eq", [14 + len(setup), 1, 0], [s["ok"], s["cancelled"], s["errors"]])
         for mid in ("alpha", "beta"):
             b = next((b for b in s["by_model"] if b["model"] == mid), {})
@@ -248,6 +253,8 @@ def report(run):
         nums = set(re.sub(r"(?<=\d)[,\u202f\u00a0\u2009' ](?=\d{3}\b)", "", re.sub(r"<[^>]+>", " | ", flat)).replace("|", " ").split())
         for k in ("calls", "out_tokens", "prompt_tokens", "reused_tokens"):
             run.check("the page shows %s" % k, "eq", True, str(want[k] + mine[k]) in nums or "no %d among %s" % (want[k] + mine[k], sorted(n for n in nums if n.isdigit())[:60]))
+        if unknown:
+            run.check("the page says that the sums leave a call out", "eq", True, bool(re.search(r"not known|unknown|left out|leaves? out|without", re.sub(r"<[^>]+>", " ", flat), re.I)))
         run.check("nothing is fetched from elsewhere", "eq", [], re.findall(r"""(?:src|href)\s*=\s*["']?((?:https?:)?//[^"'\s>]+)""", page.text))
         d = os.path.join(w.data, "logs", "runs")
         wait(lambda: any(f.endswith((".html", ".htm")) for f in os.listdir(d)) if os.path.isdir(d) else False, 5, "the page is also written to logs/runs/")
@@ -265,7 +272,8 @@ def report(run):
         w.gen("alpha", words("f", 12), 7)
         out = lambda: [c["out_tokens"] for c in w.calls("n=5000&run=%d" % x["run_id"])]  # noqa: E731
         wait(lambda: sum(o == 7 for o in out()) >= 6, 6, "the run holds all six calls, also the two made while the dashboard was away")
-        run.check("calls of the run that follow the set-up", "eq", [7] * 6, out()[-(len(w.ledger()) - n0):])
+        run.check("the six calls once each, beside the set-up's one test generation", "eq", [1, [7] * 6], (lambda o: [len(o) - o.count(7), [x for x in o if x == 7]])(out()))
+        run.check("calls that reached the server since the lease began", "eq", 6, len(w.ledger()) - n0)
         run.check("runs of the project", "eq", [x["run_id"]], [r["id"] for r in w.fetch("/api/runs?project=day&n=10")["runs"]])
         run.check("all runs, newest first", "eq", ["day", "night"], [r["project"] for r in w.fetch("/api/runs?n=10")["runs"]])
 
