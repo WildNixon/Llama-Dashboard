@@ -434,6 +434,14 @@ impl App {
             }
         };
         if !is_tests {
+            if b.running && self.live().pid.is_none() {
+                let what = b
+                    .active
+                    .map_or("the server".into(), |a| format!("profile {}", a.name));
+                self.live().notice("bench", format!(
+                    "A speed test was cut off and the server is off. To go on as before, start {what} again."
+                ));
+            }
             self.store(|s| s.set(NOTE, None));
             return;
         }

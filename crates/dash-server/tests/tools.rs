@@ -11,7 +11,11 @@ async fn fit_and_probe() {
         .act("/api/fit", json!({"model": A, "ctx": 4096, "slots": 1}))
         .await;
     let m = &f["models"][0];
-    assert_eq!((&m["id"], &m["ctx_mib"]), (&json!(A), &json!(128.0)), "{f}");
+    assert_eq!(
+        (&m["id"], &m["context_mib"]),
+        (&json!(A), &json!(128.0)),
+        "{f}"
+    );
     assert!(f["verdict"].is_string());
     let f = d.act("/api/fit", json!({"profile": "small"})).await;
     assert_eq!(f["models"].as_array().unwrap().len(), 2);
@@ -76,7 +80,7 @@ async fn a_slow_or_silent_model_is_not_ready() {
         .fails("/api/profile/apply", json!({"name": "one/p"}), "")
         .await;
     assert!(
-        r["error"].to_string().contains("tok/s") && r["record"]["ready"] == false,
+        r["error"].to_string().contains("tokens per second") && r["record"]["ready"] == false,
         "{r}"
     );
     d.fake(json!({"no_output": [A]}));

@@ -63,6 +63,13 @@ impl App {
         .flatten()
     }
 
+    async fn is_llama(&self, pid: u32) -> bool {
+        let look = move |s: &dyn dash_platform::Platform| {
+            s.processes().get(&pid).is_some_and(|p| s.is_llama(&p.name))
+        };
+        self.os(look).await == Some(true)
+    }
+
     fn adopt(&self, pid: u32) {
         let mut l = self.live();
         if l.phase != Phase::Running || l.pid != Some(pid) {
@@ -87,6 +94,15 @@ impl App {
         let ours: Option<u32> = std::fs::read_to_string(self.pid_path())
             .ok()
             .and_then(|t| t.trim().parse().ok());
+        // A dashboard that died while starting the server left one that will answer soon.
+        let begun = Instant::now();
+        while let Some(pid) = ours
+            && begun.elapsed() < Duration::from_secs(10)
+            && !self.router_alive(Duration::from_millis(1500)).await
+            && self.is_llama(pid).await
+        {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
         let owner = if self.router_alive(Duration::from_millis(1500)).await {
             self.owner(self.cfg.router_port)
                 .await
