@@ -49,7 +49,7 @@ pub(crate) fn usable_speed(status: CallStatus, out_tokens: u64, tps: Option<f64>
 /// Share of the prompt that did not have to be read again, 0 to 100. `None` when there was no prompt.
 pub fn reuse_pct(new_tokens: u64, reused: u64) -> Option<f64> {
     let all = new_tokens + reused;
-    (all > 0).then(|| reused as f64 / all as f64 * 100.0)
+    (all > 0).then_some(reused as f64 / all as f64 * 100.0)
 }
 
 /// Rows worked out from counters cannot show reuse, so a 0 there means "not known".

@@ -72,7 +72,7 @@ fn rows(a: &Run, fa: &Facts, b: &Run, fb: &Facts) -> Vec<CompareRow> {
     let calls = x.calls.min(y.calls) >= FEW_CALLS as u64;
     let bad = |s: &RunSummary| {
         let n = s.rejected + s.errors + s.truncated;
-        (s.calls > 0).then(|| n as f64 / s.calls as f64 * 100.0)
+        (s.calls > 0).then_some(n as f64 / s.calls as f64 * 100.0)
     };
     let reuse = |s: &RunSummary| stats::reuse_pct(s.prompt_tokens, s.reused_tokens);
     let count = |n: u64| Some(n as f64);

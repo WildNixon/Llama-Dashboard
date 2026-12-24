@@ -447,7 +447,7 @@ impl Reading {
                 prompt_total: s.prompt_total,
                 prompt_done: done,
                 prompt_progress: (reading && s.prompt_total > 0)
-                    .then(|| done as f64 / s.prompt_total as f64),
+                    .then_some(done as f64 / s.prompt_total as f64),
                 phase,
                 cached: s.prompt_cached.min(s.ctx_used),
                 params: s.params.clone(),
