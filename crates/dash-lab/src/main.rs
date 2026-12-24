@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use anyhow::{Context, Result, bail};
@@ -7,6 +7,7 @@ use clap::{Args, Parser, Subcommand};
 
 use dash_lab::check::{Comparison, Reference, compare};
 use dash_lab::config::ModelConfig;
+use dash_lab::engine::{self, Engine};
 use dash_lab::gguf::GgufFile;
 use dash_lab::memory::{self, amount};
 use dash_lab::model::{Arithmetic, Model, Trace};
@@ -35,17 +36,32 @@ enum Command {
         #[arg(long)]
         out: PathBuf,
     },
-    /// Ask a running llama-server for its top predictions
+    /// Ask llama.cpp for its top predictions
     Reference {
-        /// Address of llama-server, for example http://127.0.0.1:8080
-        #[arg(long)]
-        server: String,
-        /// Model id, for a server that holds several
+        /// Address of a running llama-server, for example http://127.0.0.1:8080
+        #[arg(long, conflicts_with = "engine", required_unless_present = "engine")]
+        server: Option<String>,
+        /// The llama-server program: started for this question only, on the
+        /// processor, with the settings that compressed models need
+        #[arg(long, requires = "model")]
+        engine: Option<PathBuf>,
+        /// With --engine the GGUF file; with --server the model id, when it holds several
         #[arg(long)]
         model: Option<String>,
         /// The prompt as token numbers: 1,2,3
-        #[arg(long, value_delimiter = ',', required = true)]
+        #[arg(
+            long,
+            value_delimiter = ',',
+            required_unless_present = "prompt",
+            conflicts_with = "prompt"
+        )]
         tokens: Vec<u32>,
+        /// The prompt as text; llama-server splits it into tokens
+        #[arg(long)]
+        prompt: Option<String>,
+        /// Context size for --engine; by default just enough for the prompt
+        #[arg(long, requires = "engine")]
+        ctx: Option<usize>,
         /// File to write; without it the reference is printed
         #[arg(long)]
         out: Option<PathBuf>,
@@ -66,18 +82,22 @@ struct Input {
     )]
     tokens: Vec<u32>,
     /// The prompt as text; llama-server splits it into tokens
-    #[arg(long, requires = "server")]
+    #[arg(long, requires = "splitter")]
     prompt: Option<String>,
-    /// llama.cpp's predictions: {"top": [[token, logprob], ...]}. Without it, --server is asked
-    #[arg(long, required_unless_present = "server")]
+    /// llama.cpp's predictions: {"top": [[token, logprob], ...]}. Without it, --engine or --server is asked
+    #[arg(long, required_unless_present_any = ["engine", "server"])]
     reference: Option<PathBuf>,
+    /// The llama-server program: started for this question only, on the
+    /// processor, with the settings that compressed models need
+    #[arg(long, group = "splitter", conflicts_with = "reference")]
+    engine: Option<PathBuf>,
     /// Address of a llama-server that has the same model
-    #[arg(long)]
+    #[arg(long, group = "splitter")]
     server: Option<String>,
     /// Model id on that server, when it holds several
     #[arg(long, requires = "server")]
     server_model: Option<String>,
-    /// Context size per slot llama.cpp ran with; matters for Phi-3 long-context models
+    /// Context size per slot llama.cpp ran with, or runs with for --engine; matters for Phi-3 long-context models
     #[arg(long)]
     ctx: Option<usize>,
     /// Use the graphics card (only in a build with the cuda feature)
@@ -91,10 +111,14 @@ fn main() -> ExitCode {
         Command::Run { input, out } => run(&input, &out),
         Command::Reference {
             server,
+            engine,
             model,
             tokens,
+            prompt,
+            ctx,
             out,
-        } => reference(&server, model, &tokens, out),
+        } => source(server, engine, model, &tokens, prompt.as_deref(), ctx)
+            .and_then(|source| reference(source, tokens, prompt, out)),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -112,7 +136,7 @@ fn check(input: &Input) -> Result<()> {
     checked(input, false).map(|_| ())
 }
 
-fn run(input: &Input, out: &std::path::Path) -> Result<()> {
+fn run(input: &Input, out: &Path) -> Result<()> {
     let checked = match checked(input, true) {
         Ok(checked) => checked,
         Err(e) if out.join("lab.html").exists() => {
@@ -143,8 +167,70 @@ fn run(input: &Input, out: &std::path::Path) -> Result<()> {
     Ok(())
 }
 
-fn reference(url: &str, model: Option<String>, tokens: &[u32], out: Option<PathBuf>) -> Result<()> {
-    let answer = Server::new(url, model)?.reference(tokens)?;
+/// Where llama.cpp's answers come from.
+enum Source {
+    Server(Server),
+    Engine(Engine),
+}
+
+impl Source {
+    fn tokenize(&self, prompt: &str) -> Result<Vec<u32>> {
+        match self {
+            Self::Server(server) => server.tokenize(prompt),
+            Self::Engine(engine) => engine.tokenize(prompt),
+        }
+    }
+
+    fn reference(&self, tokens: &[u32]) -> Result<Reference> {
+        match self {
+            Self::Server(server) => server.reference(tokens),
+            Self::Engine(engine) => engine.reference(tokens),
+        }
+    }
+}
+
+fn source(
+    server: Option<String>,
+    engine: Option<PathBuf>,
+    model: Option<String>,
+    tokens: &[u32],
+    prompt: Option<&str>,
+    ctx: Option<usize>,
+) -> Result<Source> {
+    match (engine, server, model) {
+        (Some(program), _, Some(model)) => {
+            start(&program, model.as_ref(), tokens, prompt, ctx).map(Source::Engine)
+        }
+        (None, Some(url), model) => Server::new(&url, model).map(Source::Server),
+        _ => bail!("Give --server URL, or --engine EXE with --model FILE."),
+    }
+}
+
+fn start(
+    program: &Path,
+    model: &Path,
+    tokens: &[u32],
+    prompt: Option<&str>,
+    ctx: Option<usize>,
+) -> Result<Engine> {
+    // Standard output may be the reference itself.
+    eprintln!("Starting llama-server for one question, on the processor...");
+    let context = ctx.unwrap_or_else(|| engine::context_for(tokens, prompt));
+    Engine::start(program, model, context)
+}
+
+fn reference(
+    source: Source,
+    tokens: Vec<u32>,
+    prompt: Option<String>,
+    out: Option<PathBuf>,
+) -> Result<()> {
+    let tokens = match prompt {
+        Some(prompt) => source.tokenize(&prompt)?,
+        None => tokens,
+    };
+    let answer = source.reference(&tokens)?;
+    drop(source);
     let text = serde_json::to_string(&answer)?;
     match out {
         None => println!("{text}"),
@@ -173,46 +259,48 @@ struct Checked {
 /// Runs the prompt and returns only when llama.cpp's predictions are matched.
 fn checked(input: &Input, draw: bool) -> Result<Checked> {
     let file = GgufFile::open(&input.model)?;
-    // Before the server is asked: a refusal should not wait for a model to load.
-    ModelConfig::read(&file, None)?;
-
-    let server = match &input.server {
-        Some(url) => Some(Server::new(url, input.server_model.clone())?),
-        None => None,
+    // Before anyone is asked: a refusal should not wait for a model to load.
+    let limits = ModelConfig::read(&file, None)?;
+    let ensure_possible = |tokens: &[u32]| {
+        ensure_tokens(&limits, tokens)?;
+        if draw {
+            report::ensure_drawable(&limits, tokens.len())?;
+        }
+        Ok::<_, anyhow::Error>(())
     };
-    let tokens = match (&input.prompt, &server) {
-        (Some(prompt), Some(server)) => server.tokenize(prompt)?,
+    if input.prompt.is_none() {
+        ensure_possible(&input.tokens)?;
+    }
+
+    let source = match (&input.engine, &input.server) {
+        (Some(program), _) => {
+            let prompt = input.prompt.as_deref();
+            let engine = start(program, &input.model, &input.tokens, prompt, input.ctx)?;
+            Some(Source::Engine(engine))
+        }
+        (None, Some(url)) => Some(Source::Server(Server::new(
+            url,
+            input.server_model.clone(),
+        )?)),
+        (None, None) => None,
+    };
+    let tokens = match (&input.prompt, &source) {
+        (Some(prompt), Some(source)) => source.tokenize(prompt)?,
         _ => input.tokens.clone(),
     };
-    if tokens.is_empty() {
-        bail!("The prompt is empty. Give at least one token.");
-    }
-    let reference = match (&input.reference, &server) {
+    ensure_possible(&tokens)?;
+    let reference = match (&input.reference, &source) {
         (Some(path), _) => Reference::read(path)?,
-        (None, Some(server)) => server.reference(&tokens)?,
+        (None, Some(source)) => source.reference(&tokens)?,
         (None, None) => bail!(
-            "Give --reference FILE or --server URL: without llama.cpp's predictions nothing can be checked."
+            "Give --reference FILE, --engine EXE or --server URL: without llama.cpp's predictions nothing can be checked."
         ),
     };
+    // Stops our own llama-server: its memory is needed for the model here.
+    drop(source);
 
     let config = ModelConfig::read(&file, input.ctx.or(reference.n_ctx))?;
-    if let Some(token) = tokens.iter().find(|t| **t as usize >= config.vocab) {
-        bail!(
-            "Token {token} does not exist: this model has {} tokens, counted from 0.",
-            config.vocab
-        );
-    }
-    if tokens.len() > config.context {
-        bail!(
-            "The prompt has {} tokens but the model reads at most {}. Use a shorter prompt.",
-            tokens.len(),
-            config.context
-        );
-    }
     reference.validate(&tokens, config.vocab)?;
-    if draw {
-        report::ensure_drawable(&config, tokens.len())?;
-    }
 
     let device = device(input.cuda)?;
     println!(
@@ -233,8 +321,9 @@ fn checked(input: &Input, draw: bool) -> Result<Checked> {
     print_comparison(&comparison, &vocab);
     if !comparison.passed() {
         bail!(
-            "Refused: the predictions differ from llama.cpp's, so nothing is drawn. {}. Check that the reference is for this file and these tokens. llama.cpp's own answers move a little with its settings; the closest comparison is a reference from llama-server started with -ngl 0 -ctk f32 -ctv f32 -fa off. If that differs too, dash-lab cannot be trusted with this model.",
-            comparison.problems.join("; ")
+            "Refused: the predictions differ from llama.cpp's, so nothing is drawn. {}. {}",
+            comparison.problems.join("; "),
+            advice(input, model.is_compressed())
         );
     }
     println!(
@@ -252,6 +341,43 @@ fn checked(input: &Input, draw: bool) -> Result<Checked> {
         reference,
         comparison,
     })
+}
+
+fn ensure_tokens(config: &ModelConfig, tokens: &[u32]) -> Result<()> {
+    if tokens.is_empty() {
+        bail!("The prompt is empty. Give at least one token.");
+    }
+    if let Some(token) = tokens.iter().find(|t| **t as usize >= config.vocab) {
+        bail!(
+            "Token {token} does not exist: this model has {} tokens, counted from 0.",
+            config.vocab
+        );
+    }
+    if tokens.len() > config.context {
+        bail!(
+            "The prompt has {} tokens but the model reads at most {}. Use a shorter prompt.",
+            tokens.len(),
+            config.context
+        );
+    }
+    Ok(())
+}
+
+/// What to try after a check that failed.
+fn advice(input: &Input, compressed: bool) -> &'static str {
+    if input.engine.is_some() {
+        if compressed && input.cuda {
+            return "The reference was made on the processor, which rounds compressed models differently from a graphics card: leave out --cuda.";
+        }
+        if compressed {
+            return "The reference was already made with the settings that compare best. llama.cpp's own answers for a compressed model still move with its rounding, and more so for longer prompts: try fewer tokens. If a prompt of a few tokens differs too, dash-lab cannot be trusted with this model.";
+        }
+        return "The reference was made with the settings that compare best, so dash-lab cannot be trusted with this model.";
+    }
+    if compressed {
+        return "This model is compressed, and llama.cpp's own answers for such a model move with its settings. Use --engine EXE, with EXE the llama-server program, in place of --server or --reference: it starts a llama-server of its own with the settings that compare best.";
+    }
+    "Check that the reference is for this file and these tokens. If it is, dash-lab cannot be trusted with this model."
 }
 
 /// Compressed weights allow two kinds of arithmetic, and which one llama.cpp

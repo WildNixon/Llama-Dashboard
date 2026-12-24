@@ -1,296 +1,429 @@
-"""G10: an example lane. Prereg: gym/prereg/G10.json. Contract: gym/contracts/G10-artifacts.md.
+"""G10: Clean up, optimize and prune. Prereg: gym/prereg/G10.json. Contract: gym/contracts/G10-artifacts.md.
 
-A complete, tiny lane to copy: it shows every part a lane needs, on a task small enough to read in one sitting.
-Replace the task with your own; keep the parts.
-
-The task: the thing under test answers "what is the median of these numbers?". The builder's command writes
-samples.jsonl into the run folder, one unit per line: {"id": "...", "values": [numbers], "answer": number}.
-
-    the grader      pure code. It works the truth out itself (its own median, never the builder's function) and
-                    reads only the run folder: it imports nothing from the project.
-    the unit        one distinct list of values. A list seen twice counts once.
-    the null        the mean of the values: the strongest answer that knows nothing about medians. The headline
-                    must beat it on the same units (a paired bootstrap by unit, from gym_kit).
-    the veto        padding. Repeating one easy unit raises n and the score at no cost, so repeats count once; and
-                    a list of fewer than MIN_VALUES numbers is skipped and counted (any answerer gets it right).
-    the control     the truth rotated by one unit. An honest set of answers scores near zero against it; if the
-                    rotated key scores above CONTROL_MAX the units cannot tell right from wrong, and the run is VOID.
-    the self-check  every run: the true key must score 100 and an all-wrong key 0 through the one grading
-                    function, or the run is VOID.
-
-The bar and the minimum n are the prereg's (bars[b1].threshold, min_n.units). While the prereg leaves them empty
-the lane can only say MEASURING. Run this file with no argument for its selftest.
+The tree is read as text for what must be gone, and the program is measured against the commit before the clean-up: that
+commit is unpacked with `git archive` into the run folder and built there, so the checkout is not touched. Both programs
+run at the same time under the same load, or take turns. Selftest: run with no argument (it plants a small repository).
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import os
-import random
+import re
+import shutil
+import sqlite3
 import statistics
 import subprocess
 import sys
+import tarfile
+import time
+import tomllib
 
-GYM = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-if GYM not in sys.path:
-    sys.path.insert(0, GYM)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import dash_rig as R  # noqa: E402
+from dash_rig import Miss, call, wait, words  # noqa: E402
 
-import gym_kit  # noqa: E402
-
-LANE = "G10"
-TITLE = "Clean up, optimize and prune"
-GRADER_VERSION = "g10-v1"
-
-# The command that makes the artifacts, as the builder's contract names it: a list of arguments, run in the
-# checkout with GYM_RUN_DIR set to the run folder. It must write the files the contract lists into that folder.
-# Empty: the lane's own stand-in writes them, so the example runs before any project code exists. A stand-in is
-# not the thing under test: a counted run on it is VOID.
-COLLECT = []
-COLLECT_TIMEOUT_S = 600
-
-ARTIFACT = "samples.jsonl"
-MIN_VALUES = 3       # a shorter list is skipped: the null solves it
-CONTROL_MAX = 20.0   # the rotated key may score at most this, in percent
-TOLERANCE = 1e-9
+LANE, TITLE, GRADER_VERSION = "G10", "Clean up, optimize and prune: nothing left over, nothing slower, nothing broken", "g10-v1"
+WORSE = 1.10  # the contract's 10 percent
+# Differences below these are noise on any machine and count as equal: percent of one core, MiB, bytes, ms, ms.
+FLOOR = {"idle_cpu": 0.15, "idle_memory": 1.0, "exe_size": 0, "page_size": 0, "start_time": 25.0, "history_30d": 8.0}
+NAMES = {"idle_cpu": r"idle.*(cpu|processor)|(cpu|processor).*idle", "idle_memory": r"memory", "exe_size": r"\bexe\b|program size|binary", "page_size": r"\bpage\b", "start_time": r"\bstart|launch", "history_30d": r"history"}
+LANES = ["G%d" % i for i in range(1, 9)]
+RECORDS = ("gym/series/", "gym/grades/", "gym/charts/", "docs/progress", "docs/reviews/")  # what may change after a counted PASS
+HISTORY_DOCS = ("docs/ACTION_PLAN.md", "docs/progress", "docs/reviews/", "docs/handoff/", "docs/research/", "docs/decisions/", "gym/", ".foundry/", ".claude/", "scripts/foundry/")
 
 
-class LaneRefused(Exception):
-    gym_refused = True
+def git(root, *args):
+    r = subprocess.run(["git", "-C", root] + list(args), capture_output=True, text=True, timeout=120)
+    if r.returncode:
+        raise Miss("git %s" % " ".join(args[:3]), "exit 0", r.stderr[:300])
+    return r.stdout
 
 
-def prereg():
-    """The registered numbers: (bar in percent or None, minimum units or None)."""
-    path = os.path.join(GYM, "prereg", LANE + ".json")
-    try:
-        with open(path, encoding="utf-8") as fh:
-            doc = json.load(fh)
-    except (OSError, ValueError):
-        return None, None
-    bar = next((b.get("threshold") for b in doc.get("bars") or [] if isinstance(b, dict) and b.get("id") == "b1"), None)
-    min_n = (doc.get("min_n") or {}).get("units") if isinstance(doc.get("min_n"), dict) else None
-    number = lambda v: v if isinstance(v, (int, float)) and not isinstance(v, bool) else None  # noqa: E731
-    return number(bar), number(min_n)
+def read(root, name):
+    with open(os.path.join(root, name), encoding="utf-8", errors="replace") as fh:
+        return fh.read()
 
 
-# ------------------------------------------------------------------------------------------ collect
+def is_worse(key, old, new):
+    return new > old * WORSE and new - old > FLOOR[key]
 
-def _stand_in(run_dir):
-    rng = random.Random(0)
-    with open(os.path.join(run_dir, ARTIFACT), "w", encoding="utf-8", newline="\n") as fh:
-        for i in range(40):
-            values = [rng.randrange(1, 1000) for _ in range(rng.choice((5, 7, 9)))]
-            fh.write(json.dumps({"id": "u%02d" % i, "values": values, "answer": sorted(values)[len(values) // 2]}) + "\n")
+
+# ------------------------------------------------------------------------------------------ the tree as text
+
+CODE = re.compile(r"^(?:(?:let|use|pub|return|const|static)\b.*;|(?:if|for|while|match|fn|pub fn|async fn|impl|else)\b.*\{|[\w.:]+(?:\(.*\))?(?:\.\w+\(.*\))*\??;|[\w.\[\]]+\s*[-+*/]?=\s*.+;|\}\s*(?:else\s*\{)?[;,)]*)$")
+
+
+def leftovers(text):
+    """[(line number, what)] of things a clean-up takes out, in one Rust file."""
+    out = []
+    for i, line in enumerate(text.splitlines(), 1):
+        s = line.strip()
+        m = re.match(r"//(?![/!])\s?(.*)", s)
+        if m:
+            if CODE.match(m.group(1).strip()):
+                out.append((i, "commented-out code: " + s[:80]))
+            continue
+        for what, pat in (("todo!", r"\b(?:todo|unimplemented)!\s*[(\[{]"), ("dbg!", r"\bdbg!\s*\("), ("allow(dead_code)", r"allow\([^)]*\bdead_code\b")):
+            if re.search(pat, re.sub(r'"(?:\\.|[^"\\])*"', '""', s)):
+                out.append((i, what))
+    return out
+
+
+def unused_dependencies(root, files):
+    """Dependencies no source of their crate names. One kept for a reason has a comment on its line."""
+    out, used = [], set()
+    for f in files:
+        if not (f.endswith("Cargo.toml") and f.startswith("crates/")):
+            continue
+        d, raw = os.path.dirname(f), read(root, f)
+        doc = tomllib.loads(raw)
+        src = "\n".join(read(root, x) for x in files if x.startswith(d + "/") and x.endswith(".rs"))
+        tables = [doc.get(k) or {} for k in ("dependencies", "dev-dependencies", "build-dependencies")]
+        for t in (doc.get("target") or {}).values():
+            tables += [t.get(k) or {} for k in ("dependencies", "dev-dependencies", "build-dependencies")]
+        for t in tables:
+            for name in t:
+                used.add(name)
+                line = next((x for x in raw.splitlines() if re.match(r'\s*"?%s"?\s*[=.]' % re.escape(name), x)), "")
+                if not re.search(r"\b%s\b" % re.escape(name.replace("-", "_")), src) and "#" not in line:
+                    out.append("%s in %s" % (name, f))
+    shared = (tomllib.loads(read(root, "Cargo.toml")).get("workspace") or {}).get("dependencies") or {}
+    return out + ["%s in Cargo.toml [workspace.dependencies]" % n for n in shared if n not in used]
+
+
+def dead_references(root, files, docs):
+    """Links, paths and source files a doc names that are not in the tree, and config keys the code does not know."""
+    out, tops, names = [], {f.split("/")[0] for f in files if "/" in f}, {os.path.basename(f) for f in files}
+    folders = {"/".join(f.split("/")[:i]) for f in files for i in range(1, f.count("/") + 1)}
+    for doc in docs:
+        text = re.sub(r"^```.*?^```", "", read(root, doc), flags=re.S | re.M)
+        for link in re.findall(r"\]\(([^)#\s]+)[^)]*\)", text):
+            if not re.match(r"[a-z]+:", link):
+                p = os.path.normpath(os.path.join(os.path.dirname(doc), link))
+                if p not in files and p not in folders:
+                    out.append("%s links to %s" % (doc, link))
+        for tok in re.findall(r"`([^`\n]+)`", text):
+            tok = tok.strip().replace("\\", "/").rstrip("/")
+            if re.search(r"[<>*{}\s$]", tok) or tok.startswith(("/", "~")):
+                continue
+            top = tok.split("/")[0]
+            if "/" in tok and top in tops and top not in ("projects", "target", "out", "logs") and tok not in files and tok not in folders:
+                out.append("%s names %s" % (doc, tok))
+            elif "/" not in tok and re.fullmatch(r"[\w-]+\.(py|rs|md|bat)", tok) and tok not in names:
+                out.append("%s names %s" % (doc, tok))
+    if "docs/API.md" in files:
+        table = re.search(r"^\| Key \| Default \| Meaning \|\n\|[-| ]+\|\n((?:\|.*\n)+)", read(root, "docs/API.md"), re.M)
+        code = "\n".join(read(root, f) for f in files if f.startswith("crates/") and f.endswith(".rs"))
+        out += ["docs/API.md names the setting %s, which no source has" % k for k in re.findall(r"^\| `(\w+)`", table.group(1), re.M) if not re.search(r"\b%s\b" % k, code)] if table else []
+    return out
+
+
+def open_findings(text):
+    """(findings, those neither fixed nor answered) of a review: a list item, table row or heading that starts with an id such as F1."""
+    lines, found, bad = text.splitlines(), [], []
+    at = [i for i, x in enumerate(lines) if re.match(r"\s*(?:[-*|#]+\s*)*\**[A-Z]{1,3}-?\d+\b", x)]
+    for a, b in zip(at, at[1:] + [len(lines)]):
+        found.append(lines[a].strip())
+        if not re.search(r"\b(fixed|answered)\b", "\n".join(lines[a:b]), re.I):
+            bad.append(lines[a].strip()[:100])
+    return found, bad
+
+
+# ------------------------------------------------------------------------------------------ the two programs
+
+def unpack(root, commit, to):
+    os.makedirs(to)
+    tar = to + ".tar"
+    with open(tar, "wb") as fh:
+        subprocess.run(["git", "-C", root, "archive", "--format=tar", commit], stdout=fh, check=True, timeout=120)
+    with tarfile.open(tar) as t:
+        t.extractall(to, filter="data")
+    os.remove(tar)
+
+
+def ticks(pid):
+    """Processor seconds of a process and of the children it has waited for."""
+    with open("/proc/%d/stat" % pid) as fh:
+        f = fh.read().rsplit(")", 1)[1].split()
+    return sum(int(x) for x in f[11:15]) / os.sysconf("SC_CLK_TCK")
+
+
+def memory(pid):
+    with open("/proc/%d/smaps_rollup" % pid) as fh:
+        return int(re.search(r"^Pss:\s+(\d+)", fh.read(), re.M).group(1)) / 1024
+
+
+def page_bytes(w):
+    """The page and everything of its own that it loads."""
+    seen, todo = {}, ["/"]
+    while todo:
+        p = todo.pop()
+        r = w.get(p)
+        if p in seen or r.status != 200:
+            continue
+        seen[p] = len(r.body)
+        if p == "/" or p.endswith((".js", ".css", ".mjs")):
+            todo += [os.path.normpath(os.path.join(os.path.dirname(p), x)) for x in re.findall(r"""["'(]((?:\./|/)?[\w./-]+\.(?:js|mjs|css|wasm|svg|png|woff2))["')?]""", r.text)]
+    return sum(seen.values())
+
+
+def stretch(path, days=30):
+    """Fill a dash.db with a month: its own rows, copied back in time, whatever its tables are called."""
+    now, made = time.time(), {}
+    db = sqlite3.connect(path)
+    for (t,) in db.execute("select name from sqlite_master where type = 'table' and name not like 'sqlite_%'").fetchall():
+        info = db.execute('pragma table_info("%s")' % t).fetchall()
+        n = db.execute('select count(*) from "%s"' % t).fetchone()[0]
+        unit = {}
+        for c in info:
+            v = db.execute('select max("%s") from "%s"' % (c[1], t)).fetchone()[0]
+            for k in (1, 1000):
+                if isinstance(v, (int, float)) and now - 86400 < v / k < now + 3600:
+                    unit[c[1]] = k
+        if n < 10 or not unit:
+            continue
+        copies = max(1, (20000 if n < 200 else 60000) // n)
+        keys = {c[2] for i in db.execute('pragma index_list("%s")' % t).fetchall() if i[2] for c in db.execute('pragma index_info("%s")' % i[1]).fetchall()}
+        cols = [c for c in info if not (c[5] and c[1] not in unit and str(c[2]).upper() == "INTEGER")]
+        for nudge in (False, True):  # a second try moves whole numbers that must be unique
+            pick = ['"%s" - i * %f' % (c[1], days * 86400.0 / copies * unit[c[1]]) if c[1] in unit else '"%s" + i * 1000000' % c[1] if nudge and c[1] in keys and "INT" in str(c[2]).upper() else '"%s"' % c[1] for c in cols]
+            pick = ["cast(%s as integer)" % p if c[1] in unit and "INT" in str(c[2]).upper() else p for p, c in zip(pick, cols)]
+            db.execute('with recursive k(i) as (select 1 union all select i + 1 from k where i < %d) insert or ignore into "%s" (%s) select %s from "%s", k where "%s"."rowid" <= (select max(rowid) from "%s")'
+                       % (copies, t, ", ".join('"%s"' % c[1] for c in cols), ", ".join(pick), t, t, t))
+            made[t] = db.execute('select count(*) from "%s"' % t).fetchone()[0]
+            if made[t] > n * copies / 2:
+                break
+    db.commit()
+    db.close()
+    return made
+
+
+def measure(run, old, new, facts):
+    """{key: (old, new)}, with both programs under the same load."""
+    ws = [run.world(n, bins=b, fake={"load_ms": 50}) for n, b in (("before", old), ("after", new))]
+    for w in ws:
+        w.up("alpha", "beta")
+        for i in range(24):
+            w.gen("alpha", words("m%d" % i, 20), 10)
+        wait(lambda w=w: len(w.calls()) >= 24, 8, "24 rows")
+    time.sleep(12 if run.wants("G10-IDLE") or run.wants("G10-HISTORY") else 0)  # settle, and let some samples be stored
+    with run.unit("G10-IDLE") if run.wants("G10-IDLE") else contextlib.suppress(R.Stop):
+        if not run.wants("G10-IDLE"):
+            raise R.Stop()
+        cpu, mem = ([], []), ([], [])
+        for _ in range(5):
+            a, t0 = [ticks(w.dash.pid) for w in ws], time.time()
+            time.sleep(7)
+            for k, w in enumerate(ws):
+                cpu[k].append(100 * (ticks(w.dash.pid) - a[k]) / (time.time() - t0))
+                mem[k].append(memory(w.dash.pid))
+        facts["idle_cpu"], facts["idle_memory"] = ([statistics.median(x) for x in y] for y in (cpu, mem))
+        told(run, facts, "idle_cpu", "percent of a core with 2 models loaded and nobody asking")
+        told(run, facts, "idle_memory", "MiB with 2 models loaded and nobody asking")
+    with run.unit("G10-SIZE"):
+        facts["exe_size"] = [os.path.getsize(b.dash[0]) for b in (old, new)]
+        facts["page_size"] = [page_bytes(w) for w in ws]
+        told(run, facts, "exe_size", "bytes of the program")
+        told(run, facts, "page_size", "bytes of the page and what it loads")
+    if not (run.wants("G10-START") or run.wants("G10-HISTORY")):
+        return
+    for w in ws:
+        w.ok("/api/server/stop")
+        w.end_dash()
+    with run.unit("G10-START"):
+        t = ([], [])
+        for _ in range(9):
+            for k, w in enumerate(ws):
+                t0 = time.time()
+                w.dash = w.spawn(w.bins.dash + ["--dir", w.data], "dash.out")
+                while call("GET", w.url + "/api/ping", timeout=1).status != 200:
+                    if time.time() - t0 > 15:
+                        raise Miss("llama-dash answers after its start", "within 15 s", "nothing")
+                    time.sleep(0.002)
+                t[k].append(1000 * (time.time() - t0))
+                w.end_dash()
+        facts["start_time"] = [statistics.median(x) for x in t]
+        told(run, facts, "start_time", "ms from launch to the first answer")
+    with run.unit("G10-HISTORY"):
+        src = os.path.join(ws[0].data, "dash.db")
+        run.note("rows after filling a month: %s" % stretch(src))
+        for f in os.listdir(ws[1].data):
+            if f.startswith("dash.db"):
+                os.remove(os.path.join(ws[1].data, f))
+        for f in os.listdir(ws[0].data):
+            if f.startswith("dash.db"):
+                shutil.copy2(os.path.join(ws[0].data, f), ws[1].data)
+        for w in ws:
+            w.start_dash()
+        now = time.time()
+        ask = lambda w, k, n=300: w.fetch("/api/history?metric=%s&from=%f&to=%f&points=%d" % (k, now - 30 * 86400, now, n), 60)  # noqa: E731
+        for w in ws:
+            v = [p["v"] for s in ask(w, "tps", 30)["series"] if s["model"] in (None, "alpha") for p in s["points"]]
+            if sum(x is not None for x in v) < 20:
+                run.blocked("G10-HISTORY", "this lane could not fill dash.db of '%s' with a month: %d of 30 days have a value" % (w.name, sum(x is not None for x in v)))
+                return
+        t = ([], [])
+        for _ in range(7):
+            for k, w in enumerate(ws):
+                t0 = time.time()
+                for key in ("tps", "ttft_p95", "vram", "calls"):
+                    ask(w, key)
+                t[k].append(1000 * (time.time() - t0))
+        facts["history_30d"] = [statistics.median(x) for x in t]
+        told(run, facts, "history_30d", "ms for four 30-day histories")
+
+
+def told(run, facts, key, what):
+    old, new = facts[key]
+    run.note("%s: %s before, %s after" % (key, round(old, 3), round(new, 3)))
+    run.check("%s: at most 10 percent above the %.6g before, or within %g of it" % (what, old, FLOOR[key]), "le", round(max(old * WORSE, old + FLOOR[key]), 6), round(new, 6))
+
+
+# ------------------------------------------------------------------------------------------ the scenario
+
+def heavy(run):
+    root, cargo, planted = run.bins.root, ["cargo"], None
+    if run.bins.stand_in:
+        planted = plant(run)
+        root, cargo = planted, [sys.executable, os.path.join(run.dir, "cargo.py")]
+    files = [f for f in git(root, "ls-files").splitlines() if os.path.exists(os.path.join(root, f))]
+    base = read(root, "docs/progress/cleanup-base.txt").split()[0] if "docs/progress/cleanup-base.txt" in files else None
+    ours = [f for f in files if f.startswith("crates/") and f.endswith(".rs")]
+    with run.unit("G10-LEFTOVERS"):
+        run.need("Rust files under crates/", "ge", 1, len(ours))
+        run.check("todo!, dbg!, allow(dead_code) and commented-out code", "eq", [], ["%s:%d %s" % (f, n, what) for f in ours for n, what in leftovers(read(root, f))][:12])
+        run.control("planted-leftovers", "eq", [], leftovers("fn a() {\n    // let old = compute(1);\n    dbg!(2);\n}\n"))
+    with run.unit("G10-DEPS"):
+        run.check("dependencies nobody uses", "eq", [], unused_dependencies(root, files)[:12])
+    with run.unit("G10-FILES"):
+        run.check("tracked .bak files", "eq", [], [f for f in files if ".bak" in os.path.basename(f)])
+        run.check("files that must stay until the PC run", "eq", [], [f for f in ("launcher.py", "index.html", "test_dashboard.py", "start_dashboard.bat") if f not in files])
+    with run.unit("G10-DOCS"):
+        docs = [f for f in files if f.endswith(".md") and not f.startswith(HISTORY_DOCS)]
+        run.need("docs to read", "ge", 1, len(docs))
+        run.check("docs that name what is not there", "eq", [], dead_references(root, files, docs)[:12])
+    with run.unit("G10-LINT"):
+        for args in (["fmt", "--check"], ["clippy", "--workspace", "--all-targets", "--", "-D", "warnings"]):
+            if not planted and not shutil.which("cargo-" + args[0]):
+                run.blocked("G10-LINT", "this machine has no cargo %s (rustup component add)" % args[0])
+                break
+            rc, out = R.run_command(cargo + args, root, os.path.join(run.dir, "cargo-%s.log" % args[0]), 1200)
+            run.check("cargo %s: exit code (%s)" % (" ".join(args), out[-300:].strip()), "eq", 0, rc)
+    if not base:
+        for u in ("REVIEW", "API", "LANES", "IDLE", "SIZE", "START", "HISTORY", "GAINS"):
+            run.blocked("G10-" + u, "docs/progress/cleanup-base.txt does not name the commit before the clean-up yet")
+        return
+    base = git(root, "rev-parse", "--verify", base + "^{commit}").strip()
+    with run.unit("G10-REVIEW"):
+        new = [f for f in git(root, "diff", "--name-only", "--diff-filter=AM", base, "HEAD", "--", "docs/reviews").splitlines() if f.endswith(".md")]
+        run.need("reviews in docs/reviews/ since the commit before", "ge", 1, len(new))
+        got = [open_findings(read(root, f)) for f in new]
+        run.check("findings with an id, such as F1", "ge", 1, sum(len(a) for a, _ in got))
+        run.check("findings neither fixed nor answered", "eq", [], [x for _, b in got for x in b][:12])
+        run.check("a line 'Reviewer:' says who read it", "eq", [], [f for f in new if not re.search(r"^\W*reviewer\W*:\W*\w+", read(root, f), re.I | re.M)])
+    with run.unit("G10-API"):
+        run.check("docs/API.md is as it was before the clean-up", "eq", "", git(root, "diff", "--stat", base, "HEAD", "--", "docs/API.md").strip())
+    with run.unit("G10-LANES"):
+        for lane in LANES:
+            pts = (R.read_json(os.path.join(root, "gym", "series", lane + ".json"), {}) or {}).get("points") or [{}]
+            p = pts[-1]
+            run.check("%s: the newest counted run" % lane, "eq", "PASS", p.get("verdict"))
+            if p.get("commit"):
+                moved = [f for f in git(root, "diff", "--name-only", p["commit"], "HEAD").splitlines() if not f.startswith(RECORDS)]
+                run.check("%s: files that changed after it, records aside" % lane, "eq", [], moved[:8])
+    facts = {}
+    if not any(run.wants("G10-" + u) for u in ("IDLE", "SIZE", "START", "HISTORY", "GAINS")):
+        return
+    if planted:
+        old, new = R.Bins(root, run.bins.dash, run.bins.fake, True), run.bins
+    else:
+        tree = os.path.join(run.dir, "base")
+        unpack(root, base, tree)
+        rc, out = R.run_command(["cargo", "build", "--release", "--workspace"], tree, os.path.join(run.dir, "base-build.log"), 1800)
+        exe = os.path.join(tree, "target", "release", "llama-dash")
+        if rc != 0 or not os.path.isfile(exe):
+            for u in ("IDLE", "SIZE", "START", "HISTORY", "GAINS"):
+                run.blocked("G10-" + u, "the commit before the clean-up does not build here: %s" % out[-300:])
+            return
+        old, new = R.Bins(tree, [exe], run.bins.fake), run.bins  # the same fake server for both: only the dashboard differs
+    measure(run, old, new, facts)
+    run.control("half-as-much-again", "eq", False, is_worse("page_size", 1000, 1500))
+    with run.unit("G10-GAINS"):
+        run.need("docs/progress/cleanup.md is there", "has", "docs/progress/cleanup.md", files)
+        rows = {}
+        for ln in read(root, "docs/progress/cleanup.md").splitlines():
+            c = [x.strip() for x in ln.strip().strip("|").split("|")]
+            nums = [re.search(r"\d+(?:\.\d+)?", x.replace(",", "")) for x in c[1:3]]
+            if ln.strip().startswith("|") and len(c) >= 3 and all(nums):
+                key = next((k for k, p in NAMES.items() if re.search(p, c[0], re.I)), None)
+                if key:
+                    rows[key] = [float(x.group(0)) for x in nums]
+        run.check("measured before and after, in a table: | what | before | after |", "eq", [], [k for k in NAMES if k not in rows])
+        for k, (a, b) in rows.items():
+            if b < a and k in facts:
+                x, y = facts[k]
+                run.check("%s: claimed %g to %g; measured here, at least half of that gain: part of the old value" % (k, a, b), "le", round(1 - (1 - b / a) / 2, 4), round(y / x, 4) if x else 1.0)
+
+
+def drive(run):
+    return [(heavy, ["G10-" + x for x in "LINT LEFTOVERS REVIEW IDLE SIZE START HISTORY GAINS DEPS FILES DOCS API LANES".split()])]
 
 
 def collect(run_dir, root, mode):
-    """Make the artifacts in run_dir. Returns the facts the runner keeps in the manifest."""
-    if not COLLECT:
-        _stand_in(run_dir)
-        return {"stand_in": True}
-    env = dict(os.environ, GYM_RUN_DIR=run_dir)
-    try:
-        r = subprocess.run(list(COLLECT), cwd=root, env=env, capture_output=True, text=True, timeout=COLLECT_TIMEOUT_S)
-    except (OSError, subprocess.SubprocessError) as e:
-        return {"stand_in": False, "command": list(COLLECT), "error": "%s: %s" % (type(e).__name__, e)}
-    with open(os.path.join(run_dir, "collect.log"), "w", encoding="utf-8", newline="\n") as fh:
-        fh.write(r.stdout + r.stderr)
-    return {"stand_in": False, "command": list(COLLECT), "exit": r.returncode}
-
-
-# ------------------------------------------------------------------------------------------ grade
-
-def truth_of(values):
-    """The grader's own definition of the target."""
-    return statistics.median(values)
-
-
-def null_of(values):
-    return sum(values) / len(values)
-
-
-def right(answer, truth):
-    return isinstance(answer, (int, float)) and not isinstance(answer, bool) and abs(answer - truth) <= TOLERANCE
-
-
-def score(answers, key):
-    """Percent of the units answered right against a key. The one grading function: the headline, the control and
-    the self-check all go through it."""
-    if not key:
-        return None
-    return 100.0 * sum(1 for a, k in zip(answers, key) if right(a, k)) / len(key)
-
-
-def selfcheck():
-    key = [1.0, 2.0, 3.0, 4.0]
-    problems = []
-    if score(key, key) != 100.0:
-        problems.append("grader self-check: the true key did not score 100")
-    if score([k + 1 for k in key], key) != 0.0:
-        problems.append("grader self-check: an all-wrong key did not score 0")
-    return problems
-
-
-def load_run(run_dir):
-    def opt(name):
-        try:
-            with open(os.path.join(run_dir, name), encoding="utf-8") as fh:
-                return json.load(fh)
-        except (OSError, ValueError):
-            return None
-    rows, bad = [], 0
-    try:
-        with open(os.path.join(run_dir, ARTIFACT), encoding="utf-8") as fh:
-            for line in fh:
-                if not line.strip():
-                    continue
-                try:
-                    row = json.loads(line)
-                except ValueError:
-                    row = None
-                values = row.get("values") if isinstance(row, dict) else None
-                if (isinstance(values, list) and values
-                        and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in values)):
-                    rows.append(row)
-                else:
-                    bad += 1
-        found = True
-    except OSError:
-        found = False
-    return {"dir": run_dir, "manifest": opt("manifest.json") or {}, "rows": rows, "bad_rows": bad, "found": found}
-
-
-def evaluate(run, bar=None, min_n=None):
-    """The verdict on a run, as a pure function of what the run folder held."""
-    m = run["manifest"]
-    collect_facts = m.get("collect") if isinstance(m.get("collect"), dict) else {}
-    counted = m.get("mode") == "counted"
-    void = list(selfcheck())
-    if not run["found"]:
-        void.append("the run folder has no %s" % ARTIFACT)
-    if collect_facts.get("error") or collect_facts.get("exit") not in (None, 0):
-        void.append("the collect command failed (%s)" % (collect_facts.get("error") or "exit %s" % collect_facts.get("exit")))
-    if counted and collect_facts.get("stand_in"):
-        void.append("the artifacts are the lane's stand-in, not the thing under test (set COLLECT from the contract)")
-    if counted and m.get("tree_clean_after") is False:
-        void.append("blast radius: the run changed the checkout (is the run folder git-ignored?)")
-
-    units, repeats, short = {}, 0, 0
-    for row in run["rows"]:
-        values = row["values"]
-        if len(values) < MIN_VALUES:
-            short += 1
-            continue
-        key = tuple(sorted(values))
-        if key in units:
-            repeats += 1
-            continue
-        units[key] = row
-    ids = list(units)
-    truth = [truth_of(units[k]["values"]) for k in ids]
-    answers = [units[k].get("answer") for k in ids]
-    nulls = [null_of(units[k]["values"]) for k in ids]
-    n = len(ids)
-    headline = score(answers, truth)
-    null_score = score(nulls, truth)
-    rotated = score(answers, truth[1:] + truth[:1]) if n > 1 else None
-    if rotated is not None and rotated > CONTROL_MAX:
-        void.append("control: the truth rotated by one unit still scores %.1f (at most %.1f allowed): the units "
-                    "cannot tell a right answer from a wrong one" % (rotated, CONTROL_MAX))
-    pairs = [(i, 100.0 * right(nulls[i], truth[i]), 100.0 * right(answers[i], truth[i])) for i in range(n)]
-    ci = gym_kit.paired_bootstrap(pairs)
-
-    if void:
-        word, why = gym_kit.decide(n, 0, void=void)
-    elif bar is None or min_n is None:
-        word, why = "MEASURING", "the prereg registers no bar or minimum n yet, so nothing can be decided"
-    else:
-        guards = [] if headline is None or headline >= bar else ["b1: %.1f%% right is under the bar %.1f%%" % (headline, bar)]
-        word, why = gym_kit.decide(n, min_n, lo=ci["lo"], hi=ci["hi"], bar=0.0, guards_failed=guards)
-        if word in ("PASS", "MARGINAL", "FAIL") and not guards:
-            why = "answers minus the null, in points: " + why
-    if collect_facts.get("stand_in"):
-        why = "(stand-in artifacts) " + why
-    return {
-        "lane": LANE, "grader": GRADER_VERSION, "run_id": m.get("run_id") or os.path.basename(os.path.normpath(run["dir"])),
-        "verdict": word, "why": why, "n": 0 if word == "VOID" else n, "headline": headline, "bar": bar, "min_n": min_n,
-        "null": null_score, "delta": ci["mean"], "delta_ci": [ci["lo"], ci["hi"]], "control_rotated": rotated,
-        "skipped": {"repeated_units": repeats, "short_units": short, "unreadable_rows": run["bad_rows"]},
-        "void": void, "stand_in": bool(collect_facts.get("stand_in")),
-    }
+    return R.collect(run_dir, root, drive)
 
 
 def grade(run_dir):
-    bar, min_n = prereg()
-    return evaluate(load_run(run_dir), bar, min_n)
+    return R.evaluate(R.load_run(run_dir), R.load_prereg(LANE), GRADER_VERSION)
 
 
 def honest_grade(result, run_dir):
-    s = result["skipped"]
-    fmt = lambda v: "none" if v is None else "%.1f" % v  # noqa: E731
-    return "\n".join([
-        "# %s honest grade: %s" % (LANE, result["run_id"]),
-        "",
-        "1. **Verdict: %s.** %s" % (result["verdict"], result["why"]),
-        "2. **Headline:** %s%% of %d units right (bar %s); the null scores %s%%; answers minus the null %s points, "
-        "CI [%s, %s], by unit." % (fmt(result["headline"]), result["n"], fmt(result["bar"]), fmt(result["null"]),
-                                   fmt(result["delta"]), fmt(result["delta_ci"][0]), fmt(result["delta_ci"][1])),
-        "3. **What did not hold:** %s" % ("; ".join(result["void"]) or "nothing voided the run."),
-        "4. **Ceiling:** 100% right is the most this grader can show; a run pinned there needs a harder task, not more runs.",
-        "5. **Exercised:** the rotated-key control scored %s%% (limit %.1f); %d repeated, %d short and %d unreadable "
-        "rows were left out." % (fmt(result["control_rotated"]), CONTROL_MAX, s["repeated_units"], s["short_units"], s["unreadable_rows"]),
-        "6. **Evidence:** run `%s`; series `gym/series/%s.json`; prereg `gym/prereg/%s.json`." % (run_dir, LANE, LANE),
-        "7. **Rollback:** this lane deploys nothing.",
-        "",
-    ])
+    return R.honest_grade(result, run_dir, R.load_prereg(LANE))
 
 
 # ------------------------------------------------------------------------------------------ selftest
 
-def _rows(n=40, wrong=0, seed=1, size=7):
-    rng = random.Random(seed)
-    rows = []
-    for i in range(n):
-        values = [rng.randrange(1, 1000) for _ in range(size)]
-        rows.append({"id": "s%d" % i, "values": values, "answer": statistics.median(values) + (1 if i < wrong else 0)})
-    return rows
+def plant(run):
+    """A small repository with a clean-up in it, and a cargo that only answers. A planted bug spoils one thing."""
+    root, bug = os.path.join(run.dir, "tree"), run.bins.bug
+    with open(os.path.join(run.dir, "cargo.py"), "w") as fh:
+        fh.write("import sys\nsys.exit(%d if sys.argv[1] == 'clippy' else 0)\n" % (bug == "clippy_warns"))
 
+    def put(name, text):
+        os.makedirs(os.path.dirname(os.path.join(root, name)), exist_ok=True)
+        with open(os.path.join(root, name), "w") as fh:
+            fh.write(text)
 
-def _run(rows, mode="dev", stand_in=False, clean=True, found=True):
-    return {"dir": "selftest", "found": found, "rows": rows, "bad_rows": 0,
-            "manifest": {"run_id": "selftest", "mode": mode, "tree_clean_after": clean, "collect": {"stand_in": stand_in}}}
+    def commit(msg):
+        git(root, "add", "-A")
+        git(root, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", msg)
+        return git(root, "rev-parse", "HEAD").strip()
+    os.makedirs(root)
+    git(root, "init", "-q")
+    for f in ("launcher.py", "index.html", "test_dashboard.py", "start_dashboard.bat"):
+        put(f, "x\n")
+    put("Cargo.toml", "[workspace]\nmembers = [\"crates/a\"]\n[workspace.dependencies]\nserde = \"1\"\n")
+    put("crates/a/Cargo.toml", "[package]\nname = \"a\"\n[dependencies]\nserde = \"1\"\n%s" % ("rand = \"1\"\n" if bug == "unused_dep" else ""))
+    put("crates/a/src/lib.rs", "use serde::Serialize;\n// This explains why, in words; it is no code.\npub fn a() -> &'static str { \"log_max_mb todo!()\" }\n%s" % ("// let old = compute(1);\n" if bug == "old_code" else ""))
+    put("docs/API.md", "# API\n\n| Key | Default | Meaning |\n|---|---|---|\n| `log_max_mb` | 50 | x |\n\nSee [the readme](../README.md) and `crates/a/src/lib.rs`.%s\n" % (" And `crates/a/src/gone.rs`." if bug == "dead_doc" else ""))
+    put("README.md", "Start with `launcher.py`.\n")
+    base = commit("before")
+    put("docs/progress/cleanup-base.txt", base + "\n")
+    put("docs/progress/cleanup.md", "| What | Before | After |\n|---|---|---|\n| Idle processor time | 5 | 5 |\n| Idle memory | 30 | 30 |\n| .exe size | 9 | 9 |\n| Page size | %s | 100 |\n| Start time | 50 | 50 |\n| 30-day history | 80 | 80 |\n" % (300 if bug == "false_gain" else 100))
+    put("docs/reviews/cleanup.md", "Reviewer: somebody else\n\n- F1 a name is unclear. Fixed.\n- F2 a loop looks slow. %s\n" % ("" if bug == "open_finding" else "Answered: it runs once."))
+    done = commit("cleaned")
+    if bug == "stale_pass":
+        put("crates/a/src/lib.rs", "use serde::Serialize;\n")
+        commit("one more change")
+    for lane in LANES:
+        put("gym/series/%s.json" % lane, json.dumps({"points": [{"verdict": "PASS", "commit": done}]}))
+    commit("records")
+    return root
 
 
 def selftest():
-    """Every verdict word this lane can say, and each control, reached by a planted run."""
-    good = _rows()
-    padded = _rows(n=5) * 8                                    # 40 rows, 5 units: the padding veto must see 5
-    null_like = [dict(r, answer=null_of(r["values"])) for r in _rows()]  # a candidate that is the null cannot beat it
-    flat = [{"id": "f%d" % i, "values": [5, 5, 5, i], "answer": 5} for i in range(40)]  # every truth is 5
-    cases = [
-        ("PASS", _run(good), 90, 20, "honest answers clear the bar and beat the null"),
-        ("FAIL", _run(_rows(wrong=30)), 90, 20, "30 of 40 wrong: under the bar"),
-        ("MARGINAL", _run(null_like), 0, 20, "the null as a candidate: it can tie the null, never beat it"),
-        ("MEASURING", _run(good), 90, 200, "40 units against a minimum of 200"),
-        ("MEASURING", _run(padded), 90, 20, "padding: 40 rows are 5 units"),
-        ("MEASURING", _run(good), None, None, "no bar registered"),
-        ("VOID", _run(flat), 90, 20, "the rotated-key control still scores: the units cannot fail"),
-        ("VOID", _run(good, mode="counted", stand_in=True), 90, 20, "a counted run on the stand-in"),
-        ("VOID", _run(good, mode="counted", clean=False), 90, 20, "the run changed the checkout"),
-        ("VOID", _run([], found=False), 90, 20, "no artifact"),
-    ]
-    bad = 0
-    for want, run, bar, min_n, what in cases:
-        got = evaluate(run, bar, min_n)
-        ok = got["verdict"] == want and (want != "VOID" or got["n"] == 0)
-        bad += not ok
-        print("  %s %s selftest: want %-9s got %-9s %s" % ("ok  " if ok else "FAIL", LANE, want, got["verdict"], what))
-    padded_n = evaluate(_run(padded), 90, 1)["n"]
-    if padded_n != 5:
-        bad += 1
-        print("  FAIL %s selftest: padding counted %d units, expected 5" % (LANE, padded_n))
-    for problem in selfcheck():
-        bad += 1
-        print("  FAIL " + problem)
-    return 1 if bad else 0
+    return R.selftest(LANE, drive, [("clippy_warns", "G10-LINT"), ("old_code", "G10-LEFTOVERS"), ("unused_dep", "G10-DEPS"), ("dead_doc", "G10-DOCS"), ("open_finding", "G10-REVIEW"), ("stale_pass", "G10-LANES"), ("false_gain", "G10-GAINS"), ("burns_cpu", "G10-IDLE")])
 
 
 if __name__ == "__main__":

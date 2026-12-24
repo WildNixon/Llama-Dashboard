@@ -42,6 +42,24 @@ impl Server {
         })
     }
 
+    /// Whether a server with exactly this model name has finished loading.
+    pub(crate) fn is_ready_as(&self, name: &str) -> bool {
+        let get = |path: &str| {
+            self.agent
+                .get(format!("{}{path}", self.url))
+                .config()
+                .timeout_global(Some(Duration::from_secs(10)))
+                .build()
+                .call()
+                .ok()
+                .filter(|r| r.status().is_success())
+        };
+        get("/health").is_some()
+            && get("/v1/models")
+                .and_then(|mut r| r.body_mut().read_json::<Value>().ok())
+                .is_some_and(|v| v["data"][0]["id"] == name)
+    }
+
     /// Splits a prompt the way llama-server does for a plain completion.
     pub fn tokenize(&self, prompt: &str) -> Result<Vec<u32>> {
         self.split(prompt, true)

@@ -77,7 +77,8 @@ jobs:
       - name: Clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Test
-        run: cargo test --workspace --locked
+        if: ${{ !cancelled() }}
+        run: cargo test --workspace --locked --no-fail-fast
       - name: Build the program
         if: runner.os == 'Windows'
         run: cargo build --release --locked -p dash-server --bin llama-dash

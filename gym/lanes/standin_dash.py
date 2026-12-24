@@ -117,10 +117,7 @@ class Dash:
         self.db = sqlite3.connect(self.p("dash.db"), check_same_thread=False)
         self.db.execute("create table if not exists calls(id integer primary key, ts real, model text, body text)")
         self.db.execute("create table if not exists kv(k text primary key, v text)")
-        if "repeat_rows" not in BUGS:
-            self.calls = [json.loads(b) for (b,) in self.db.execute("select body from calls order by id")]
-        else:
-            self.calls = [json.loads(b) for (b,) in self.db.execute("select body from calls order by id")]
+        self.calls = sorted((dict(json.loads(b), ts=ts) for ts, b in self.db.execute("select ts, body from calls")), key=lambda c: c["ts"])
         self.seen = 0 if "repeat_rows" in BUGS else len(self.calls)
         kv = dict(self.db.execute("select k, v from kv"))
         saved = json.loads(kv.get("live", "null"))
@@ -348,6 +345,8 @@ class Dash:
             t0, closed = time.time(), None
             while time.time() - t0 < timeout:
                 self.guard(e)
+                if not is_llama(self.pid):
+                    return "The server stopped while loading %s." % mid
                 s = (self.router_models() or {}).get(mid) or {}
                 if s.get("value") == "loaded":
                     return None
@@ -810,6 +809,10 @@ class Dash:
         return r, "reading" if "reading" in a else "generating" if "generating" in a else "idle"
 
     def poll(self):
+        if "burns_cpu" in BUGS:
+            end = time.time() + 0.4
+            while time.time() < end:
+                pass
         if self.phase == "running" and not is_llama(self.pid):
             self.crashed()
         elif self.phase in ("stopped", "crashed") and port_open(self.cfg["router_port"]):
@@ -920,7 +923,7 @@ class Dash:
         [kill(k) for k in kids if is_llama(k)]
         self.phase, self.pid, self.message, self.started_at = "crashed", None, "llama-server stopped unexpectedly.", None
         act, self.active = self.active, None
-        if not h or h["status"] != "active" or h["implicit"]:
+        if not h or h["status"] != "active" or (h["implicit"] and "no_implicit" in BUGS):
             return
         pr, prof = self.resolve(h["profile"], h["project"])
         run = next(r for r in self.runs if r["id"] == h["run_id"])
@@ -1083,15 +1086,15 @@ class Dash:
             x["status"] = "done"
         except Cancelled:
             x["status"] = "cancelled"
-        except RuntimeError as e:
-            x.update(status="failed", error=str(e))
+        except Exception as e:  # noqa: BLE001
+            x.update(status="failed", error=repr(e))
             err = e
         x.pop("_text", None)
         final, x["status"] = x["status"], "running"
         if "bench_leaves_setting" not in BUGS and not (final == "cancelled" and self.phase == "stopped"):
             x["step"] = "Putting the original setup back"
             for _ in range(3 if err else 1):
-                with contextlib.suppress(Cancelled):
+                with contextlib.suppress(Exception):
                     if not self.setup(pr, prof)[0]:
                         break
                 time.sleep(1)
@@ -1105,9 +1108,12 @@ class Dash:
         for mid in sorted({c["model"] for c in self.calls}):
             if q.get("model") not in (None, mid):
                 continue
-            pts = []
+            pts, bins = [], {}
+            for c in self.calls:
+                if c["model"] == mid and a <= c["ts"] < b:
+                    bins.setdefault(int((c["ts"] - a) / w), []).append(c)
             for i in range(n):
-                cs = [c for c in self.calls if c["model"] == mid and a + i * w <= c["ts"] < a + (i + 1) * w]
+                cs = bins.get(i, [])
                 v = [c["gen_tps"] for c in cs if c["gen_tps"]]
                 val = {"tps": median(v), "calls": len(cs) or None, "ttft_p50": median([c["ttft_ms"] for c in cs if c["ttft_ms"]])}.get(met)
                 pts.append({"t": a + i * w, "v": val if not (val is None and "gap_zero" in BUGS) else 0})

@@ -18,9 +18,14 @@ static FAKE: LazyLock<PathBuf> = LazyLock::new(|| {
         .args(["build", "-q", "-p", "fake-llama"])
         .status();
     assert!(built.unwrap().success(), "fake-llama does not build");
+    // Newer cargo keeps test programs deeper below the profile's folder than older cargo does.
+    let name = format!("fake-llama-server{}", std::env::consts::EXE_SUFFIX);
     let test = std::env::current_exe().unwrap();
-    let dir = test.parent().unwrap().parent().unwrap();
-    dir.join(format!("fake-llama-server{}", std::env::consts::EXE_SUFFIX))
+    test.ancestors()
+        .skip(1)
+        .map(|dir| dir.join(&name))
+        .find(|exe| exe.is_file())
+        .expect("the built fake server is in a folder above this test")
 });
 
 pub fn real() -> Option<(PathBuf, String)> {

@@ -1,5 +1,5 @@
 {
- "updated": "2026-12-24T04:12:22+00:00",
+ "updated": "2026-12-24T04:22:52+00:00",
  "now": {
   "headline": "Llama Dashboard: no shift planned yet.",
   "position": "The state was just started; the manager writes the first shift plan.",
@@ -277,7 +277,13 @@
    "shift": "start"
   }
  ],
- "notes": [],
+ "notes": [
+  {
+   "at": "2026-12-24T04:22+00:00",
+   "by": "MGR-1",
+   "text": "F001: with --engine, short prompts pass (0 of 24 refused at 8 tokens) but 9 of 24 at 100 and 200 tokens are refused on random-weight compressed models; llama.cpp differs from itself as often at 200. Limit stays 0.05. PC-05 on real models decides whether an uncompressed copy is worth building."
+  }
+ ],
  "research_review": [],
  "usage": {
   "stop": 80,

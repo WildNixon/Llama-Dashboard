@@ -396,15 +396,18 @@ impl Model {
         })
     }
 
+    /// Whether any weight matrix is stored with fewer bits than half precision.
+    pub fn is_compressed(&self) -> bool {
+        self.file
+            .content
+            .tensor_infos
+            .values()
+            .any(|info| info.shape.rank() == 2 && rounding_of(info.ggml_dtype).is_some())
+    }
+
     /// Whether the two kinds of arithmetic can give different answers here.
     pub fn rounding_matters(&self) -> bool {
-        self.device.is_cpu()
-            && self
-                .file
-                .content
-                .tensor_infos
-                .values()
-                .any(|info| info.shape.rank() == 2 && rounding_of(info.ggml_dtype).is_some())
+        self.device.is_cpu() && self.is_compressed()
     }
 
     /// Runs the prompt once. With `keep` false only the final scores are kept.
