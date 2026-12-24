@@ -50,7 +50,8 @@ def router(w, nmax=8, env=None, log="logs/llama-server.log"):
 
 
 def models(w):
-    return {m["id"]: m["status"] for m in call("GET", w.router + "/models", timeout=5).obj("/models")["data"]}
+    """The models of the preset. b9524 also lists an entry 'default' without a --model, as launcher.py knows."""
+    return {m["id"]: m["status"] for m in call("GET", w.router + "/models", timeout=5).obj("/models")["data"] if "--model" in (m["status"].get("args") or [])}
 
 
 def load(w, mid, want="loaded", timeout=10):
@@ -206,9 +207,13 @@ def fake_scenario(build):
             run.check("no_output: a loaded model answers a generation with", "eq", 500, w.gen("eps", "a b c", 4).status)
             w.set_fake(no_output=[])
             run.check("the file is read again: the same model works now", "eq", 200, w.gen("eps", "a b c", 4).status)
-            w.set_fake(crash_after_calls=1)
-            w.gen("eps", "d e f", 2)
-            wait(lambda: not R.port_open(w.rport), 5, "crash_after_calls: the router ends itself")
+            R.end_all(w.mark)  # crash_after_calls counts from the router's start, so it gets a fresh one
+            w.set_fake(crash_after_calls=2, fail_load=[], hang_load=[], die_load=[], load_ms=100)
+            p = router(w)
+            load(w, "alpha")
+            run.check("crash_after_calls = 2: the first call", "eq", [200, True], [w.gen("alpha", "d e f", 2).status, R.alive(p.pid)])
+            w.gen("alpha", "g h i", 2)
+            wait(lambda: p.poll() is not None, 5, "crash_after_calls = 2: the router ends itself after the second")
     return go
 
 

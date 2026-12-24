@@ -19,7 +19,7 @@ import g3_true_numbers as G3  # noqa: E402
 import tiny_gguf as T  # noqa: E402
 from dash_rig import Miss, toml_project, wait, words  # noqa: E402
 
-LANE, TITLE, GRADER_VERSION = "G8", "Several engines side by side, and the lab", "g8-v1"
+LANE, TITLE, GRADER_VERSION = "G8", "Several engines side by side, and the lab", "g8-v2"
 PAIR = [{"id": "alpha", "role": "one", "ctx": G3.CTX, "slots": 1}, {"id": "beta", "role": "many", "ctx": G3.CTX, "slots": 4}]
 
 
@@ -159,7 +159,8 @@ def heavy(run):
     right = T.top(lens[-1][-1], 10)
     T.reference(p("right.json"), right)
     T.reference(p("other.json"), T.top(T.forward(w, toks[:-1] + [24])[1][-1][-1], 10))
-    T.reference(p("shifted.json"), [[t, lp - 1.0] for t, lp in right])
+    T.reference(p("near.json"), [[t, lp - 0.03] for t, lp in right])  # amendment 1: 0.05 in log-probability is let through
+    T.reference(p("far.json"), [[t, lp - 0.08] for t, lp in right])
     box = []
 
     def lab(cmd, ref, out=None):
@@ -169,7 +170,8 @@ def heavy(run):
         box.append(lab_program(run))
         rc, out = lab("check", "right.json")
         run.check("check against the right predictions: exit code (%s)" % out[-200:], "eq", 0, rc)
-        for ref, what in (("other.json", "another prompt's predictions"), ("shifted.json", "the right tokens, each log-probability off by 1")):
+        run.check("check against log-probabilities 0.03 off, tolerance 0.05: exit code", "eq", 0, lab("check", "near.json")[0])
+        for ref, what in (("other.json", "another prompt's predictions"), ("far.json", "the right tokens, each log-probability 0.08 off")):
             run.check("check against %s: exit code" % what, "ne", 0, lab("check", ref)[0])
             rc, _ = lab("run", ref, "out-" + ref)
             left = os.listdir(p("out-" + ref)) if os.path.isdir(p("out-" + ref)) else []

@@ -643,8 +643,8 @@ class World:
     """One data folder with its own ports, configuration and programs."""
 
     def __init__(self, run, name, models=("alpha", "beta"), build="b9524", ini="", star="n-gpu-layers = 99\nc = 4096\ncache-ram = 64", profiles=None,
-                 projects=None, watch=(), groups=None, cfg=None, fake=None, gpu=None, engines=None, exe=None, sizes=None, start=True, env=None):
-        self.run, self.name, self.bins = run, name, run.bins
+                 projects=None, watch=(), groups=None, cfg=None, fake=None, gpu=None, engines=None, exe=None, sizes=None, start=True, env=None, bins=None):
+        self.run, self.name, self.bins = run, name, bins or run.bins
         self.dir = os.path.join(run.dir, name)
         self.data, self.mdir = os.path.join(self.dir, "data"), os.path.join(self.dir, "models")
         for d in (self.data, self.mdir, os.path.join(self.data, "projects"), os.path.join(self.data, "logs")):
@@ -666,7 +666,7 @@ class World:
         for m in models:
             text += "[%s]\nmodel = %s\n%s\n" % (m, self.model_path(m), "".join(x + "\n" for x in (ini.get(m, []) if isinstance(ini, dict) else [])))
         self.write("models.ini", text + (ini if isinstance(ini, str) else ""))
-        self.cfg = {"server_exe": exe or run.bins.fake, "models_dir": self.mdir, "host": "127.0.0.1", "router_port": self.rport, "dashboard_port": self.port,
+        self.cfg = {"server_exe": exe or self.bins.fake, "models_dir": self.mdir, "host": "127.0.0.1", "router_port": self.rport, "dashboard_port": self.port,
                     "models_max": 2, "default_ctx": 4096, "default_gpu_layers": 99, "extra_args": [], "watch_ports": list(watch), "watch_names": {str(p): "w%d" % i for i, p in enumerate(watch)}}
         if groups:
             self.cfg["watch_groups"] = groups
@@ -680,8 +680,8 @@ class World:
         self.env = {k: v for k, v in os.environ.items() if not k.startswith(("LLAMA_", "FAKE_LLAMA", "STANDIN_"))}
         self.env.update({MARK: self.mark, "FAKE_LLAMA_CONFIG": self.fake_cfg, "FAKE_LLAMA_LEDGER": self.ledger_path,
                          "LLAMA_DASH_AWAKE_FILE": self.awake_path, "NO_PROXY": "*", "no_proxy": "*", "PYTHONDONTWRITEBYTECODE": "1"})
-        if run.bins.bug:
-            self.env["STANDIN_BUG"] = run.bins.bug
+        if self.bins.bug:
+            self.env["STANDIN_BUG"] = self.bins.bug
         if gpu is not None:
             self.set_gpu(gpu)
             self.env["LLAMA_DASH_FAKE_GPU"] = self.gpu_path

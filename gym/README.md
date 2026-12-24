@@ -104,7 +104,7 @@ aside, not deleted.
 
 ## The lanes here
 
-G1 to G8 check behaviour, not a score: a unit is one named behaviour from the contract, registered in the prereg, and a
+G1 to G8 and G10 check behaviour, not a score: a unit is one named behaviour from the contract, registered in the prereg, and a
 P0 behaviour that fails is a FAIL. They share `lanes/dash_rig.py` (build, start and stop the programs, record, grade).
 Each check is one line of `checks.jsonl` in the run folder with what was expected and what was seen.
 

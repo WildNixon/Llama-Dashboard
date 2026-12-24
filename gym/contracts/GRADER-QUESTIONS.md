@@ -1,6 +1,6 @@
 # Questions from the grader
 
-From the independent grader session, on the contracts G1 to G8 as pinned in `gym/prereg/`. Each line has the question and the reading the lanes use until the contract's owner answers. Where a reading is wrong, the contract is amended, pinned again, and the lane is changed by a dated amendment, before counted data.
+From the independent grader session, on the contracts G1 to G8 and G10 as pinned in `gym/prereg/`. Each line has the question and the reading the lanes use until the contract's owner answers. Where a reading is wrong, the contract is amended, pinned again, and the lane is changed by a dated amendment, before counted data.
 
 **Please answer first:** 1, 2, 3 and 4. Without them a correct program can fail, or a requirement stays ungraded.
 
@@ -19,6 +19,7 @@ From the independent grader session, on the contracts G1 to G8 as pinned in `gym
 | 6 | G3 | What is `prompt_tokens` of a refused call? The type says new tokens processed, which is 0 | Not judged. `out_tokens` and `reused_tokens` must be 0 |
 | 7 | G1, G3 | Are the ledger's `started` and `ended` unix seconds? | Yes |
 | 8 | G1 | How are the real log samples told apart by build? | The file's or folder's name contains `9524` or `13681` |
+| 8a | G1 | From when does `crash_after_calls` count? | From the router's start |
 | 9 | G1 | Which log lines must have the real shapes? | Those about requests: launch, prompt time, output time, total time, release, refusal. Numbers, padding and the `[port]` prefix are ignored |
 | 10 | G3 | On b9524 `/slots` is silent during a prompt. Is that `reading` or `not_answering`? | Either, but never `idle`. On b13681 it must be `reading` |
 | 11 | G3 | Which table of `dash.db` holds the calls? | Any table with a column whose name contains `model` and exactly as many rows as there were calls |
@@ -39,9 +40,24 @@ From the independent grader session, on the contracts G1 to G8 as pinned in `gym
 | 26 | G6 | What is `data-id` of a profile? | `project/profile`, or the bare name |
 | 27 | G6 | How is a chart's gap seen? | Charts are SVG. A curve must have no ink in the middle of the missing stretch |
 | 28 | G6 | Is the speed limit's bandwidth over size in GB or GiB? | Either: 8 percent is let through |
-| 29 | G8 | How close must the lab be to llama.cpp? | Right token order and log-probabilities pass. Another prompt's predictions, or all of them off by 1.0, are refused |
+| 29 | G8 | How close must the lab be to llama.cpp? **Answered** by amendment 1 of the contract: 0.05 | 0.03 off passes, 0.08 off and another prompt's predictions are refused |
 | 30 | G8 | What is a refusal by `dash-lab`? | An exit code other than 0, and neither `lab.json` nor `lab.html` written |
 | 31 | G8 | Is the lens given for each block's output, with the final norm applied? | Yes: `layers` entries, likeliest token first |
+
+## G10, the clean-up
+
+| # | Question | Reading used |
+|---|---|---|
+| G10a | What form has a review? | A new `.md` in `docs/reviews/` with a line `Reviewer: ...`. Each finding starts with an id (`F1`), and its text says `fixed` or `answered` |
+| G10b | What form has `docs/progress/cleanup.md`? | A table `| what | before | after |` in the same unit, with all six: idle processor time, idle memory, .exe size, page size, start time, 30-day history |
+| G10c | When is a claimed gain "there when measured again"? | When at least half of it is measured in the lane |
+| G10d | What counts as noise? | 0.15 percent of a core, 1 MiB, 25 ms at start, 8 ms for four histories. Sizes have none |
+| G10e | Which `.exe`? | The Linux `llama-dash`: the lane cannot run a Windows one |
+| G10f | How does the lane get 30 days of history? It must not read the code | It runs the old program, copies the rows of `dash.db` back in time, and gives both programs the same file. If `/api/history` then shows values on fewer than 20 of 30 days, the unit is "not driven", not failed. A documented way to fill it would be safer |
+| G10g | Which docs may name things that are gone? | Records: `docs/ACTION_PLAN.md`, `docs/progress*`, `docs/reviews`, `docs/handoff`, `docs/research`, `docs/decisions`, and everything of the Foundry and the gym |
+| G10h | When is a dependency used? | When a source of its crate names it, or its line in `Cargo.toml` has a comment that says why it stays |
+| G10i | What is "on this tree" for the PASS of G1 to G8? | Since that run only `gym/series`, `gym/grades`, `gym/charts`, `docs/progress*` and `docs/reviews` changed |
+| G10j | G1 and `docs/API.md` | The clean-up may not change `docs/API.md` at all, not even its wording |
 
 ## On the measure itself
 
