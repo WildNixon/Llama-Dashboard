@@ -445,3 +445,54 @@ async fn a_run_adds_up_to_the_ledger() {
     })
     .await;
 }
+
+/// One call has one end time, read live or later, so calls keep their order whenever the dashboard was away.
+#[tokio::test]
+async fn end_times_do_not_depend_on_when_the_log_is_read() {
+    both_builds(async |build| {
+        let mut d = Dash::folder(json!({}));
+        d.fake(json!({"build": build, "gen_tps": 600}));
+        d.launch().await;
+        d.act("/api/server/start", json!({})).await;
+        d.load(A).await;
+        let times = async |d: &Dash| -> Vec<(i64, f64)> {
+            let n = d.ledger().len();
+            d.until("all rows", 5, async || d.calls().await.len() == n)
+                .await;
+            let row = |c: &Value| (c["task"].as_i64().unwrap(), c["ts"].as_f64().unwrap());
+            d.calls().await.iter().map(row).collect()
+        };
+        for _ in 0..3 {
+            d.generate(A, 5, 20).await;
+        }
+        let live = times(&d).await;
+        d.kill_dashboard();
+        for _ in 0..6 {
+            d.generate(A, 5, 20).await;
+        }
+        d.launch().await;
+        for _ in 0..3 {
+            d.generate(A, 5, 20).await;
+        }
+        let all = times(&d).await;
+        assert_eq!(all[..3], live[..]);
+        assert!(all.is_sorted_by(|a, b| a.0 < b.0 && a.1 < b.1), "{all:?}");
+        // The server's own word on it.
+        for c in d.ledger() {
+            let row = all
+                .iter()
+                .find(|r| Some(r.0) == c["task"].as_i64())
+                .unwrap();
+            let off = (row.1 - c["ended"].as_f64().unwrap()).abs();
+            assert!(off < 0.4, "{build}: {off} s off");
+        }
+        // Without its history the dashboard reads the whole log again.
+        d.kill_dashboard();
+        for f in ["dash.db", "dash.db-wal", "dash.db-shm"] {
+            let _ = std::fs::remove_file(d.path(f));
+        }
+        d.launch().await;
+        assert_eq!(times(&d).await, all);
+    })
+    .await;
+}
