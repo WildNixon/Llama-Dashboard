@@ -5,6 +5,7 @@ use std::{
     io::Write,
     path::{Path, PathBuf},
     process::{Command, ExitCode, Stdio},
+    time::Duration,
 };
 
 const HELP: &str =
@@ -292,7 +293,16 @@ fn close(to: &Path, program: &Path, args: &Args) -> Result<bool> {
     if !system::is_running(program)? {
         return Ok(false);
     }
-    let ask = match setup::card(setup::port(to)) {
+    // One that has just started needs a moment before it answers.
+    let mut card = setup::card(setup::port(to));
+    for _ in 0..10 {
+        if card != Card::Unknown || !system::is_running(program)? {
+            break;
+        }
+        std::thread::sleep(Duration::from_secs(1));
+        card = setup::card(setup::port(to));
+    }
+    let ask = match card {
         Card::Free => None,
         Card::Busy(p) => Some(format!(
             "{p} is using the card through the dashboard. Its run would be cut short."
