@@ -18,7 +18,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dash_rig as R  # noqa: E402
 from dash_rig import MIB, call, generate, toml_project, wait, words  # noqa: E402
 
-LANE, TITLE, GRADER_VERSION = "G7", "Diagnosis and speed: findings, probe, speed test, reuse, gateway", "g7-v4"
+LANE, TITLE, GRADER_VERSION = "G7", "Diagnosis and speed: findings, probe, speed test, reuse, gateway", "g7-v5"
 m = lambda i, ctx=1024, slots=1, **k: dict({"id": i, "ctx": ctx, "slots": slots}, **k)  # noqa: E731
 
 
@@ -108,6 +108,11 @@ def speed_causes(run):
         for i in range(6):
             w.gen("alpha", words("b%d" % i, 1000), 50)
         appears(run, w, "slow_output", "alpha")
+        time.sleep(1.5)
+        run.check("prompts 13 times slower that still take 0.7 s: no slow_prompt, docs/API.md asks for 1 s", "eq", False, "slow_prompt" in keys(w))
+        w.set_fake(prompt_tps=500)  # 1000 tokens in 2 s: slow against earlier calls, though over 200 tokens per second
+        for i in range(6):
+            w.gen("alpha", words("c%d" % i, 1000), 50)
         appears(run, w, "slow_prompt", "alpha")
         appears(run, w, "speed_limit_drop", "alpha")
 
@@ -363,7 +368,7 @@ def honest_grade(result, run_dir):
 
 
 def selftest():
-    return R.selftest(LANE, drive, [("always_finding", "G7-HEALTHY"), ("bench_recommends", "G7-BENCH-KEEP"), ("bench_leaves_setting", "G7-BENCH-CANCEL"), ("gw_double", "G7-GW-ROWS"), ("gw_alters", "G7-GW-BYTES"), ("entropy_nats", "G7-PROBE")], p1_bugs=[("draft_zero", "G7-DRAFT")])
+    return R.selftest(LANE, drive, [("always_finding", "G7-HEALTHY"), ("hasty_finding", "G7-SLOW"), ("bench_recommends", "G7-BENCH-KEEP"), ("bench_leaves_setting", "G7-BENCH-CANCEL"), ("gw_double", "G7-GW-ROWS"), ("gw_alters", "G7-GW-BYTES"), ("entropy_nats", "G7-PROBE")], p1_bugs=[("draft_zero", "G7-DRAFT")])
 
 
 if __name__ == "__main__":

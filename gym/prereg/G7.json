@@ -67,7 +67,7 @@
   {
    "id": "G7-SLOW",
    "req": "DIAG-01",
-   "what": "slow_output, slow_prompt and speed_limit_drop after 14 calls at the usual speed and 6 at a sixth or less",
+   "what": "slow_output and speed_limit_drop after 14 usual calls and 6 at a sixth of the speed; slow_prompt silent while such prompts take 0.7 s, and there when they take 2 s",
    "p": "P0"
   },
   {
@@ -198,6 +198,7 @@
  },
  "not_covered": [
   "A recommendation because a change removes a spill.",
+  "slow_prompt by its absolute rule (under 200 tokens per second and 5 s).",
   "Gateway bytes are compared with ids and numbers masked, because times differ between two calls; the text is compared unmasked.",
   "Whether advice is wise on a real card (M9, PC-06)."
  ],
@@ -234,6 +235,14 @@
    "before_data": "gym/series/G7.json held no point: no counted data existed",
    "reason": "first dry runs on the real program; each point is the lane's own mistake, found from the outside",
    "what": "low_reuse is planted with 16 prompts of 1500 tokens at 2500 tok/s, where it was 900 at 20000: reading them cost no time worth a finding; grader g7-v4. No bar moved"
+  },
+  {
+   "id": "A4",
+   "at": "2026-12-24T05:23:30+00:00",
+   "by": "independent grader session",
+   "before_data": "gym/series/G7.json held no point: no counted data existed",
+   "reason": "docs/API.md, Findings, now says when slow_prompt speaks: 500 new tokens and reads of 1 s or more against earlier calls. The lane's prompts took 0.7 s, so the program was right to be silent",
+   "what": "the 0.7 s prompts must now give no slow_prompt, and 6 further prompts of 1000 tokens at 500 tok/s (2 s) must; grader g7-v5. No bar moved"
   }
  ]
 }

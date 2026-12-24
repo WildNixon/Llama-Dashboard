@@ -973,7 +973,7 @@ class Dash:
                     if m["speed"]:
                         add("speed_limit_drop", "warning", i, "Far from the speed limit", "%.0f%%" % m["speed"]["percent"], "Check spill")
             v = [c["prompt_tokens"] / max(c["total_s"] - c["out_tokens"] / 400, 1e-3) for c in mine if c["prompt_tokens"] >= 500]
-            if len(v) >= 6 and median(v[-3:]) < median(v) / 2:
+            if len(v) >= 6 and median(v[-3:]) < median(v) / 2 and (median(v[-3:]) < 700 or "hasty_finding" in BUGS):
                 add("slow_prompt", "warning", i, "Prompts are read slowly", "%.0f tok/s" % v[-1], "Check spill")
             if any(c["n_ctx"] and c["prompt_tokens"] + c["reused_tokens"] + c["out_tokens"] > 0.9 * c["n_ctx"] for c in mine if c["status"] in ("ok", "truncated")):
                 add("near_context", "warning", i, "Close to the context limit", "over 90%", "Raise the context")

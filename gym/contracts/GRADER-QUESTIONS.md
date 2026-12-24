@@ -59,6 +59,10 @@ From the independent grader session, on the contracts G1 to G8 and G10 as pinned
 | G10i | What is "on this tree" for the PASS of G1 to G8? | Since that run only `gym/series`, `gym/grades`, `gym/charts`, `docs/progress*` and `docs/reviews` changed |
 | G10j | G1 and `docs/API.md` | The clean-up may not change `docs/API.md` at all, not even its wording |
 
+## After dry round 2
+
+**Reading 23 is replaced** by "When three of them speak" in `docs/API.md`. The grader agrees with the rule: a slow prompt that takes under a second costs nobody anything, and the thresholds are now written where users can read them. G7 checks both sides of it for `slow_prompt`: silent at 0.7 s, speaking at 2 s. Its plants for `slow_output` (50 output tokens, 6 calls) and `low_reuse` (16 calls of 1500 tokens) already met the rule.
+
 ## On the measure itself
 
 32. **P1 units.** The task says a P0 behaviour that fails is a FAIL. LAB-01 is P1, but its contract lists it under "What must hold". *Reading:* when only P1 units miss, the lane says MARGINAL. It is then not PASS, and gets a failure entry like any other.
