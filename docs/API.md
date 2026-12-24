@@ -100,7 +100,7 @@ One holder at a time.
 | `POST /api/lease/deny` | `{id}` | `refused`. Works on any lease that is still waiting: `queued` or `needs_allow` |
 
 - States: `queued → needs_allow → preparing → active → released | expired | failed`, or `refused`. `needs_allow` is skipped when the project has `allow_unattended = true`.
-- Expiry: no renew and no call by the holder for `ttl_s`. A call in progress keeps it alive for at most 900 s, through the gateway or straight to a model. `ttl_s` is at most 86400; more is an error.
+- Expiry: no renew and no call by the holder for `ttl_s`. A call in progress keeps it alive, through the gateway or straight to a model, however long it takes, until it has made no progress for 900 s: no bytes of the answer, and no change in the task or token counts of its slot. `ttl_s` is at most 86400; more is an error.
 - `wait: false` with the card taken gives `refused`, and `message` names the holder.
 - A project asking again for the profile it holds gets the same lease. Another project asking for the same engine and identical profile settings still waits: sharing is not in 1.0.
 - `blocked_by` groups that are up give `refused`, naming the ports.
