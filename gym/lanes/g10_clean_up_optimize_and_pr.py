@@ -23,7 +23,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dash_rig as R  # noqa: E402
 from dash_rig import Miss, call, wait, words  # noqa: E402
 
-LANE, TITLE, GRADER_VERSION = "G10", "Clean up, optimize and prune: nothing left over, nothing slower, nothing broken", "g10-v1"
+LANE, TITLE, GRADER_VERSION = "G10", "Clean up, optimize and prune: nothing left over, nothing slower, nothing broken", "g10-v2"
 WORSE = 1.10  # the contract's 10 percent
 # Differences below these are noise on any machine and count as equal: percent of one core, MiB, bytes, ms, ms.
 FLOOR = {"idle_cpu": 0.15, "idle_memory": 1.0, "exe_size": 0, "page_size": 0, "start_time": 25.0, "history_30d": 8.0}
@@ -169,8 +169,9 @@ def page_bytes(w):
 
 
 def stretch(path, days=30):
-    """Fill a dash.db with a month: its own rows, copied back in time, whatever its tables are called."""
-    now, made = time.time(), {}
+    """Fill a dash.db with a month: its own rows, copied back in time, whatever its tables are called.
+    Returns ({table: rows}, tables with a time in them that would not take the copies)."""
+    now, made, short = time.time(), {}, []
     db = sqlite3.connect(path)
     for (t,) in db.execute("select name from sqlite_master where type = 'table' and name not like 'sqlite_%'").fetchall():
         info = db.execute('pragma table_info("%s")' % t).fetchall()
@@ -178,25 +179,42 @@ def stretch(path, days=30):
         unit = {}
         for c in info:
             v = db.execute('select max("%s") from "%s"' % (c[1], t)).fetchone()[0]
-            for k in (1, 1000):
+            for k in (1, 1000, 1 / 60):  # seconds, milliseconds, whole minutes
                 if isinstance(v, (int, float)) and now - 86400 < v / k < now + 3600:
                     unit[c[1]] = k
-        if n < 10 or not unit:
+        if not unit or n < (1 if any(c[5] and c[1] in unit for c in info) else 10):  # a table keyed by time is a series, however short
             continue
-        copies = max(1, (20000 if n < 200 else 60000) // n)
+        db.execute('create temp table origin as select * from "%s"' % t)  # some tables have no rowid to tell the old rows by
+        copies = max(1, 45000 // n)  # about one a minute
         keys = {c[2] for i in db.execute('pragma index_list("%s")' % t).fetchall() if i[2] for c in db.execute('pragma index_info("%s")' % i[1]).fetchall()}
-        cols = [c for c in info if not (c[5] and c[1] not in unit and str(c[2]).upper() == "INTEGER")]
+        alone = sum(1 for c in info if c[5]) == 1  # an id that counts up by itself is left out; a part of a longer key is not
+        cols = [c for c in info if not (c[5] and alone and c[1] not in unit and str(c[2]).upper() == "INTEGER")]
         for nudge in (False, True):  # a second try moves whole numbers that must be unique
             pick = ['"%s" - i * %f' % (c[1], days * 86400.0 / copies * unit[c[1]]) if c[1] in unit else '"%s" + i * 1000000' % c[1] if nudge and c[1] in keys and "INT" in str(c[2]).upper() else '"%s"' % c[1] for c in cols]
             pick = ["cast(%s as integer)" % p if c[1] in unit and "INT" in str(c[2]).upper() else p for p, c in zip(pick, cols)]
-            db.execute('with recursive k(i) as (select 1 union all select i + 1 from k where i < %d) insert or ignore into "%s" (%s) select %s from "%s", k where "%s"."rowid" <= (select max(rowid) from "%s")'
-                       % (copies, t, ", ".join('"%s"' % c[1] for c in cols), ", ".join(pick), t, t, t))
+            db.execute('with recursive k(i) as (select 1 union all select i + 1 from k where i < %d) insert or ignore into "%s" (%s) select %s from temp.origin, k'
+                       % (copies, t, ", ".join('"%s"' % c[1] for c in cols), ", ".join(pick)))
             made[t] = db.execute('select count(*) from "%s"' % t).fetchone()[0]
             if made[t] > n * copies / 2:
                 break
+        else:
+            short.append(t)
+        db.execute("drop table temp.origin")
     db.commit()
     db.close()
-    return made
+    return made, short
+
+
+def in_turn(ws, i):
+    """Both programs, the first one changing each round: going second must not cost or gain anything."""
+    return list(enumerate(ws))[::-1 if i % 2 else 1]
+
+
+def paired(t):
+    """[before, after] of two lists of times taken in turn: the usual time before, and that times the usual ratio within a round.
+    A busy moment of the machine falls on both of a round, so it does not count for or against either."""
+    old = statistics.median(t[0])
+    return [old, old * statistics.median(b / a for a, b in zip(*t))]
 
 
 def measure(run, old, new, facts):
@@ -233,8 +251,8 @@ def measure(run, old, new, facts):
         w.end_dash()
     with run.unit("G10-START"):
         t = ([], [])
-        for _ in range(9):
-            for k, w in enumerate(ws):
+        for i in range(10):
+            for k, w in in_turn(ws, i):
                 t0 = time.time()
                 w.dash = w.spawn(w.bins.dash + ["--dir", w.data], "dash.out")
                 while call("GET", w.url + "/api/ping", timeout=1).status != 200:
@@ -243,11 +261,15 @@ def measure(run, old, new, facts):
                     time.sleep(0.002)
                 t[k].append(1000 * (time.time() - t0))
                 w.end_dash()
-        facts["start_time"] = [statistics.median(x) for x in t]
+        facts["start_time"] = paired(t)
         told(run, facts, "start_time", "ms from launch to the first answer")
     with run.unit("G10-HISTORY"):
         src = os.path.join(ws[0].data, "dash.db")
-        run.note("rows after filling a month: %s" % stretch(src))
+        rows, short = stretch(src)
+        run.note("rows after filling a month: %s" % rows)
+        if short:
+            run.blocked("G10-HISTORY", "this lane could not fill %s of dash.db with a month" % ", ".join(short))
+            return
         for f in os.listdir(ws[1].data):
             if f.startswith("dash.db"):
                 os.remove(os.path.join(ws[1].data, f))
@@ -263,14 +285,21 @@ def measure(run, old, new, facts):
             if sum(x is not None for x in v) < 20:
                 run.blocked("G10-HISTORY", "this lane could not fill dash.db of '%s' with a month: %d of 30 days have a value" % (w.name, sum(x is not None for x in v)))
                 return
+        for w in ws:  # the program may tidy its month first: measured once it is quiet
+            for _ in range(20):
+                a = ticks(w.dash.pid)
+                time.sleep(1)
+                if ticks(w.dash.pid) - a < 0.05:
+                    break
         t = ([], [])
-        for _ in range(7):
-            for k, w in enumerate(ws):
+        for i in range(30):
+            for k, w in in_turn(ws, i):
                 t0 = time.time()
                 for key in ("tps", "ttft_p95", "vram", "calls"):
                     ask(w, key)
                 t[k].append(1000 * (time.time() - t0))
-        facts["history_30d"] = [statistics.median(x) for x in t]
+        facts["history_30d"] = paired(t)
+        run.note("history_30d, plain medians: %s" % [round(statistics.median(x), 2) for x in t])
         told(run, facts, "history_30d", "ms for four 30-day histories")
 
 
@@ -423,7 +452,7 @@ def plant(run):
 
 
 def selftest():
-    return R.selftest(LANE, drive, [("clippy_warns", "G10-LINT"), ("old_code", "G10-LEFTOVERS"), ("unused_dep", "G10-DEPS"), ("dead_doc", "G10-DOCS"), ("open_finding", "G10-REVIEW"), ("stale_pass", "G10-LANES"), ("false_gain", "G10-GAINS"), ("burns_cpu", "G10-IDLE")])
+    return R.selftest(LANE, drive, [("clippy_warns", "G10-LINT"), ("old_code", "G10-LEFTOVERS"), ("unused_dep", "G10-DEPS"), ("dead_doc", "G10-DOCS"), ("open_finding", "G10-REVIEW"), ("stale_pass", "G10-LANES"), ("false_gain", "G10-GAINS"), ("burns_cpu", "G10-IDLE"), ("slow_history", "G10-HISTORY")])
 
 
 if __name__ == "__main__":

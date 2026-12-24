@@ -25,6 +25,14 @@ from standin_fake import BUGS, H, Server
 OVER = ("released", "expired", "failed", "refused")
 
 
+def slowly(f, *a):
+    """The planted bug slow_history: a quarter more time, and at least 4 ms."""
+    t0 = time.time()
+    r = f(*a)
+    time.sleep(max(0.004, (time.time() - t0) / 4))
+    return r
+
+
 class Cancelled(Exception):
     pass
 
@@ -118,6 +126,8 @@ class Dash:
         self.db = sqlite3.connect(self.p("dash.db"), check_same_thread=False)
         self.db.execute("create table if not exists calls(id integer primary key, ts real, model text, body text)")
         self.db.execute("create table if not exists kv(k text primary key, v text)")
+        # a series as the real program keeps it: a key of two parts and no rowid, for G10's month of history
+        self.db.execute("create table if not exists series(ms integer not null, model integer not null, v real not null, primary key(ms, model)) without rowid")
         self.calls = sorted((dict(json.loads(b), ts=ts) for ts, b in self.db.execute("select ts, body from calls")), key=lambda c: c["ts"])
         self.seen = 0 if "repeat_rows" in BUGS else len(self.calls)
         kv = dict(self.db.execute("select k, v from kv"))
@@ -790,6 +800,7 @@ class Dash:
                 for _ in range(2 if g and "gw_double" in BUGS else 1):
                     self.calls.append(c)
                     self.db.execute("insert into calls(ts, model, body) values(?, ?, ?)", (ts, c["model"], json.dumps(c)))
+                    self.db.execute("insert or ignore into series values(?, 1, 1.0)", (int(ts * 1000),))
             self.db.commit()
 
     def ctx_of(self, mid):
@@ -1257,7 +1268,7 @@ def serve(D):
                         ms.append({"model": mid, "calls": len(cs), "prompt_tokens": a, "reused_tokens": b, "reuse_pct": 100.0 * b / (a + b), "advice": "ok"})
                 return self.send(200, {"ok": True, "models": ms})
             f = {"/api/state": lambda: D.snap, "/api/ping": lambda: {"ok": True, "app": "llama-dashboard", "version": "0.9.0"}, "/api/profile/ready": lambda: D.readiness(q.get("name")), "/api/bench": lambda: {"ok": True, "bench": D.bench},
-                 "/api/projects": lambda: {"ok": True, "projects": D.projects()}, "/api/history": lambda: D.history(q) if q.get("metric") else {"ok": True, "now": time.time(), "seconds": 900, "models": {k: v for k, v in D.live.items() if any(m["id"] == k and m["status"] == "loaded" for m in D.models)}}, "/api/runs/compare": lambda: D.compare(q["a"], q["b"])}.get(p)
+                 "/api/projects": lambda: {"ok": True, "projects": D.projects()}, "/api/history": lambda: (slowly(D.history, q) if "slow_history" in BUGS else D.history(q)) if q.get("metric") else {"ok": True, "now": time.time(), "seconds": 900, "models": {k: v for k, v in D.live.items() if any(m["id"] == k and m["status"] == "loaded" for m in D.models)}}, "/api/runs/compare": lambda: D.compare(q["a"], q["b"])}.get(p)
             self.send(200, f()) if f else self.send(404, {"ok": False, "error": "not found"})
 
         def do_POST(self):

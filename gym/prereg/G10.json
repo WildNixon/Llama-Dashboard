@@ -151,5 +151,22 @@
   "WORSE = 1.10",
   "FLOOR: 0.15 percent of a core, 1 MiB, 25 ms start, 8 ms history count as equal; sizes have no floor"
  ],
- "amendments": []
+ "amendments": [
+  {
+   "id": "A1",
+   "at": "2026-12-24T09:57:57+00:00",
+   "by": "independent grader session",
+   "before_data": "gym/series/G10.json held no point: no counted data existed",
+   "reason": "dry run 20261224-092749-bb98 was VOID: the lane's month filling used rowid, and the real dash.db has tables without one; no bar and no unit changed",
+   "what": "G10-HISTORY fills every table that has a time in it, also those keyed by time and model or without a rowid, about one row a minute, and the unit is blocked, never passed, when a table would not take the rows; made after a dry run; grader g10-v2. No bar moved"
+  },
+  {
+   "id": "A2",
+   "at": "2026-12-24T09:57:57+00:00",
+   "by": "independent grader session",
+   "before_data": "gym/series/G10.json held no point: no counted data existed",
+   "reason": "dry run 20261224-093945-1345 called the 30-day history slower (80 to 89 ms) although both programs were built from the same code: 7 rounds, always in the same order, while the program may still have been tidying",
+   "what": "start and history are measured in 10 and 30 rounds that take turns at who goes first, history only once the program is quiet, and compared round by round (median ratio). The bar of 10 percent and the floors are as before. The same program against itself then differed by at most 2.3 percent in 10 of 10 tries, and a planted history that takes a quarter longer fails; made after a dry run; grader g10-v2. No bar moved"
+  }
+ ]
 }
