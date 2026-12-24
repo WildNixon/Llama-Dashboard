@@ -2,6 +2,8 @@
 //! `dash_data::bench` says what to test and what the numbers mean.
 use crate::{
     app::{Act, App, Fail, No, lock},
+    keep::keep,
+    leases::Confirm,
     live::Active,
     projects::Target,
     server::{CHANGE_LIMIT, StartSpec},
@@ -17,6 +19,7 @@ use std::{
 };
 use tokio_util::sync::CancellationToken;
 
+pub(crate) const TWICE: &str = "A speed test is already running. Cancel it first.";
 const NOTE: &str = "bench_restore";
 const COUNT: &str = "bench_count";
 const LAST: &str = "bench_last";
@@ -30,7 +33,7 @@ pub struct BenchAsk {
     pub prompt: Option<String>,
     pub n_predict: u32,
     pub repeats: u32,
-    pub confirm: bool,
+    pub confirm: Confirm,
 }
 
 struct How {
@@ -97,7 +100,6 @@ impl App {
             variants.push((Some(c), m));
         }
         self.blocked(&t).await?;
-        const TWICE: &str = "A speed test is already running. Cancel it first.";
         if self.live().benching() {
             return Err(TWICE.into());
         }
@@ -120,17 +122,8 @@ impl App {
             total: variants.len() as u32,
             ..Bench::default()
         };
-        self.take_for_bench(a.confirm)?;
         let cancel = CancellationToken::new();
-        {
-            // Two requests at once: the second finds the first here.
-            let mut l = self.live();
-            if l.benching() {
-                return Err(TWICE.into());
-            }
-            l.bench = Some(bench.clone());
-            *lock(&self.bench_token) = cancel.clone();
-        }
+        self.take_for_bench(&a.confirm, bench.clone(), cancel.clone())?;
         self.publish();
         let prompts = a.prompt.map_or_else(rules::prompts, |p| vec![p]);
         let how = How {
@@ -141,9 +134,10 @@ impl App {
         let app = self.arc();
         tokio::spawn(async move {
             let work = app.clone();
-            let test = async move { work.bench(&t, variants, &how, cancel).await };
+            let of = t.clone();
+            let test = async move { work.bench(&of, variants, &how, cancel).await };
             let r = app.act(CancellationToken::new(), test).await;
-            app.bench_over(r);
+            app.bench_over(r, |change| keep(&t, &rules::apply(&base, change).ok()?));
         });
         Ok(bench)
     }
@@ -188,7 +182,12 @@ impl App {
         self.publish();
     }
 
-    fn bench_over(&self, r: Act<Option<String>>) {
+    /// `keep` says how to write a change into the project's file.
+    fn bench_over(
+        &self,
+        r: Act<Option<String>>,
+        keep: impl Fn(&BenchChange) -> Option<(String, String)>,
+    ) {
         let last = {
             let mut l = self.live();
             let Some(b) = &mut l.bench else { return };
@@ -196,6 +195,7 @@ impl App {
             match r {
                 Ok(None) => {
                     let (advice, recommended) = rules::decide(&b.results);
+                    (b.keep, b.keep_where) = recommended.as_ref().and_then(&keep).unzip();
                     (b.status, b.advice, b.recommended) = (BenchStatus::Done, advice, recommended);
                 }
                 Ok(Some(e)) => (b.status, b.error) = (BenchStatus::Failed, Some(e)),

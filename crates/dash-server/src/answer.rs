@@ -33,9 +33,9 @@ pub fn error(status: u16, why: impl Into<String>) -> Response {
 /// An action that failed still answers 200, as the old dashboard did, unless the contract names a status.
 pub fn no(why: No) -> Response {
     match why {
-        No::Confirm(error) => with(
+        No::Confirm { error, holder } => with(
             409,
-            &json!({"ok": false, "needs_confirm": true, "error": error}),
+            &json!({"ok": false, "needs_confirm": true, "error": error, "holder": holder}),
         ),
         No::NotFound(e) => error(404, e),
         No::Fail(f) if f.log.is_empty() => error(200, f.error),

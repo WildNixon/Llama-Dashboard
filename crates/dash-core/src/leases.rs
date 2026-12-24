@@ -45,6 +45,26 @@ pub struct Ask<'a> {
     pub unattended: bool,
 }
 
+/// What the user agreed to disturb.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub enum Confirm {
+    #[default]
+    Nobody,
+    /// Only the lease with this id: the one the question named.
+    Lease(String),
+    Anyone,
+}
+
+impl Confirm {
+    pub fn covers(&self, h: &Lease) -> bool {
+        match self {
+            Self::Nobody => false,
+            Self::Lease(id) => *id == h.id,
+            Self::Anyone => true,
+        }
+    }
+}
+
 /// A lease just granted, to be prepared.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Grant {

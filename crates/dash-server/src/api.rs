@@ -13,8 +13,8 @@ use axum::{
     routing::{any, get, post},
 };
 use dash_core::{
-    App, No, bench::BenchAsk, holding::LeaseAsk, projects::DEFAULT_PROJECT, settings::SettingsAsk,
-    tools::FitAsk, util,
+    App, No, bench::BenchAsk, holding::LeaseAsk, leases::Confirm, projects::DEFAULT_PROJECT,
+    settings::SettingsAsk, tools::FitAsk, util,
 };
 use dash_data::store::{CallFilter, HistoryQuery};
 use dash_types::{BenchChange, CallStatus, ProfileModel};
@@ -168,8 +168,13 @@ impl Body {
             .transpose()
     }
 
-    fn yes(&self, key: &str) -> bool {
-        self.0.get(key).and_then(Value::as_bool) == Some(true)
+    /// `true` agrees to disturb anyone, a lease's id only that lease.
+    fn confirm(&self) -> Confirm {
+        match self.0.get("confirm") {
+            Some(Value::Bool(true)) => Confirm::Anyone,
+            Some(Value::String(id)) => Confirm::Lease(id.clone()),
+            _ => Confirm::Nobody,
+        }
     }
 
     fn list<T: DeserializeOwned>(&self, key: &str) -> Read<Option<Vec<T>>> {
@@ -325,27 +330,27 @@ async fn import(State(s): State<Shared>, body: Bytes) -> Response {
 
 async fn start(State(s): State<Shared>, body: Bytes) -> Response {
     let b = read!(Body::new(&body));
-    answer::from(s.app.start(b.yes("confirm")).await)
+    answer::from(s.app.start(b.confirm()).await)
 }
 
 async fn stop(State(s): State<Shared>, body: Bytes) -> Response {
     let b = read!(Body::new(&body));
-    answer::from(s.app.stop(b.yes("confirm")).await)
+    answer::from(s.app.stop(b.confirm()).await)
 }
 
 async fn load(State(s): State<Shared>, body: Bytes) -> Response {
     let b = read!(Body::new(&body));
-    answer::from(s.app.load(read!(b.text("model")), b.yes("confirm")).await)
+    answer::from(s.app.load(read!(b.text("model")), b.confirm()).await)
 }
 
 async fn unload(State(s): State<Shared>, body: Bytes) -> Response {
     let b = read!(Body::new(&body));
-    answer::from(s.app.unload(read!(b.text("model")), b.yes("confirm")).await)
+    answer::from(s.app.unload(read!(b.text("model")), b.confirm()).await)
 }
 
 async fn unload_all(State(s): State<Shared>, body: Bytes) -> Response {
     let b = read!(Body::new(&body));
-    answer::from(s.app.unload_all(b.yes("confirm")).await)
+    answer::from(s.app.unload_all(b.confirm()).await)
 }
 
 async fn settings(State(s): State<Shared>, body: Bytes) -> Response {
@@ -371,7 +376,7 @@ async fn settings(State(s): State<Shared>, body: Bytes) -> Response {
                 ctx,
                 slots,
                 reload,
-                confirm: b.yes("confirm"),
+                confirm: b.confirm(),
             })
             .await,
     )
@@ -384,7 +389,7 @@ async fn rescan(State(s): State<Shared>, body: Bytes) -> Response {
 
 async fn apply(State(s): State<Shared>, body: Bytes) -> Response {
     let b = read!(Body::new(&body));
-    answer::from(s.app.apply(&read!(b.text("name")), b.yes("confirm")).await)
+    answer::from(s.app.apply(&read!(b.text("name")), &b.confirm()).await)
 }
 
 async fn watched_stop(State(s): State<Shared>, body: Bytes) -> Response {
@@ -573,7 +578,7 @@ async fn bench_start(State(s): State<Shared>, body: Bytes) -> Response {
         prompt: read!(b.text_or_none("prompt")).filter(|p| !p.is_empty()),
         n_predict: read!(b.number32("n_predict")).unwrap_or(200),
         repeats: read!(b.number32("repeats")).unwrap_or(3),
-        confirm: b.yes("confirm"),
+        confirm: b.confirm(),
     };
     answer::from(
         s.app

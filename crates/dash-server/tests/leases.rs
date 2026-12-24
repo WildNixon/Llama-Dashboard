@@ -236,6 +236,12 @@ async fn a_button_that_disturbs_a_project_asks_first() {
             v["error"].as_str().unwrap().contains("one"),
             "{path} does not name the project: {v}"
         );
+        assert_eq!(v["holder"], json!(id), "{path}: {v}");
+        // Consent to end some other lease is none for this one.
+        let mut body = body.clone();
+        body["confirm"] = json!("l0-0");
+        let (status, v) = d.post(path, body).await;
+        assert_eq!((status, &v["holder"]), (409, &json!(id)), "{path}: {v}");
     }
     assert_eq!(d.lease(&id).await["status"], "active");
     // Starting what already runs disturbs nobody, and loading beside it is allowed once confirmed.
@@ -249,6 +255,65 @@ async fn a_button_that_disturbs_a_project_asks_first() {
         l["status"] == "failed" && l["message"].as_str().unwrap().contains("Stop"),
         "{l}"
     );
+}
+
+/// The question on the page may stay open for hours, and "yes" is an answer about the project it named.
+#[tokio::test]
+async fn a_yes_ends_only_the_lease_it_was_about() {
+    let d = Dash::new(json!({})).await;
+    d.project("one", FREE, "");
+    d.project("two", FREE, "");
+    let first = d.leased("one", json!({})).await;
+    let (_, v) = d.post("/api/server/stop", json!({})).await;
+    assert_eq!(v["holder"], json!(first));
+    d.act("/api/lease/release", json!({"id": first})).await;
+    let second = d.leased("two", json!({})).await;
+    for (path, more) in [
+        ("/api/server/stop", json!({})),
+        ("/api/models/unload", json!({"model": A})),
+        ("/api/models/unload-all", json!({})),
+        ("/api/profile/apply", json!({"name": "one/p"})),
+        (
+            "/api/bench/start",
+            json!({"project": "one", "profile": "p", "model": A}),
+        ),
+    ] {
+        let mut body = more.clone();
+        body["confirm"] = json!(first);
+        let (status, v) = d.post(path, body).await;
+        assert_eq!((status, &v["holder"]), (409, &json!(second)), "{path}: {v}");
+        assert!(v["error"].as_str().unwrap().contains("two"), "{path}: {v}");
+    }
+    assert_eq!(d.lease(&second).await["status"], "active");
+    let yes = json!({"model": A, "confirm": second});
+    d.act("/api/models/unload", yes).await;
+    let l = d.lease(&second).await;
+    assert!(l["status"] == "failed" && l["message"].to_string().contains("unloaded"));
+    // Nobody holds the card now, so an old yes harms nobody.
+    d.act("/api/server/stop", json!({"confirm": second})).await;
+}
+
+/// An action that waits its turn behind a setup looks again at who has the card when its turn comes.
+#[tokio::test]
+async fn who_is_disturbed_is_asked_again_when_the_turn_comes() {
+    let d = Dash::new(json!({})).await;
+    d.fake(json!({"load_ms": 1500}));
+    let load = async {
+        let holder = async || d.state().await["lease"]["holder"].clone();
+        d.until("the setup has begun", 8, async || !holder().await.is_null())
+            .await;
+        // Nobody asked for the card yet, so this goes into the queue without a question.
+        let wait = d.post("/api/models/load", json!({"model": B}));
+        let claim = async {
+            tokio::time::sleep(Duration::from_millis(400)).await;
+            d.ask("default", json!({"profile": "small2"})).await
+        };
+        tokio::join!(wait, claim)
+    };
+    let setup = d.act("/api/profile/apply", json!({"name": "small2"}));
+    let (_, ((status, v), lease)) = tokio::join!(setup, load);
+    assert_eq!((status, &v["holder"]), (409, &lease["id"]), "{v}");
+    assert_ne!(d.model(B).await["status"], "loaded");
 }
 
 #[tokio::test]

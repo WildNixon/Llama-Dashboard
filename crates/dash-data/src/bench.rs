@@ -72,6 +72,11 @@ pub fn default_tests(m: &ProfileModel) -> Vec<(BenchChange, Option<String>)> {
     ]
 }
 
+/// Whether llama-server has a flag of this name, as far as this list goes.
+pub fn is_flag(name: &str) -> bool {
+    FLAGS.split_whitespace().any(|f| f == name) || [CACHE_K, CACHE_V].concat().contains(&name)
+}
+
 fn flag<'a>(m: &'a ProfileModel, names: &[&str]) -> Option<&'a str> {
     names.iter().find_map(|n| m.flags.get(*n)).map(|v| v.trim())
 }

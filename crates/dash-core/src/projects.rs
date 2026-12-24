@@ -1,5 +1,5 @@
 //! Projects and their profiles: `projects/*.toml`, plus the old `profiles.json` as project `default`.
-use crate::util;
+use crate::{unknown_keys::unknown_keys, util};
 use dash_types::{Profile, ProfileModel, Project};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -492,6 +492,7 @@ fn from_toml(path: &Path, text: &str) -> Loaded {
         ));
         return l;
     }
+    l.project.warnings = unknown_keys(text);
     let v = serde_json::to_value(&table).unwrap_or_default();
     let mut problems = vec![];
     let mut flag = |key: &str| match v.get(key) {
@@ -727,7 +728,7 @@ ctx = 7 # small
 
     #[test]
     fn a_broken_file_disturbs_nothing_else() {
-        let (_d, r) = registry(&[
+        let (d, r) = registry(&[
             ("projects/one.toml", NEW),
             ("projects/bad.toml", "name = "),
             ("projects/A B.toml", NEW),
@@ -744,6 +745,23 @@ ctx = 7 # small
         assert!(error("bad").unwrap().contains("could not be read"));
         assert!(error("A B").unwrap().contains("Rename"));
         assert_eq!(error("one"), None);
+        assert!(all.iter().all(|l| l.project.warnings.is_empty()));
+        // One that only has a key too many works, and says so.
+        let more = NEW.replace("ctx = 100", "ctx = 100, contxt = 7");
+        std::fs::write(d.path().join("projects/one.toml"), more).unwrap();
+        let p = &r
+            .load()
+            .iter()
+            .find(|l| l.project.id == "one")
+            .unwrap()
+            .project
+            .clone();
+        assert_eq!((p.warnings.len(), &p.error), (1, &None));
+        assert!(
+            p.warnings[0].starts_with("Line 8: \"contxt\""),
+            "{:?}",
+            p.warnings
+        );
         assert!(r.resolve("both", None).is_ok());
     }
 

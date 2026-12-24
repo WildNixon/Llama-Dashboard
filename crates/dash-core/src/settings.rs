@@ -1,6 +1,7 @@
 //! Context and slots of a model, changed in models.ini and at once on a running server.
 use crate::{
     app::{Act, App, No},
+    leases::Confirm,
     live::Active,
     util,
 };
@@ -16,7 +17,7 @@ pub struct SettingsAsk {
     pub slots: Option<u32>,
     /// Load the models again that the change unloaded.
     pub reload: bool,
-    pub confirm: bool,
+    pub confirm: Confirm,
 }
 
 impl App {
@@ -30,17 +31,16 @@ impl App {
         if self.live().benching() {
             return Err("A speed test is running. Cancel it first.".into());
         }
-        if !a.confirm
-            && let Some(no) = self.settings_disturb(&a.model)
-        {
-            return Err(no);
-        }
+        self.settings_disturb(&a.model, &a.confirm, false)?;
         let app = self.arc();
         Ok(self
             .act(CancellationToken::new(), async move {
-                app.save_settings(a).await
+                Ok(match app.settings_disturb(&a.model, &a.confirm, true) {
+                    Ok(()) => Ok(app.save_settings(a).await?),
+                    Err(no) => Err(no),
+                })
             })
-            .await?)
+            .await??)
     }
 
     async fn save_settings(&self, a: SettingsAsk) -> Act<Value> {
