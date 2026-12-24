@@ -46,10 +46,7 @@ impl Store {
 }
 
 fn facts(calls: &[Call]) -> Facts {
-    let worked: Vec<&Call> = calls
-        .iter()
-        .filter(|c| c.status != CallStatus::Rejected)
-        .collect();
+    let worked: Vec<&Call> = calls.iter().filter(|c| stats::counts(c)).collect();
     let prompts: Vec<f64> = worked
         .iter()
         .map(|c| (c.prompt_tokens + c.reused_tokens) as f64)
@@ -233,6 +230,12 @@ fn notes(a: &Run, fa: &Facts, b: &Run, fb: &Facts) -> Vec<String> {
             notes.push(format!(
                 "Run {name} has only {n} call{}. With fewer than {FEW_CALLS}, a difference in speed can be chance.",
                 if n == 1 { "" } else { "s" }
+            ));
+        }
+        let unknown = run.summary.unknown_tokens;
+        if unknown > 0 {
+            notes.push(format!(
+                "{unknown} of the calls of run {name} broke off, so their tokens are not known and not in its numbers."
             ));
         }
         if run.ended.is_none() {

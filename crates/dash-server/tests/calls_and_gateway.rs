@@ -16,7 +16,14 @@ fn rows(calls: &[Value], keys: [&str; 3]) -> Truth {
             (
                 text(c, "model"),
                 text(c, "status"),
-                keys.map(|k| c[k].as_u64().unwrap()),
+                // The log cannot tell the counts of a call that broke off, and the row must say so.
+                if ["cancelled", "error"].contains(&c["status"].as_str().unwrap()) {
+                    assert_ne!(c["tokens_known"], true, "{c}");
+                    [0; 3]
+                } else {
+                    assert_ne!(c["tokens_known"], false, "{c}");
+                    keys.map(|k| c[k].as_u64().unwrap())
+                },
             )
         })
         .collect();

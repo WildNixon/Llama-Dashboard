@@ -262,6 +262,9 @@ impl Store {
         if let Some(run) = q.run {
             filter.add("run_id = ?", run);
         }
+        if !matches!(metric, Metric::Calls) {
+            filter.parts.push("tokens_known".into());
+        }
         let sql = format!(
             "SELECT ts, model, status, out_tokens, gen_tps, prompt_tokens, prompt_s, ttft_ms FROM calls {}",
             filter.sql()

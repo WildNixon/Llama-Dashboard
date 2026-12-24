@@ -32,7 +32,12 @@ pub fn median(values: &[f64]) -> Option<f64> {
 
 /// The call's output speed, or `None` when it wrote too little to have one: llama.cpp reports 0 s for a single token.
 pub fn output_speed(c: &Call) -> Option<f64> {
-    usable_speed(c.status, c.out_tokens, c.gen_tps)
+    usable_speed(c.status, c.out_tokens, c.gen_tps).filter(|_| c.tokens_known)
+}
+
+/// Whether a call belongs in sums and averages: it was not refused, and its token counts are known.
+pub fn counts(c: &Call) -> bool {
+    c.status != CallStatus::Rejected && c.tokens_known
 }
 
 pub(crate) fn usable_speed(status: CallStatus, out_tokens: u64, tps: Option<f64>) -> Option<f64> {
@@ -48,7 +53,7 @@ pub fn reuse_pct(new_tokens: u64, reused: u64) -> Option<f64> {
 
 /// Rows worked out from counters cannot show reuse, so a 0 there means "not known".
 pub fn knows_reuse(c: &Call) -> bool {
-    c.source != CallSource::Counter && c.status != CallStatus::Rejected
+    c.source != CallSource::Counter && counts(c)
 }
 
 /// `12345` as `12,345`.
