@@ -20,6 +20,12 @@ axum.workspace = true
 reqwest.workspace = true
 futures-util.workspace = true
 
+[dev-dependencies]
+tempfile.workspace = true
+
+[lib]
+name = "dash_server"
+
 [[bin]]
 name = "llama-dash"
 path = "src/main.rs"
