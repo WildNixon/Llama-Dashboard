@@ -20,6 +20,7 @@ pub mod settings;
 mod setup;
 pub mod supervisor;
 pub mod tools;
+mod unknown_keys;
 pub mod util;
 
 pub use app::{App, Fail, No, Options};
