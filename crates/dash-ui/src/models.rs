@@ -536,19 +536,20 @@ fn LiveFit(shown: Memo<String>, now: Memo<(String, String)>) -> impl IntoView {
         let card = app.state.with(|s| {
             let s = s.as_ref()?;
             let gpu = s.gpu.iter().flatten().next();
-            let others = s
-                .models
-                .iter()
-                .filter(|m| m.status == "loaded" && m.id != id);
+            let loaded = || s.models.iter().filter(|m| m.status == "loaded");
             let memory = |m: &Model| {
                 let told = m.memory.as_ref().and_then(|k| k.loaded_mib);
                 (m.id.clone(), m.vram_dedicated_mib.or(told))
             };
+            let used = gpu.and_then(|g| g.used_mib);
+            // From this moment's figures, for the estimate's own grow old while the panel is open.
+            let ours: Option<f64> = loaded().map(|m| memory(m).1).sum();
+            let strangers = used.zip(ours).map(|(u, o)| (u - o).max(0.0));
             Some(room::Card {
                 total: fit.card_mib.or(gpu.and_then(|g| g.total_mib))?,
-                used: gpu.and_then(|g| g.used_mib),
-                strangers: fit.other_used_mib,
-                others: others.map(memory).collect(),
+                used,
+                strangers: strangers.or(fit.other_used_mib),
+                others: loaded().filter(|m| m.id != id).map(memory).collect(),
             })
         });
         let Some(card) = card else {

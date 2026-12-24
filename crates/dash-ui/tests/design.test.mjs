@@ -117,7 +117,7 @@ test("the settings panel shows whether a change fits, before saving", async () =
   // A model that is not loaded, beside both that are, then beside the one that is left.
   await act("settings-open", SMALL).click();
   await until("both are named", async () => (await fit.innerText().catch(() => "")).includes(`Fits by itself, but not beside ${GRADER} and ${WRITER}, which are loaded now: about 2.0 GB short.`));
-  await api.set({ patch: { "models.1.status": "unloaded" } });
+  await api.set({ patch: { "models.1.status": "unloaded", "gpu.0.used_mib": 9420 - 7105 } });
   await verdict("fits");
   await says(/Other loaded models 1\.6 GB/);
 
@@ -127,6 +127,18 @@ test("the settings panel shows whether a change fits, before saving", async () =
   await page.getByText(`Whether it fits beside ${GRADER}, which is loaded now, is not known: that memory could not be measured.`).waitFor();
   await act("settings-open", "*").click();
   await page.getByText("Applies to every model without its own setting.").waitFor();
+});
+
+test("an open settings panel follows the card without a new estimate", async () => {
+  await open("models");
+  await act("settings-open", GRADER).click();
+  const other = async () => (await page.locator("#live-fit").innerText().catch(() => "")).match(/Other programs (\d\.\d) GB/)?.[1];
+  await until("an answer", async () => await other() !== undefined);
+  const asked = (await posted("/api/fit")).length, before = Number(await other());
+  const { used_mib } = (await (await page.request.get(new URL("/api/state", page.url()).href)).json()).gpu[0];
+  await api.set({ patch: { "gpu.0.used_mib": used_mib - 512 } });
+  await until("half a GB less", async () => Math.abs(before - Number(await other()) - 0.5) < 0.11);
+  assert.equal((await posted("/api/fit")).length, asked);
 });
 
 test("an estimate pushed out by a newer one is asked for again, and an unknown one says why", async () => {
