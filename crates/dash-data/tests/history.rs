@@ -266,7 +266,7 @@ fn a_day_of_readings_is_read_in_under_100_ms() {
 
 /// Run with `cargo test --release -p dash-data --test history -- --ignored --nocapture`.
 #[test]
-#[ignore = "measures a 90-day database; about a minute"]
+#[ignore = "measures a 90-day database; about five minutes"]
 fn ninety_days_stay_small_and_fast() {
     let dir = Folder::new();
     let start = Instant::now();
