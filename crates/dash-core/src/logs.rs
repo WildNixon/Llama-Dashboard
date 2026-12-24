@@ -228,13 +228,17 @@ impl App {
                     .db
                     .run(move |s| s.commit_calls(&sent, PLACE, &place))
                     .await;
+                let stored = match stored {
+                    Ok(ids) => Ok(ids.into_iter().map(Some).collect()),
+                    Err(_) => self.store_what_can_be(&rows, r.place()).await,
+                };
                 match stored {
                     Ok(ids) => {
                         (r.saved_at, r.saved_pos) = (now, r.pos);
                         self.take_calls(
                             rows.into_iter()
                                 .zip(ids)
-                                .map(|((c, _), id)| Call { id, ..c })
+                                .filter_map(|((c, _), id)| Some(Call { id: id?, ..c }))
                                 .collect(),
                         );
                     }
@@ -257,6 +261,25 @@ impl App {
             self.store(move |s| s.set(PLACE, Some(&place)));
         }
         r.last_pass = now;
+    }
+
+    /// After a failure: one row that can never be stored must not keep the reader at this place for ever.
+    async fn store_what_can_be(
+        &self,
+        rows: &[(Call, LogKey)],
+        place: String,
+    ) -> anyhow::Result<Vec<Option<i64>>> {
+        let rows = rows.to_vec();
+        let (ids, refused) = self
+            .db
+            .run(move |s| s.commit_what_can_be(&rows, PLACE, &place))
+            .await?;
+        for why in refused {
+            self.log(&format!(
+                "One call in the server's log could not be stored and was left out: {why}"
+            ));
+        }
+        Ok(ids)
     }
 
     fn call_from_log(&self, c: LogCall, r: &LogReader, now: f64) -> Call {

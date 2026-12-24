@@ -230,6 +230,13 @@ impl Dash {
         }
     }
 
+    /// Something done to the dashboard's own database, behind its back.
+    pub fn sql(&self, what: &str) {
+        let db = rusqlite::Connection::open(self.path("dash.db")).unwrap();
+        db.busy_timeout(Duration::from_secs(5)).unwrap();
+        db.execute_batch(what).unwrap();
+    }
+
     pub fn read(&self, name: &str) -> String {
         std::fs::read_to_string(self.path(name)).unwrap()
     }

@@ -551,3 +551,25 @@ async fn the_gateway_passes_nothing_but_v1() {
         );
     }
 }
+
+#[tokio::test]
+async fn a_row_that_cannot_be_stored_does_not_stop_the_reader() {
+    let d = Dash::new(json!({})).await;
+    d.act("/api/server/start", json!({})).await;
+    d.load(A).await;
+    d.generate(A, 5, 20).await;
+    d.until("the first row", 5, async || d.calls().await.len() == 1)
+        .await;
+    d.sql("CREATE TRIGGER no BEFORE INSERT ON calls WHEN new.out_tokens = 13 BEGIN SELECT raise(ABORT, 'not this one'); END");
+    for n in [13, 21, 13, 22] {
+        d.generate(A, 5, n).await;
+    }
+    d.until("the good rows", 5, async || {
+        let calls = d.calls().await;
+        let out: Vec<&Value> = calls.iter().map(|c| &c["out_tokens"]).collect();
+        out == [20, 21, 22]
+    })
+    .await;
+    let log = d.read("logs/launcher.log");
+    assert_eq!(log.matches("not this one").count(), 2, "{log}");
+}
