@@ -33,14 +33,13 @@ impl App {
         }
         self.settings_disturb(&a.model, &a.confirm, false)?;
         let app = self.arc();
-        Ok(self
-            .act(CancellationToken::new(), async move {
-                Ok(match app.settings_disturb(&a.model, &a.confirm, true) {
-                    Ok(()) => Ok(app.save_settings(a).await?),
-                    Err(no) => Err(no),
-                })
+        self.act(CancellationToken::new(), async move {
+            Ok(match app.settings_disturb(&a.model, &a.confirm, true) {
+                Ok(()) => Ok(app.save_settings(a).await?),
+                Err(no) => Err(no),
             })
-            .await??)
+        })
+        .await?
     }
 
     async fn save_settings(&self, a: SettingsAsk) -> Act<Value> {
