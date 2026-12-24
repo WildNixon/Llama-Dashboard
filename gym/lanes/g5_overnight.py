@@ -7,6 +7,7 @@ the fake server's ledger. Selftest: run with no argument.
 from __future__ import annotations
 
 import os
+import random
 import re
 import signal
 import statistics
@@ -18,7 +19,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dash_rig as R  # noqa: E402
 from dash_rig import Miss, toml_project, wait, words  # noqa: E402
 
-LANE, TITLE, GRADER_VERSION = "G5", "Overnight: recovery, awake, warnings, a true report", "g5-v5"
+LANE, TITLE, GRADER_VERSION = "G5", "Overnight: recovery, awake, warnings, a true report", "g5-v6"
 MODELS = [{"id": "alpha", "role": "writer", "ctx": 1024, "slots": 1}, {"id": "beta", "role": "grader", "ctx": 2048, "slots": 1}]
 pro = lambda models=MODELS, **k: toml_project({"main": (models, {})}, **dict({"allow_unattended": True}, **k))  # noqa: E731
 
@@ -192,11 +193,12 @@ def warnings(run):
         wait(lambda: w.model("alpha")["vram_shared_mib"] == 250.0, 8, "the model's shared memory is read from the card file")
         time.sleep(2.5)
         run.check("250 MiB of shared memory is no warning", "eq", n, len(info()[0]))
-        gpu["memory"] = {p: [2500.0, 1400.0]}
+        much = random.SystemRandom().randrange(1100, 2900, 10)  # drawn anew each run
+        gpu["memory"] = {p: [2500.0, float(much)]}
         w.set_gpu(gpu)
-        ev = wait(lambda: [e for e in info()[0][n:] if "spill" in (e["kind"] + e["text"]).lower() or "shared" in e["text"].lower()], 8, "a run event for 1400 MiB of spill")
+        ev = wait(lambda: [e for e in info()[0][n:] if "spill" in (e["kind"] + e["text"]).lower() or "shared" in e["text"].lower()], 8, "a run event for %d MiB of spill" % much)
         run.check("severity", "in", ["warning", "problem"], ev[0]["severity"])
-        wait(lambda: any(re.search(r"1[,. ]?400|1\.4", s) or "spill" in s.lower() for s in info()[1]), 3, "a notice for the 1400 MiB of spill")
+        wait(lambda: any(re.search(r"%s[,. ]?%s|%s" % (str(much)[0], str(much)[1:], re.escape("%.1f" % (much / 1024))), s) or "spill" in s.lower() for s in info()[1]), 3, "a notice for the %d MiB of spill" % much)
 
 
 def expected(rows):

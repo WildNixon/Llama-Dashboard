@@ -14,6 +14,7 @@ mod perf;
 mod profile;
 mod projects;
 mod queue;
+mod room;
 mod scale;
 mod tools;
 mod top;

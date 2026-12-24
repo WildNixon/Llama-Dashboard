@@ -23,3 +23,13 @@ The design is the user's redesign, pull request 1 (`claude/dashboard-redesign`, 
 - "Shiro" is a watch group's name from `config.json`, never a word in the program.
 - The security policy allows no inline style, so the design's `style=` attributes become classes.
 - Text contrast is at least 4.5 to 1 in light and dark; no sideways scroll at 390 px; everything works by keyboard; pressing a button never loses typed text.
+
+## What the settings panel says about memory
+
+It takes `POST /api/fit` (the model against other programs) and the measured memory of our other loaded models:
+
+1. Fits beside everything loaded now: "Fits, with 0.8 GB to spare." With less than the margin left: "Fits, but only just: 0.2 GB to spare."
+2. Fits alone, not beside what is loaded: "Fits by itself, but not beside <model>, which is loaded now: about 0.6 GB short." In amber.
+3. Does not fit alone: "Does not fit: about 1.2 GB short, even with nothing else loaded." In red.
+
+The model being edited is not in its own way when it is loaded. An unknown figure is named as unknown, never guessed. The bar shows the figures of the sentence.

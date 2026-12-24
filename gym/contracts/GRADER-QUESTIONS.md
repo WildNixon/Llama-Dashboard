@@ -72,8 +72,8 @@ From the independent grader session, on the contracts G1 to G8 and G10 as pinned
 | G6-TABS | `data-tab`; the open one has `aria-current` or `aria-selected`; the address becomes `#<view>` |
 | G6-LEASES | Allow and Deny are visible on every one of the six tabs while a project asks |
 | G6-PROFILES | `profile-apply` and `profile-check` with `data-id` `project/profile`, or without it beside a `data-field="profile"` drop-down that offers the profile |
-| G6-HEADLINES, G6-CONTEXT-BAR, G6-LOG, G6-TIMELINE | the lane answers `/api/state`, `/api/events` and `/api/history` itself, with a State of the program in which some figures are changed. The page must take its data from these three |
-| G6-HEADLINES | the figures as text: `87.5`, `2.4`, `9.7`, `3 requests`, `6.4`, `7.0` of `10.0` GB (or MiB), `63%`, `58` and a degree sign |
+| G6-HEADLINES, G6-CONTEXT-BAR, G6-LOG, G6-TIMELINE | the lane answers `/api/state`, `/api/events` and `/api/history` itself, with a State of the program in which some figures are changed, to new ones in each run. The page must take its data from these three |
+| G6-HEADLINES | the figures as text, rounded as `index.html` rounds them (speed, seconds and GB to one decimal; MiB is fine too), the word `requests` or `waiting` after the number of those, a percent sign after the load and a degree sign after the heat. The lane draws its figures anew in each run |
 | G6-CONTEXT-BAR | an element with an `aria-label` (or an SVG with a `title`) that has the four numbers reused, new, written and free. Inside it, each part is an element whose width is its share of the whole, to 0.8 percent |
 | G6-FIND | a model is on show when its `settings-open` button is visible in `#models` |
 | G6-FIT-PANEL | `ctx` and `slots` inputs in the panel. It says `fits`, or one of `does not fit`, `will not fit`, `too big`, `spill`, `short`, within 8 s and without saving |

@@ -64,3 +64,5 @@ G2 to G8 say PASS here (G8 without the real builds). **G1 said FAIL once**, for 
 - `a_queue_forms_and_shows_in_metrics` (`crates/fake-llama/tests/server.rs`, line 168) fails by chance: `ledger[0]["task"] < ledger[3]["task"]` does not always hold. Run alone on a quiet machine it failed 6 times in 15. So G1-TESTS passes or fails by luck.
 - Seen from outside: when several calls arrive at once, the call that ends first need not have the lowest task number. Either the test expects an order nobody promises, or the fake server gives a free slot to a call that came later. `docs/FAKE_LLAMA.md` says only that requests queue. The lanes do not depend on the order.
 - The lane is right to fail on it, and is not changed. Please fix it before the counted run of G1.
+
+**Settled, 2026-12-24:** the test was wrong and the fake server right: calls sent at one instant may swap places. The test now sends them one after another. Checked by the grader after the merge: 40 of 40 alone, and 8 of 8 for the whole file. G1 no longer has to wait for it.

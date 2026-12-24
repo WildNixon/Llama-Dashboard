@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 import queue
+import random
 import re
 import shutil
 import subprocess
@@ -20,7 +21,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dash_rig as R  # noqa: E402
 from dash_rig import MIB, Miss, toml_project, wait, words  # noqa: E402
 
-LANE, TITLE, GRADER_VERSION = "G6", "The new page: every action, phone and keyboard, charts", "g6-v6"
+LANE, TITLE, GRADER_VERSION = "G6", "The new page: every action, phone and keyboard, charts", "g6-v8"
 LONG = "Qwen2.5-VL-3B-Instruct-with-a-rather-long-name-Q4_K_M"
 VIEWS = ("overview", "models", "performance", "projects", "tools", "log")
 m = lambda i, ctx=1024, slots=1, **k: dict({"id": i, "ctx": ctx, "slots": slots}, **k)  # noqa: E731
@@ -417,21 +418,34 @@ def slot(i, n_ctx, cached=0, fresh=0, out=0, phase="idle", tps=0.0, **params):
             "params": dict({"temperature": 0.7, "top_k": 40, "top_p": 0.9, "min_p": 0.05, "repeat_penalty": 1.1, "n_predict": 512}, **params) if busy else None}
 
 
-def planted(w):
-    """The program's own State with figures this lane chose, and what the page must make of them."""
+def draw():
+    """The figures planted in this run. They are drawn anew each time, so that nobody can know them before it."""
+    r = random.SystemRandom()
+    tenth = lambda a, b: r.randrange(a, b) + r.randrange(1, 10) / 10  # noqa: E731
+    reads = [tenth(1, 3), tenth(4, 8), tenth(11, 30)]
+    parts = r.sample(range(300, 1300, 37), 3)
+    used, total = r.randrange(21, 89) * 1024 / 10, r.choice((10240, 12288, 16384))
+    ago = sorted(r.sample(range(100, 860, 60), 3), reverse=True)  # reading starts, writing starts, writing ends
+    other = next(x for x in range(1500, 3800, 100) if all(abs(x - p) > 150 for p in parts))
+    return {"tps": tenth(31, 120), "reads": reads, "deferred": r.randrange(2, 9), "wait": tenth(3, 9), "longest": tenth(31, 60), "used": used, "total": float(total), "util": r.randrange(21, 96), "temp": r.randrange(41, 83),
+            "parts": parts, "reading": r.randrange(1500, 3500, 7), "other": other, "temperature": r.randrange(11, 99) / 100, "task": r.randrange(3000, 9000), "ago": ago, "queue": sorted(r.sample(range(80, 880, 70), 2), reverse=True)}
+
+
+def planted(w, f):
+    """The program's own State with the drawn figures in it."""
     s = json.loads(json.dumps(w.state()))
     a = next(x for x in s["models"] if x["id"] == "alpha")
-    a["stats"].update(slots=[slot(0, 4096, 1000, 500, 300, "writing", 87.5), slot(1, 4096, 0, 2100, 0, "reading")], slots_ok=True, busy=2, tps_live=87.5, tps_avg=91.2, deferred=3, ctx_peak=3311,
-                      waits={"count": 4, "longest": 12.3, "now": 6.4}, drafted=0, draft_accepted=0)
+    a["stats"].update(slots=[slot(0, 4096, *f["parts"], "writing", f["tps"], temperature=f["temperature"]), slot(1, 4096, 0, f["reading"], 0, "reading", temperature=f["temperature"])], slots_ok=True, busy=2,
+                      tps_live=f["tps"], tps_avg=191.2, deferred=f["deferred"], ctx_peak=3311, waits={"count": 4, "longest": f["longest"], "now": f["wait"]}, drafted=0, draft_accepted=0)
     a.update(activity="generating", status="loaded")
     for x in s["models"]:
         if x["id"] != "alpha" and x["stats"]:
             x["stats"]["tps_avg"] = 55.5
     base = next(iter(s["calls"]))
-    s["calls"] = [dict(base, id=900 + i, model="alpha", prompt_s=p, total_s=p + 2.0, gen_s=2.0, task=60 + i) for i, p in enumerate((1.1, 2.4, 9.7))]
-    s["gpu"] = [{"name": "NVIDIA GeForce Fake 9000", "used_mib": 7168.0, "total_mib": 10240.0, "util": 63.0, "temp": 58.0, "bandwidth_gbs": 900.0}]
+    s["calls"] = [dict(base, id=900 + i, model="alpha", prompt_s=p, total_s=p + 2.0, gen_s=2.0, task=60 + i) for i, p in enumerate(f["reads"])]
+    s["gpu"] = [{"name": "NVIDIA GeForce Fake 9000", "used_mib": f["used"], "total_mib": f["total"], "util": float(f["util"]), "temp": float(f["temp"]), "bandwidth_gbs": 900.0}]
     s["events"] = [["11:22:33", "Planted event about beta"], ["11:22:44", "Second planted event"]]
-    s["log"] = ["srv  load_model: loading model planted-one", "slot launch_slot_: id 0 | task 4711 | processing task", "ggml: failed to allocate buffer planted", "main: hello from the planted log"]
+    s["log"] = ["srv  load_model: loading model planted-one", "slot launch_slot_: id 0 | task %d | processing task" % f["task"], "ggml: failed to allocate buffer planted", "main: hello from the planted log"]
     return s
 
 
@@ -479,10 +493,14 @@ def design(run):
         b.field("model-search", "find|search", "")
     with run.unit("G6-FIT-PANEL"):
         before = w.read("models.ini")
+        # Say which of the 1000 MiB in use are our models', or nobody could tell what the others take.
+        gpu["memory"] = {str(w.model(i)["port"]): [mib, 0.0] for i, mib in (("alpha", 528.0), ("gamma-vl", 228.0))}
+        w.set_gpu(gpu)
+        wait(lambda: w.model("alpha")["vram_dedicated_mib"] == 528.0, 8, "the model's own card memory is read")
         b.click("settings-open", "alpha")
         says = lambda ctx, slots: (b.field("ctx", "context|ctx", ctx), b.field("slots", "slot|parallel", slots))  # noqa: E731
         no, yes = r"(does not|doesn.t|will not|won.t) fit|too (big|large)|spill|short", r"\bfits?\b"
-        # 300 MiB of file + context / 32 + 100, on a card with 9240 MiB free
+        # 300 MiB of file + context / 32 + 100, on a card of 10240 MiB with about 9500 for this model
         for ctx, slots, good in ((4096, 1, True), (65536, 8, False), (65536, 1, True), (131072, 4, False), (8192, 2, True)):
             says(ctx, slots)
             need = 300 + ctx * slots / 32 + 100
@@ -495,27 +513,32 @@ def design(run):
         b.click("settings-reset")
         b.js("wait", "await page.waitForTimeout(400)")
         run.check("settings-reset brings the saved context back", "eq", "4096", b.js("ctx", "return page.evaluate(() => [...document.querySelectorAll('[data-field=ctx]')].find(e => window.__gym.seen(e)).value.replace(/\\D/g, ''))"))
-    s = planted(w)
+    f = draw()
+    s = planted(w, f)
+    run.note("figures drawn for this run: %s" % json.dumps(f))
+    one = lambda v: r"(?<![\d.,])" + ("%.1f" % v).replace(".", "[.,]") + r"(?![\d])"  # noqa: E731
     with run.unit("G6-HEADLINES"):
         b.view("overview")
         b.js("plant a state", "await K.plant(arg)", s)
         t = b.text()
-        for what, pat in (("writing speed now, 87.5", r"\b87[.,]5\b"), ("prompt reading time, middle of 1.1, 2.4 and 9.7 s", r"\b2[.,]4\b"), ("the longest, 9.7 s", r"\b9[.,]7\b"), ("3 requests wait for a slot", r"\b3\b\s*(requests?|waiting)"),
-                          ("how long they have waited, 6.4 s", r"\b6[.,]4\b"), ("card memory in use, 7168 MiB", r"\b7[.,]0\b|" + num(7168)), ("of 10240 MiB", r"\b10[.,]0\b|" + num(10240)), ("card load 63 %", r"\b63(\.0)?\s*%"), ("card heat 58", r"\b58(\.0)?\s*°")):
+        for what, pat in (("writing speed now, %s" % f["tps"], one(f["tps"])), ("prompt reading time, the middle of %s s" % f["reads"], one(f["reads"][1])), ("the longest, %s s" % f["reads"][2], one(f["reads"][2])),
+                          ("%d requests wait for a slot" % f["deferred"], r"\b%d\b\s*(requests?|waiting)" % f["deferred"]), ("how long they have waited, %s s" % f["wait"], one(f["wait"])),
+                          ("card memory in use, %d MiB" % f["used"], one(f["used"] / 1024) + "|" + num(round(f["used"]))), ("of %d MiB" % f["total"], one(f["total"] / 1024) + "|" + num(int(f["total"]))),
+                          ("card load %d %%" % f["util"], r"\b%d(\.0)?\s*%%" % f["util"]), ("card heat %d" % f["temp"], r"\b%d(\.0)?\s*°" % f["temp"])):
             run.check("Overview shows " + what, "eq", True, bool(re.search(pat, t, re.I)) or "not in: " + re.sub(r"\s+", " ", t)[:900])
     with run.unit("G6-CONTEXT-BAR"):
-        got = b.js("context bars", PARTS, [1000, 500, 300, 2296])
-        run.need("a bar whose label has the four parts: 1000 reused, 500 new, 300 written, 2296 free of 4096", "ge", 1, len(got))
+        got = b.js("context bars", PARTS, f["parts"] + [4096 - sum(f["parts"])])
+        run.need("a bar whose label has the four parts: %d reused, %d new, %d written, %d free of 4096" % (*f["parts"], 4096 - sum(f["parts"])), "ge", 1, len(got))
         near = lambda x: min(((abs(p - x), p) for g in got for p in g["parts"]), default=(100, None))[1]  # noqa: E731
-        for part, n in (("reused", 1000), ("new prompt", 500), ("written", 300)):
+        for part, n in zip(("reused", "new prompt", "written"), f["parts"]):
             run.check("%s: width in percent of the bar" % part, "near", [100 * n / 4096, 0.8], near(100 * n / 4096))
-        run.control("another-sum", "near", [100 * 2000 / 4096, 0.8], near(100 * 2000 / 4096))
-        run.need("the reading slot's bar: 2100 new, 1996 free", "ge", 1, len(b.js("context bars", PARTS, [2100, 1996])))
+        run.control("another-sum", "near", [100 * f["other"] / 4096, 0.8], near(100 * f["other"] / 4096))
+        run.need("the reading slot's bar: %d new, %d free" % (f["reading"], 4096 - f["reading"]), "ge", 1, len(b.js("context bars", PARTS, [f["reading"], 4096 - f["reading"]])))
         t = b.text()
         run.check("a slot that reads its prompt says so", "eq", True, bool(re.search(r"reading", t, re.I)))
         run.check("and shows no speed of 0", "eq", [], re.findall(r"(?<![\d.,])0(?:[.,]0+)?\s*tok(?:en)?s?\s*/\s*s", t))
         b.unfold()
-        b.shows(r"temperature\D{0,4}0[.,]70?")
+        b.shows(r"temperature\D{0,4}" + ("%.2f" % f["temperature"]).rstrip("0").replace(".", "[.,]"))
     with run.unit("G6-LOG"):
         b.view("log")
         seen = lambda: [i for i, x in enumerate(s["log"]) if x.split()[-1] in b.text() and re.sub(r"\s+", " ", x)[-24:] in re.sub(r"\s+", " ", b.text())]  # noqa: E731
@@ -523,20 +546,18 @@ def design(run):
         for x in s["events"]:
             run.check("what the dashboard did: %s" % x[1], "eq", True, x[1] in b.text() and x[0] in b.text())
 
-        def logf(f):
-            b.js("log filter " + f, "const e = await page.$(`[data-logf=\"${arg}\"]`); await e.click(); await page.waitForTimeout(400)", f)
-        for f, want in (("bad", [2]), ("load", [0]), ("req", [1]), ("all", [0, 1, 2, 3])):
-            logf(f)
-            run.check("filter %s shows the lines" % f, "eq", want, seen())
-        b.field("log-search", "find|search", "4711")
+        def logf(kind):
+            b.js("log filter " + kind, "const e = await page.$(`[data-logf=\"${arg}\"]`); await e.click(); await page.waitForTimeout(400)", kind)
+        for kind, want in (("bad", [2]), ("load", [0]), ("req", [1]), ("all", [0, 1, 2, 3])):
+            logf(kind)
+            run.check("filter %s shows the lines" % kind, "eq", want, seen())
+        b.field("log-search", "find|search", str(f["task"]))
         b.js("wait", "await page.waitForTimeout(400)")
         run.check("search for a task number", "eq", [1], seen())
         b.field("log-search", "find|search", "")
         s["log"] = ["planted line %d" % i for i in range(118)]
         grow = lambda n: b.js("more lines", """
-            await page.unroute('**/api/state*'); await page.unroute('**/api/events*'); const now = () => ({...arg, time: Date.now() / 1000});
-            await page.route('**/api/state*', r => r.fulfill({json: now()}));
-            await page.route('**/api/events*', r => r.fulfill({contentType: 'text/event-stream', body: 'retry: 500\\nevent: state\\ndata: ' + JSON.stringify(now()) + '\\n\\n'})); await page.waitForTimeout(4500);
+            K.planted = arg; await page.waitForTimeout(4500);
             return page.evaluate(() => { const last = [...document.querySelectorAll('*')].filter(e => e.scrollHeight > e.clientHeight + 40 && e.clientHeight > 60 && /auto|scroll/.test(getComputedStyle(e).overflowY) && /planted line/.test(e.textContent)).pop();
                 return last ? Math.round(last.scrollHeight - last.scrollTop - last.clientHeight) : 'no scrolling box with the log'; })""", dict(s, log=s["log"][n:] + ["planted line %d" % (118 + i) for i in range(n)]))  # noqa: E731
         run.check("Follow is on: pixels left under the newest line", "le", 40, grow(3))
@@ -546,18 +567,19 @@ def design(run):
         b.js("the program's own state again", "await K.unplant(); await page.reload(); await page.waitForTimeout(600)")
     with run.unit("G6-TIMELINE"):
         now = time.time()
-        code = lambda ago: 1 if 600 >= ago > 500 else 2 if 500 >= ago > 200 else 0  # noqa: E731
+        (r0, w0, w1), (q0, q1) = f["ago"], f["queue"]
+        code = lambda ago: 1 if r0 >= ago > w0 else 2 if w0 >= ago > w1 else 0  # noqa: E731
         ago = list(range(899, -1, -1))
-        live = {"ok": True, "now": now, "seconds": 900, "models": {"alpha": {"t": [now - x for x in ago], "tps": [90.0 if code(x) == 2 else 0.0 for x in ago], "queued": [2 if 450 >= x > 360 else 0 for x in ago], "slots": [[code(x) for x in ago]]}}}
+        live = {"ok": True, "now": now, "seconds": 900, "models": {"alpha": {"t": [now - x for x in ago], "tps": [90.0 if code(x) == 2 else 0.0 for x in ago], "queued": [2 if q0 >= x > q1 else 0 for x in ago], "slots": [[code(x) for x in ago]]}}}
         b.view("performance")
         b.js("plant 15 minutes", "await K.plant(arg[0], arg[1]); await K.go('performance'); await K.choose('range', '15'); await page.waitForTimeout(1500)", [s, live])
         spans = b.js("slot 0", SPANS, r"slot\s*0\b")
         run.need("a lane whose label names slot 0", "ge", 1, len(spans))
         off = lambda left, width: round(min(max(abs(a - left), abs(c - width)) for a, c in spans), 2)  # noqa: E731
-        run.check("reading, from 600 to 500 s ago: off by percent of the lane", "le", 1.5, off(100 * 300 / 900, 100 * 100 / 900))
-        run.check("writing, from 500 to 200 s ago: off by percent of the lane", "le", 1.5, off(100 * 400 / 900, 100 * 300 / 900))
+        run.check("reading, from %d to %d s ago: off by percent of the lane" % (r0, w0), "le", 1.5, off((900 - r0) / 9, (r0 - w0) / 9))
+        run.check("writing, from %d to %d s ago: off by percent of the lane" % (w0, w1), "le", 1.5, off((900 - w0) / 9, (w0 - w1) / 9))
         waits = b.js("waiting", SPANS, r"wait")
-        run.check("the wait from 450 to 360 s ago: off by percent of the lane", "le", 1.5, min([max(abs(a - 50), abs(c - 10)) for a, c in waits] or [100]))
+        run.check("the wait from %d to %d s ago: off by percent of the lane" % (q0, q1), "le", 1.5, min([round(max(abs(a - (900 - q0) / 9), abs(c - (q0 - q1) / 9)), 2) for a, c in waits] or [100]))
         b.js("the program's own state again", "await K.unplant(); await page.reload(); await page.waitForTimeout(600)")
 
 

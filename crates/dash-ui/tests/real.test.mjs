@@ -86,9 +86,9 @@ async function story(how) {
   assert.deepEqual(await work, [200, 200]);
   await api.fake({});
   // The bar of the call that is there now, against what the program says.
-  const slot = (await model("model-a")).stats.slots[0];
   await page.locator(".live[data-id=model-a] details.slot summary").click();
   await until("the bar agrees", async () => {
+    const slot = (await model("model-a")).stats.slots[0];
     const [cached, fresh, written, free] = await page.locator(".live[data-id=model-a] [data-part]").evaluateAll(l => l.map(e => +e.innerText.replace(/\D/g, "")));
     return cached + fresh + written === slot.ctx_used && free === slot.n_ctx - slot.ctx_used;
   });

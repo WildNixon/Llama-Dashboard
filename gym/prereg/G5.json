@@ -170,6 +170,14 @@
    "before_data": "gym/series/G5.json held no point: no counted data existed",
    "reason": "first dry runs on the real program; each point is the lane's own mistake, found from the outside",
    "what": "a run's calls after a return are counted, not compared by place (their order is G3's to check); a spill's notice is known by its amount too; grader g5-v5. No bar moved"
+  },
+  {
+   "id": "A5",
+   "at": "2026-12-24T06:05:57+00:00",
+   "by": "independent grader session",
+   "before_data": "gym/series/G5.json held no point: no counted data existed",
+   "reason": "the planted spill stood in DRY-RUN-1.md",
+   "what": "its amount is drawn anew in each run; grader g5-v6. No bar moved"
   }
  ]
 }

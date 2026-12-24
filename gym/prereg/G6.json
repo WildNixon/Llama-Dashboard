@@ -277,6 +277,22 @@
    "reason": "the contract's amendment 2: the user's redesign is the design of the page",
    "what": "contract pinned again; ten units for PAGE-04 added; the six new views are used everywhere; Allow and Deny are looked for on every tab; stored charts are judged over 24 hours; min_n is 25; grader g6-v6. No bar moved",
    "contract_sha256_before": "7dffae167b2da07aae1508af8053ff9fde283c415fe16c51c9ed8d3a10844269"
+  },
+  {
+   "id": "A6",
+   "at": "2026-12-24T06:05:57+00:00",
+   "by": "independent grader session",
+   "before_data": "gym/series/G6.json held no point: no counted data existed",
+   "reason": "the figures planted in the page's State had been written into GRADER-QUESTIONS.md, where builders read them",
+   "what": "the lane draws them anew in each run and notes them in the run's record; what is checked is unchanged; grader g6-v7. No bar moved"
+  },
+  {
+   "id": "A7",
+   "at": "2026-12-24T06:19:28+00:00",
+   "by": "independent grader session",
+   "before_data": "gym/series/G6.json held no point: no counted data existed",
+   "reason": "dry run on the redesigned page; both points are the lane's own mistakes",
+   "what": "the card file now says what the loaded models take, without which nobody can tell whether a change fits; new planted log lines no longer let the page reach the program in between; grader g6-v8. No bar moved"
   }
  ]
 }
