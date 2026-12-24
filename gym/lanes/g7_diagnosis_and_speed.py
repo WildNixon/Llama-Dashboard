@@ -18,7 +18,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dash_rig as R  # noqa: E402
 from dash_rig import MIB, call, generate, toml_project, wait, words  # noqa: E402
 
-LANE, TITLE, GRADER_VERSION = "G7", "Diagnosis and speed: findings, probe, speed test, reuse, gateway", "g7-v5"
+LANE, TITLE, GRADER_VERSION = "G7", "Diagnosis and speed: findings, probe, speed test, reuse, gateway", "g7-v6"
 m = lambda i, ctx=1024, slots=1, **k: dict({"id": i, "ctx": ctx, "slots": slots}, **k)  # noqa: E731
 
 
@@ -183,7 +183,7 @@ def draft(run):
 def bench(kind):
     def go(run):
         pr = {"p": toml_project({"main": ([m("alpha", 1024, role="writer")], {})}, allow_unattended=True)}
-        w = run.world("bench-" + kind, projects=pr, fake={"gen_tps": 400, "load_ms": 700 if kind != "same" else 100})
+        w = run.world("bench-" + kind, projects=pr, fake={"gen_tps": 400 if kind != "same" else 200, "load_ms": 700 if kind != "same" else 100})
         files = lambda: {f: w.read(f) for f in ("models.ini", "profiles.json", "projects/p.toml", "config.json")}  # noqa: E731
         look = lambda: w.fetch("/api/bench")  # noqa: E731
 
@@ -206,13 +206,13 @@ def bench(kind):
             run.check("%s: no settings file was written" % unit, "eq", [], [f for f, t in files().items() if t != before[f]])
         if kind == "same":
             with run.unit("G7-BENCH-KEEP"):
-                f = begin(n_predict=160)  # 0.4 s a sample: long enough that a busy machine is no gain of 5 percent
+                f = begin(n_predict=160)  # 0.8 s a sample: long enough that a busy machine is no gain of 5 percent
                 b = end(90, "done", "failed", "cancelled")
                 run.need("status (%s)" % b["error"], "eq", "done", b["status"])
                 res = b["results"]
                 run.check("results: the profile as it is, then context, cache types, ngram-mod and 2 slots", "ge", 5, len(res))
                 run.check("the first is the baseline, each later one is one change", "eq", [None, []], [res[0]["change"], [i for i, x in enumerate(res[1:]) if not (x["change"] and x["change"]["setting"])]])
-                run.check("baseline tok/s at 400", "near", [400, 120], res[0]["tps"])
+                run.check("baseline tok/s at 200", "near", [200, 60], res[0]["tps"])
                 run.check("more than one sample each, low <= middle <= high", "eq", [], [x for x in res if not x["error"] and not (x["samples"] >= 2 and x["tps_low"] <= x["tps"] <= x["tps_high"])])
                 run.check("nothing is better: no recommendation, and the advice is to keep the settings", "eq", [None, True], [b["recommended"], "keep" in b["advice"].lower()])
                 run.check("the same prompt gave the same text", "eq", [], [x["change"] for x in res[1:] if not x["error"] and x["same_output"] is not True])
@@ -261,6 +261,24 @@ def bench(kind):
     return go
 
 
+def refusals(run):
+    pr = {"p": toml_project({"main": ([m("alpha", 1024, role="writer")], {})}, allow_unattended=True)}
+    w = run.world("refusals", projects=pr)
+    with run.unit("G7-BENCH-REFUSES"):
+        w.ok("/api/profile/apply", {"name": "p/main"})
+        pid, bad = w.state()["server"]["pid"], os.path.join(w.dir, "written-by-a-test")
+        for setting, value in (("log-file", bad), ("slot-save-path", w.dir), ("port", "9"), ("model", "/etc/hostname"), ("LOG-FILE", bad), ("--log-file", bad), ("cache-type-k = q8_0\nlog-file", bad)):
+            r = w.post("/api/bench/start", {"project": "p", "profile": "main", "model": "alpha", "n_predict": 5, "confirm": True, "tests": [{"setting": "ctx", "value": "768"}, {"setting": setting, "value": value}]})
+            o = r.obj()
+            run.check("a test of %r is refused, with a reason" % setting, "eq", [False, True], [o["ok"], bool(o.get("error"))])
+        r = w.post("/api/bench/start", {"project": "p", "profile": "main", "model": "alpha", "n_predict": 5, "confirm": True, "tests": [{"setting": "cache-type-k", "value": "q8_0\nlog-file = " + bad}]}).obj()
+        run.check("a value that brings a second line is refused", "eq", False, r["ok"])
+        time.sleep(3)
+        d = w.fetch("/api/bench")
+        d = d["bench"] if "bench" in d else d
+        run.check("no test ran, the server is the same, no file was written", "eq", [True, pid, False], [not d or d["status"] in ("idle", "failed") and not d["results"], w.state()["server"]["pid"], os.path.exists(bad)])
+
+
 def mask(b):
     """An answer without what changes from call to call: ids and every number. The text is compared by itself."""
     b = re.sub(rb'"(id|system_fingerprint)"\s*:\s*"[^"]*"', rb'"\1":"#"', b)
@@ -283,6 +301,19 @@ def gateway(run):
         run.check("a foreign Host: 403", "eq", 403, gw(P, chat("alpha", "a", 2), headers={"Host": "evil.example"}).status)
         run.check("refused requests reached no model", "eq", n, len(w.ledger()))
         run.check("GET /v1/models through it", "eq", 200, w.get("/gw/book/v1/models").status)
+    with run.unit("G7-GW-PATHS"):
+        pid, n = w.state()["server"]["pid"], len(w.ledger())
+        ups = ("..", "%2e%2e", "%2E%2E", ".%2e", "%2e.")
+        paths = ["/v1/%s/models/unload" % u for u in ups] + ["/v1/..%2fmodels/unload", "/v1/%2e%2e%2fmodels%2funload", "/v1/chat/../../models/unload", "/v1/..%5cmodels%5cunload", "/v1/./%2e%2e/models/unload", "/models/unload", "/v1/%252e%252e/models/unload"]
+        for p in paths:
+            r = call("POST", w.url + "/gw/book" + p, {"model": "alpha"})
+            run.check("POST /gw/book%s is refused" % p, "in", [400, 403, 404], r.status)
+        for p in ("/v1/../models", "/v1/%2e%2e/fake/ledger", "/v1/%2e%2e/health", "/v1/..%2fprops"):
+            r = call("GET", w.url + "/gw/book" + p)
+            run.check("GET /gw/book%s is refused" % p, "in", [400, 403, 404], r.status)
+        time.sleep(1.5)
+        run.check("both models are still loaded, on the same server", "eq", ["loaded", "loaded", pid, n], [w.model("alpha")["status"], w.model("beta")["status"], w.state()["server"]["pid"], len(w.ledger())])
+        run.check("a proper path still works", "eq", 200, gw(P, chat("alpha", "still fine", 2)).status)
     with run.unit("G7-GW-BYTES"):
         for stream in (False, True):
             for path, body in ((P, chat("alpha", words("gw", 40), 25, stream=stream, cache_prompt=False)), ("/v1/completions", {"model": "alpha", "prompt": words("gw2", 30), "max_tokens": 18, "stream": stream, "cache_prompt": False})):
@@ -352,7 +383,7 @@ def drive(run):
     u = lambda s: ["G7-" + x for x in s.split()]  # noqa: E731
     return [(healthy, u("HEALTHY")), (state_causes, u("SPILL LOW-VRAM SHARING NOT-ANSWERING")), (call_causes, u("CONTEXT")), (speed_causes, u("SLOW")), (memory_causes, u("CACHE-RAM LOW-REUSE")), (probe, u("PROBE")), (draft, u("DRAFT")),
             (bench("same"), u("BENCH-KEEP")), (bench("better"), u("BENCH-BETTER")), (bench("cancel"), u("BENCH-CANCEL")), (bench("fail"), u("BENCH-FAIL")),
-            (gateway, u("GW-RULES GW-BYTES GW-ROWS GW-LEAVES REUSE GW-502"))]
+            (refusals, u("BENCH-REFUSES")), (gateway, u("GW-RULES GW-PATHS GW-BYTES GW-ROWS GW-LEAVES REUSE GW-502"))]
 
 
 def collect(run_dir, root, mode):
@@ -368,7 +399,7 @@ def honest_grade(result, run_dir):
 
 
 def selftest():
-    return R.selftest(LANE, drive, [("always_finding", "G7-HEALTHY"), ("hasty_finding", "G7-SLOW"), ("bench_recommends", "G7-BENCH-KEEP"), ("bench_leaves_setting", "G7-BENCH-CANCEL"), ("gw_double", "G7-GW-ROWS"), ("gw_alters", "G7-GW-BYTES"), ("entropy_nats", "G7-PROBE")], p1_bugs=[("draft_zero", "G7-DRAFT")])
+    return R.selftest(LANE, drive, [("always_finding", "G7-HEALTHY"), ("hasty_finding", "G7-SLOW"), ("bench_recommends", "G7-BENCH-KEEP"), ("bench_leaves_setting", "G7-BENCH-CANCEL"), ("gw_double", "G7-GW-ROWS"), ("gw_dotdot", "G7-GW-PATHS"), ("bench_anything", "G7-BENCH-REFUSES"), ("gw_alters", "G7-GW-BYTES"), ("entropy_nats", "G7-PROBE")], p1_bugs=[("draft_zero", "G7-DRAFT")])
 
 
 if __name__ == "__main__":

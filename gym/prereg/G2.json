@@ -12,7 +12,7 @@
  "unit_of_inference": "one named behaviour, driven with inputs the grader chose; it holds when every one of its checks holds. Checks are never averaged",
  "statistic": "units that hold; the headline (percent of units that hold) is only for the chart",
  "min_n": {
-  "units": 24
+  "units": 25
  },
  "bars": [
   {
@@ -105,6 +105,12 @@
    "id": "G2-ADOPT-SIGTERM",
    "req": "PORT-04",
    "what": "the same after SIGTERM",
+   "p": "P0"
+  },
+  {
+   "id": "G2-NOT-OURS",
+   "req": "PORT-01",
+   "what": "llama-servers that the dashboard did not start and does not watch live through its Start, Stop, restart and crash, also one on its own port",
    "p": "P0"
   },
   {
@@ -216,6 +222,14 @@
    "before_data": "gym/series/G2.json held no point: no counted data existed",
    "reason": "launcher.py and docs/API.md have more fields, which /classic reads",
    "what": "G2-FIELDS also asks for them; grader g2-v2. No bar moved"
+  },
+  {
+   "id": "A2",
+   "at": "2026-12-24T06:34:04+00:00",
+   "by": "independent grader session",
+   "before_data": "gym/series/G2.json held no point: no counted data existed",
+   "reason": "behaviours from the server's review, told to the grader by the contract's owner without the code",
+   "what": "unit G2-NOT-OURS added; min_n is 25; grader g2-v3. No bar moved"
   }
  ]
 }

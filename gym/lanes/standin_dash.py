@@ -122,7 +122,7 @@ class Dash:
         kv = dict(self.db.execute("select k, v from kv"))
         saved = json.loads(kv.get("live", "null"))
         st, props = http_json("GET", self.base + "/props")
-        pid = listeners().get(self.cfg["router_port"]) if st == 200 else None
+        pid = listeners().get(self.cfg["router_port"]) if st == 200 and (props.get("role") == "router" or "adopts_any" in BUGS) else None
         if pid and is_llama(pid):
             self.phase, self.pid = "running", pid
         if saved:
@@ -482,7 +482,8 @@ class Dash:
         finally:
             self.applying = None
         if f:
-            self.end_lease(x, "failed", f)
+            if "leaver_stuck" not in BUGS:
+                self.end_lease(x, "failed", f)
             return 200, {"ok": False, "error": f}
         x.update(status="active", renewed=time.time())
         chk = self.readiness(prof["name"] if pr["id"] == "default" else pr["id"] + "/" + prof["name"])
@@ -840,7 +841,8 @@ class Dash:
             self.crashed()
         elif self.phase in ("stopped", "crashed") and port_open(self.cfg["router_port"]):
             pid = listeners().get(self.cfg["router_port"])
-            if is_llama(pid) and http_json("GET", self.base + "/props")[0] == 200 and self.act.acquire(blocking=False):
+            st, props = http_json("GET", self.base + "/props")
+            if is_llama(pid) and st == 200 and (props.get("role") == "router" or "adopts_any" in BUGS) and self.act.acquire(blocking=False):
                 try:
                     if self.phase in ("stopped", "crashed"):
                         self.phase, self.pid = "running", pid
@@ -1347,6 +1349,9 @@ def serve(D):
                 hit = D.resolve(str(b.get("profile")), b.get("project"))
                 if isinstance(hit, str):
                     return 200, {"ok": False, "error": hit}
+                known = ("ctx", "slots", "cache-type", "cache-type-k", "cache-type-v", "spec-type")
+                if "bench_anything" not in BUGS and any(t.get("setting") not in known or "\n" in str(t.get("value")) for t in b.get("tests") or []):
+                    return 200, {"ok": False, "error": "A speed test cannot change that setting."}
                 h = D.holder()
                 if h and not conf and not (h["project"] == b.get("project")):
                     return D.conflict(False)
@@ -1359,7 +1364,15 @@ def serve(D):
             return 404, {"ok": False, "error": "not found"}
 
         def gateway(self):
-            m = re.fullmatch(r"/gw/([^/]+)(/v1/.*)", self.path)
+            path, plain = self.path, urllib.parse.unquote(urllib.parse.unquote(self.path)).replace("\\", "/")
+            if any(x in (".", "..") for x in plain.split("/")):
+                if "gw_dotdot" not in BUGS:
+                    return self.send(400, {"ok": False, "error": "bad path"})
+                parts = []
+                for x in plain.split("/")[3:]:
+                    parts = parts[:-1] if x == ".." else parts + [x] if x != "." else parts
+                path = "/gw/" + plain.split("/")[2] + "/v1/\0" + "/" + "/".join(parts)
+            m = re.fullmatch(r"/gw/([^/]+)(/v1/.*)", path, re.S)
             if not m or not any(x["id"] == m.group(1) for x in D.projects()):
                 return self.send(404, {"ok": False, "error": "unknown project"})
             h = D.holder()
@@ -1374,7 +1387,7 @@ def serve(D):
                     raw = json.dumps(dict(d, model=mid)).encode()
             c = http.client.HTTPConnection("127.0.0.1", D.cfg["router_port"], timeout=300)
             try:
-                c.request(self.command, m.group(2), raw, {"Content-Type": "application/json"})
+                c.request(self.command, m.group(2).split("\0")[-1], raw, {"Content-Type": "application/json"})
                 box = []
                 th = threading.Thread(target=lambda: box.append(c.getresponse()), daemon=True)
                 th.start()

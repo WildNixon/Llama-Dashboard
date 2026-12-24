@@ -421,6 +421,16 @@ def call(method, url, body=None, headers=None, timeout=60):
         c.close()
 
 
+def leave(url, body, headers=None, after=0.05):
+    """Send a POST and hang up without reading the answer."""
+    u = urllib.parse.urlsplit(url)
+    data = json.dumps(body).encode()
+    head = {"Host": u.netloc, "Content-Type": "application/json", "Content-Length": str(len(data)), **(headers or {})}
+    with socket.create_connection((u.hostname, u.port), timeout=5) as s:
+        s.sendall(("POST %s HTTP/1.1\r\n%s\r\n\r\n" % (u.path, "\r\n".join("%s: %s" % x for x in head.items()))).encode() + data)
+        time.sleep(after)
+
+
 class Gen(dict):
     __getattr__ = dict.__getitem__
 
