@@ -19,7 +19,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dash_rig as R  # noqa: E402
 from dash_rig import Miss, sse, together, wait, words  # noqa: E402
 
-LANE, TITLE, GRADER_VERSION = "G3", "True numbers: every call once, honest states, nothing lost", "g3-v3"
+LANE, TITLE, GRADER_VERSION = "G3", "True numbers: every call once, honest states, nothing lost", "g3-v4"
 CTX = 1024  # alpha: one slot; beta: four slots of the same size
 INI = {"alpha": ["c = %d" % CTX, "parallel = 1"], "beta": ["c = %d" % (4 * CTX), "parallel = 4"]}
 
@@ -192,7 +192,7 @@ def activity(build):
             th = threading.Thread(target=look, daemon=True)
             th.start()
             g = w.gen("alpha", words("long" + build, 3500), 250, stream=True)  # 7 s of prompt, then 5 s of output
-            time.sleep(4)
+            time.sleep(6.5)
             stop.set()
             th.join(10)
             run.need("the long call", "eq", [200, 250], [g.status, len(g.text.split())])
@@ -237,7 +237,7 @@ def away(build):
                 sent.append({"model": model, "task": g.task, "kind": "ok", "n": 8 + i, "t1": g.t1})
         with run.unit("G3-CAUGHT-UP-" + build):
             some("seen", 3)
-            rows_settle(w, 3)
+            wait(lambda: len(w.calls()) == 3, 5, "three rows")
             w.end_dash(signal.SIGTERM)
             some("dark", 6)
             g = w.gen("beta", words("darkno", CTX + 5), 4)
@@ -247,6 +247,7 @@ def away(build):
             want, _ = truth(w, sent)
             rows = rows_settle(w, 10)
             run.check("rows that differ from the ledger after the return", "eq", [], compare(rows, want))
+            run.check("alpha's rows are oldest first over the return: its task numbers in order", "eq", sorted(r["task"] for r in rows if r["model"] == "alpha"), [r["task"] for r in rows if r["model"] == "alpha"])
             dark = {(s["model"], s["task"]) for s in sent[3:]}
             run.check("caught_up on exactly the calls that ended while it was away", "eq", sorted(dark), sorted((r["model"], r["task"]) for r in rows if r["caught_up"]))
             gap = max([abs(r["ts"] - want[(r["model"], r["task"])]["ended"]) for r in rows if (r["model"], r["task"]) in want] or [None])

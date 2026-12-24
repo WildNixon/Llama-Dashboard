@@ -19,7 +19,7 @@ import g3_true_numbers as G3  # noqa: E402
 import tiny_gguf as T  # noqa: E402
 from dash_rig import Miss, toml_project, wait, words  # noqa: E402
 
-LANE, TITLE, GRADER_VERSION = "G8", "Several engines side by side, and the lab", "g8-v4"
+LANE, TITLE, GRADER_VERSION = "G8", "Several engines side by side, and the lab", "g8-v5"
 PAIR = [{"id": "alpha", "role": "one", "ctx": G3.CTX, "slots": 1}, {"id": "beta", "role": "many", "ctx": G3.CTX, "slots": 4}]
 
 
@@ -104,7 +104,7 @@ def real(build):
             run.blocked(unit, "LLAMA_REAL_%s and LLAMA_REAL_MODEL name no files here" % build.upper())
             return
         with run.unit(unit):
-            w = run.world("real-" + build, exe=os.path.abspath(exe), models=("tiny",), star="n-gpu-layers = 0\nc = 512\nparallel = 1", start=False)
+            w = run.world("real-" + build, exe=os.path.abspath(exe), models=("tiny",), star="n-gpu-layers = 0\nc = 2048\nparallel = 1", start=False)
             os.remove(w.model_path("tiny"))
             os.symlink(os.path.abspath(model), w.model_path("tiny"))
             w.start_dash()
@@ -118,7 +118,7 @@ def real(build):
                 run.need("a call to the real server (%s)" % g.raw[:200], "eq", 200, g.status)
                 t = g.json["timings"]
                 want.append([t["prompt_n"], g.json["tokens_evaluated"] - t["prompt_n"], t["predicted_n"], "ok"])
-            g = w.gen("tiny", words("far too long", 700), 4)
+            g = w.gen("tiny", words("overlong", 2500), 4)
             run.need("a prompt over the context", "eq", 400, g.status)
             want.append([0, 0, 0, "rejected"])
             rows = G3.rows_settle(w, len(want), 10)

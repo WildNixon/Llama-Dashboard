@@ -18,7 +18,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dash_rig as R  # noqa: E402
 from dash_rig import Miss, toml_project, wait, words  # noqa: E402
 
-LANE, TITLE, GRADER_VERSION = "G5", "Overnight: recovery, awake, warnings, a true report", "g5-v4"
+LANE, TITLE, GRADER_VERSION = "G5", "Overnight: recovery, awake, warnings, a true report", "g5-v5"
 MODELS = [{"id": "alpha", "role": "writer", "ctx": 1024, "slots": 1}, {"id": "beta", "role": "grader", "ctx": 2048, "slots": 1}]
 pro = lambda models=MODELS, **k: toml_project({"main": (models, {})}, **dict({"allow_unattended": True}, **k))  # noqa: E731
 
@@ -196,7 +196,7 @@ def warnings(run):
         w.set_gpu(gpu)
         ev = wait(lambda: [e for e in info()[0][n:] if "spill" in (e["kind"] + e["text"]).lower() or "shared" in e["text"].lower()], 8, "a run event for 1400 MiB of spill")
         run.check("severity", "in", ["warning", "problem"], ev[0]["severity"])
-        wait(lambda: any("spill" in s.lower() or "shared" in s.lower() for s in info()[1]), 3, "a notice for the spill")
+        wait(lambda: any(re.search(r"1[,. ]?400|1\.4", s) or "spill" in s.lower() for s in info()[1]), 3, "a notice for the 1400 MiB of spill")
 
 
 def expected(rows):
@@ -272,7 +272,8 @@ def report(run):
         w.gen("alpha", words("f", 12), 7)
         out = lambda: [c["out_tokens"] for c in w.calls("n=5000&run=%d" % x["run_id"])]  # noqa: E731
         wait(lambda: sum(o == 7 for o in out()) >= 6, 6, "the run holds all six calls, also the two made while the dashboard was away")
-        run.check("calls of the run that follow the set-up", "eq", [7] * 6, out()[-(len(w.ledger()) - n0):])
+        run.check("the six calls once each, beside the set-up's one test generation", "eq", [1, [7] * 6], (lambda o: [len(o) - o.count(7), [x for x in o if x == 7]])(out()))
+        run.check("calls that reached the server since the lease began", "eq", 6, len(w.ledger()) - n0)
         run.check("runs of the project", "eq", [x["run_id"]], [r["id"] for r in w.fetch("/api/runs?project=day&n=10")["runs"]])
         run.check("all runs, newest first", "eq", ["day", "night"], [r["project"] for r in w.fetch("/api/runs?n=10")["runs"]])
 

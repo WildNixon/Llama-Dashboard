@@ -154,6 +154,14 @@
    "reason": "the contract's amendment 3: G3's reading of tokens_known",
    "what": "contract pinned again; the counts use G3's comparison; grader g8-v4. No bar moved",
    "contract_sha256_before": "87ea7b87750e4a9e2dd40d60558de44dc75ebffb92bc2049bd1c970dab3dfec0"
+  },
+  {
+   "id": "A4",
+   "at": "2026-12-24T05:01:09+00:00",
+   "by": "independent grader session",
+   "before_data": "gym/series/G8.json held no point: no counted data existed",
+   "reason": "real tokenizers split the lane's words into several tokens each",
+   "what": "the calls to real builds use a context of 2048 and a refused prompt of 2500 words, where it was 512 and 700; grader g8-v5. No bar moved"
   }
  ]
 }

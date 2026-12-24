@@ -79,7 +79,7 @@
   {
    "id": "G7-LOW-REUSE",
    "req": "DIAG-01",
-   "what": "low_reuse, after 16 long prompts that share nothing",
+   "what": "low_reuse, after 16 prompts of 1500 tokens that share nothing and take 10 s to read",
    "p": "P0"
   },
   {
@@ -226,6 +226,14 @@
    "before_data": "gym/series/G7.json held no point: no counted data existed",
    "reason": "G3's amendment 1, for /api/reuse",
    "what": "rows with tokens_known false are left out of the expected sums, at most one is allowed; grader g7-v3. No bar moved"
+  },
+  {
+   "id": "A3",
+   "at": "2026-12-24T04:57:55+00:00",
+   "by": "independent grader session",
+   "before_data": "gym/series/G7.json held no point: no counted data existed",
+   "reason": "first dry runs on the real program; each point is the lane's own mistake, found from the outside",
+   "what": "low_reuse is planted with 16 prompts of 1500 tokens at 2500 tok/s, where it was 900 at 20000: reading them cost no time worth a finding; grader g7-v4. No bar moved"
   }
  ]
 }

@@ -18,7 +18,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dash_rig as R  # noqa: E402
 from dash_rig import MIB, call, generate, toml_project, wait, words  # noqa: E402
 
-LANE, TITLE, GRADER_VERSION = "G7", "Diagnosis and speed: findings, probe, speed test, reuse, gateway", "g7-v3"
+LANE, TITLE, GRADER_VERSION = "G7", "Diagnosis and speed: findings, probe, speed test, reuse, gateway", "g7-v4"
 m = lambda i, ctx=1024, slots=1, **k: dict({"id": i, "ctx": ctx, "slots": slots}, **k)  # noqa: E731
 
 
@@ -119,8 +119,9 @@ def memory_causes(run):
     with run.unit("G7-CACHE-RAM"):
         appears(run, w, "cache_ram")
     with run.unit("G7-LOW-REUSE"):
+        w.set_fake(prompt_tps=2500)  # reading costs real time: 16 x 1500 tokens, 10 s of prompts
         for i in range(16):
-            w.gen("alpha", words("new%d" % i, 900), 5)
+            w.gen("alpha", words("new%d" % i, 1500), 5)
         appears(run, w, "low_reuse", "alpha")
 
 
