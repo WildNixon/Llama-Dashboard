@@ -125,20 +125,28 @@ async fn t04_t05_t06_load_and_activity() {
     );
 
     let mut readings = vec![];
-    let run = d.generate(A, 50, 1200);
-    tokio::pin!(run);
-    loop {
-        tokio::select! {
-            r = &mut run => { assert_eq!(r.0, 200); break }
-            () = tokio::time::sleep(Duration::from_millis(100)) => {
-                let m = d.model(A).await;
-                let (st, slot) = (&m["stats"], &m["stats"]["slots"][0]);
-                if st["busy"] == 1 {
-                    let number = |v: &Value| v.as_f64().unwrap();
-                    readings.push((m["activity"].as_str().unwrap().to_string(), number(&st["tps_live"]),
-                        number(&slot["decoded"]), number(&slot["ctx_used"])));
+    // One call takes 3 s. A test machine that pauses for a while may miss most of one, so there can be a second and third.
+    for _ in 0..3 {
+        let run = d.generate(A, 50, 1200);
+        tokio::pin!(run);
+        loop {
+            tokio::select! {
+                r = &mut run => { assert_eq!(r.0, 200); break }
+                () = tokio::time::sleep(Duration::from_millis(100)) => {
+                    let m = d.model(A).await;
+                    let st = &m["stats"];
+                    if st["busy"] == 1 {
+                        // Not always the first: a later call may get another slot.
+                        let slot = st["slots"].as_array().unwrap().iter().find(|s| s["busy"] == true).unwrap();
+                        let number = |v: &Value| v.as_f64().unwrap();
+                        readings.push((m["activity"].as_str().unwrap().to_string(), number(&st["tps_live"]),
+                            number(&slot["decoded"]), number(&slot["ctx_used"])));
+                    }
                 }
             }
+        }
+        if readings.len() > 5 {
+            break;
         }
     }
     assert!(readings.len() > 5, "never seen busy: {readings:?}");
