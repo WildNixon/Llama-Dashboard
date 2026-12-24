@@ -1,0 +1,502 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Llama dashboard</title>
+<style>
+:root{
+  --bg:#f4f5f7; --panel:#fff; --line:#dfe2e8; --text:#1c2230; --dim:#667085;
+  --accent:#2f6fed; --ok:#17885a; --warn:#b76e00; --bad:#c9372c; --idle:#98a2b3;
+  --track:#e7eaf0; --mono:ui-monospace,Consolas,"Cascadia Mono",monospace;
+}
+@media (prefers-color-scheme:dark){:root{
+  --bg:#111418; --panel:#1a1e25; --line:#2b313c; --text:#e6e9ef; --dim:#98a2b3;
+  --accent:#6b9bff; --ok:#3ecf8e; --warn:#f0a93b; --bad:#ff6b5e; --idle:#5d6675; --track:#2a303a;
+}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,"Segoe UI",sans-serif}
+header{position:sticky;top:0;z-index:5;background:var(--panel);border-bottom:1px solid var(--line);
+  padding:12px 20px;display:flex;flex-wrap:wrap;gap:14px 24px;align-items:center}
+h1{font-size:16px;margin:0;font-weight:650}
+h2{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--dim);margin:0 0 10px;font-weight:600}
+main{padding:18px 20px 40px;display:grid;gap:18px;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);max-width:1500px;margin:0 auto}
+@media (max-width:1000px){main{grid-template-columns:minmax(0,1fr)}}
+section{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 16px;min-width:0}
+.wide{grid-column:1/-1}
+.pill{display:inline-flex;align-items:center;gap:7px;padding:3px 10px;border-radius:999px;font-weight:600;
+  font-size:12.5px;border:1px solid var(--line);white-space:nowrap}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--idle);flex:none}
+.s-running .dot,.s-loaded .dot,.s-up .dot{background:var(--ok)}
+.s-starting .dot,.s-stopping .dot,.s-loading .dot,.s-unloading .dot{background:var(--warn);animation:blink 1s infinite}
+.s-crashed .dot,.s-failed .dot,.s-offline .dot{background:var(--bad)}
+.s-busy .dot{background:var(--accent);animation:blink .7s infinite}
+@keyframes blink{50%{opacity:.25}}
+button{font:inherit;font-weight:600;padding:5px 12px;border-radius:7px;border:1px solid var(--line);
+  background:var(--panel);color:var(--text);cursor:pointer;white-space:nowrap}
+button:hover:not(:disabled){border-color:var(--accent);color:var(--accent)}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+button.primary:hover:not(:disabled){filter:brightness(1.1);color:#fff}
+button.danger:hover:not(:disabled){border-color:var(--bad);color:var(--bad)}
+button:disabled{opacity:.45;cursor:default}
+.grow{flex:1}
+.dim{color:var(--dim)} .mono{font-family:var(--mono);font-size:12.5px}
+.gpu{display:flex;gap:14px;align-items:center;font-size:13px}
+.bar{height:8px;border-radius:5px;background:var(--track);overflow:hidden;min-width:60px}
+.bar>i{display:block;height:100%;background:var(--accent);border-radius:5px;transition:width .4s}
+.bar.hot>i{background:var(--bad)}
+.gpu .bar{width:160px}
+#banner{display:none;margin:14px 20px 0;padding:10px 14px;border-radius:8px;border:1px solid var(--bad);
+  color:var(--bad);background:color-mix(in srgb,var(--bad) 9%,var(--panel));font-weight:600;white-space:pre-wrap}
+#banner.show{display:block}
+#banner.info{border-color:var(--accent);color:var(--text);background:color-mix(in srgb,var(--accent) 9%,var(--panel));font-weight:500}
+table{width:100%;border-collapse:collapse}
+td,th{padding:7px 8px;text-align:left;border-top:1px solid var(--line);vertical-align:middle}
+th{font-size:12px;color:var(--dim);font-weight:600;border-top:none;padding-top:0}
+td.num,th.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+td.name{overflow-wrap:anywhere;font-weight:600;min-width:180px}
+td.act{text-align:right;white-space:nowrap}
+.tag{font-size:11px;font-weight:600;color:var(--dim);border:1px solid var(--line);border-radius:4px;padding:0 5px;margin-left:6px}
+.cards{display:grid;gap:10px;grid-template-columns:repeat(auto-fill,minmax(380px,1fr))}
+.card{border:1px solid var(--line);border-radius:8px;padding:10px 12px}
+.card h3{margin:0 0 6px;font-size:14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;word-break:break-all}
+.stats{display:flex;flex-wrap:wrap;gap:4px 18px;font-size:13px;margin-bottom:8px}
+.stats b{font-variant-numeric:tabular-nums}
+.slot{display:grid;grid-template-columns:54px 92px minmax(60px,1fr) auto;gap:10px;align-items:center;font-size:12.5px;padding:2px 0}
+.slot .st{font-weight:600} .slot.busy .st{color:var(--accent)} .slot.idle .st{color:var(--dim)}
+.empty{color:var(--dim);padding:6px 0}
+#log{font-family:var(--mono);font-size:12px;line-height:1.4;white-space:pre-wrap;word-break:break-all;
+  max-height:300px;overflow:auto;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px;margin:0}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.head{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px}
+.head h2{margin:0}
+select{font:inherit;padding:5px 8px;border-radius:7px;border:1px solid var(--line);background:var(--panel);color:var(--text);max-width:100%}
+.good{color:var(--ok);font-weight:600} .warn{color:var(--warn)} .bad{color:var(--bad);font-weight:600}
+#check ul{margin:6px 0 0;padding-left:18px}
+tr.editor td{background:var(--bg);border-top:none}
+.edit{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;padding:4px 0}
+.edit label{display:flex;gap:6px;align-items:center;font-weight:600;font-size:13px}
+.edit input{font:inherit;width:96px;padding:5px 8px;border-radius:7px;border:1px solid var(--line);background:var(--panel);color:var(--text)}
+tr.defaults td{font-style:italic}
+</style>
+</head>
+<body>
+<header>
+  <h1>Llama dashboard</h1>
+  <span id="server-pill" class="pill s-stopped"><span class="dot"></span><span id="server-state">connecting</span></span>
+  <button id="btn-start" class="primary" data-act="start">Start server</button>
+  <button id="btn-stop" class="danger" data-act="stop">Stop server</button>
+  <span id="server-info" class="dim mono"></span>
+  <span class="grow"></span>
+  <div id="gpu" class="gpu"></div>
+</header>
+<div id="banner" role="alert"></div>
+<main>
+  <section class="wide">
+    <div class="head">
+      <h2>Test profiles</h2>
+      <div class="row">
+        <select id="profile-select" aria-label="Profile"></select>
+        <button id="btn-apply" class="primary" data-act="apply" title="Start the server with this profile's settings and load its models">Set up</button>
+        <button id="btn-check" data-act="check" title="Check the loaded models against the profile. Changes nothing.">Check</button>
+      </div>
+    </div>
+    <div id="profile-desc" class="dim"></div>
+    <div id="check"></div>
+  </section>
+  <section class="wide">
+    <div class="head">
+      <h2>Models</h2>
+      <div class="row">
+        <button id="btn-rescan" data-act="rescan" title="Add new .gguf files from the models folder to models.ini">Rescan folder</button>
+        <button id="btn-unload-all" class="danger" data-act="unload-all">Unload all</button>
+      </div>
+    </div>
+    <table>
+      <thead><tr><th>Model</th><th class="num">Size</th><th class="num" title="Context per request, in tokens">Context</th><th class="num" title="How many requests the model can serve at once">Slots</th><th>Status</th><th></th></tr></thead>
+      <tbody id="models"></tbody>
+    </table>
+    <datalist id="ctx-choices"><option value="2048"><option value="4096"><option value="8192"><option value="16384">
+      <option value="32768"><option value="65536"><option value="131072"></datalist>
+    <div id="models-empty" class="empty" hidden>No models found. Check models_dir in config.json.</div>
+  </section>
+  <section class="wide">
+    <h2>Running now</h2>
+    <div id="running" class="cards"></div>
+  </section>
+  <section class="wide">
+    <h2>Shiro servers (watched ports)</h2>
+    <table>
+      <thead><tr><th>Port</th><th>Name</th><th>Status</th><th>Model</th><th>Activity</th><th></th></tr></thead>
+      <tbody id="watched"></tbody>
+    </table>
+  </section>
+  <section class="wide">
+    <h2>Recent calls</h2>
+    <table>
+      <thead><tr><th>Time</th><th>Model</th><th class="num">Prompt tokens</th><th class="num">Prompt s</th>
+        <th class="num">Output tokens</th><th class="num">Output s</th><th class="num">Total s</th><th class="num">tok/s</th></tr></thead>
+      <tbody id="calls"></tbody>
+    </table>
+    <div id="calls-empty" class="empty">No finished calls yet. Full history: logs\calls.jsonl</div>
+  </section>
+  <section class="wide">
+    <h2>Server log</h2>
+    <pre id="log"></pre>
+  </section>
+</main>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const busy = new Set();          // action keys in flight
+let state = null, offline = false, lastError = "", errorUntil = 0, noteIsInfo = false;
+const modelRows = new Map(), watchRows = new Map();
+
+function fmtSize(b){ return b == null ? "missing" : (b/1073741824).toFixed(2) + " GB"; }
+function fmtUptime(s){ if(s == null) return ""; const h=Math.floor(s/3600), m=Math.floor(s%3600/60);
+  return h ? `${h}h ${m}m` : m ? `${m}m ${s%60}s` : `${s}s`; }
+function setHTML(el, html){ if(el.__h !== html){ el.innerHTML = html; el.__h = html; } }
+function setText(el, t){ if(el.textContent !== t) el.textContent = t; }
+function setPill(el, cls, text){
+  const c = "pill s-" + cls; if(el.className !== c) el.className = c;
+  setHTML(el, `<span class="dot"></span><span>${esc(text)}</span>`);
+}
+
+async function post(path, body){
+  const r = await fetch(path, {method:"POST", headers:{"Content-Type":"application/json","X-Llama-Dash":"1"},
+                               body: JSON.stringify(body || {})});
+  return r.json();
+}
+function showError(msg, info){ lastError = msg; noteIsInfo = !!info; errorUntil = Date.now() + (info ? 6000 : 12000); render(); }
+
+async function act(key, path, body){
+  if(busy.has(key)) return;
+  busy.add(key); render();
+  try{
+    const r = await post(path, body);
+    if(!r.ok) showError(r.error + (r.log ? "\n" + r.log.slice(-6).join("\n") : ""));
+    else if(r.note) showError(r.note, true);
+    else if(path.endsWith("/rescan")) showError(r.added.length ? "Added: " + r.added.join(", ") : "No new model files found.", true);
+  }catch(e){ showError("The launcher did not answer. Is launcher.py still running?"); }
+  busy.delete(key);
+  await refresh();
+}
+
+document.addEventListener("click", ev => {
+  const b = ev.target.closest("button[data-act]"); if(!b || b.disabled) return;
+  const a = b.dataset.act, m = b.dataset.model, p = b.dataset.port;
+  if(a === "start") act("server", "/api/server/start");
+  else if(a === "stop") act("server", "/api/server/stop");
+  else if(a === "load") act("m:" + m, "/api/models/load", {model:m});
+  else if(a === "unload") act("m:" + m, "/api/models/unload", {model:m});
+  else if(a === "unload-all") act("unload-all", "/api/models/unload-all");
+  else if(a === "rescan") act("rescan", "/api/models/rescan");
+  else if(a === "apply"){ const n = $("profile-select").value; if(n) act("profile", "/api/profile/apply", {name:n}); }
+  else if(a === "check") checkProfile();
+  else if(a === "edit") openEditor(b.dataset.model);
+  else if(a === "edit-cancel") closeEditor();
+  else if(a === "edit-save") saveSettings();
+  else if(a === "stop-port") act("p:" + p, "/api/watched/stop", {port:Number(p)});
+});
+
+async function refresh(){
+  try{
+    const r = await fetch("/api/state", {cache:"no-store"});
+    state = await r.json(); offline = false;
+  }catch(e){ offline = true; }
+  render();
+}
+
+function renderHeader(){
+  const s = state.server, ph = offline ? "offline" : s.phase;
+  const label = {offline:"launcher offline", stopped:"stopped", starting:"starting", running:"running",
+                 stopping:"stopping", crashed:"stopped unexpectedly"}[ph] || ph;
+  setPill($("server-pill"), ph, label);
+  $("server-pill").dataset.phase = ph;
+  const act = busy.has("server");
+  $("btn-start").disabled = offline || act || !["stopped","crashed"].includes(s.phase);
+  $("btn-stop").disabled = offline || act || !["running","crashed"].includes(s.phase) || (s.phase==="crashed" && !s.pid);
+  $("btn-start").hidden = s.phase === "running" || s.phase === "stopping";
+  $("btn-stop").hidden = !$("btn-start").hidden ? true : false;
+  const loaded = state.models.filter(m => m.status === "loaded").length;
+  setText($("server-info"), s.phase === "running"
+    ? `${s.url}  pid ${s.pid}  ${loaded}/${s.models_max} loaded${s.uptime != null ? "  up " + fmtUptime(s.uptime) : ""}` : "");
+  const g = (state.gpu || [])[0];
+  setHTML($("gpu"), g ? (() => {
+    const pct = g.total_mib ? Math.round(100 * g.used_mib / g.total_mib) : 0;
+    return `<span class="dim">${esc(g.name.replace("NVIDIA GeForce ",""))}</span>
+      <span>VRAM <b id="vram">${(g.used_mib/1024).toFixed(1)} / ${(g.total_mib/1024).toFixed(1)} GB</b></span>
+      <span class="bar ${pct>90?"hot":""}"><i style="width:${pct}%"></i></span>
+      <span>${g.util ?? "?"}%</span><span>${g.temp ?? "?"}°C</span>`; })()
+    : `<span class="dim">GPU stats unavailable</span>`);
+  const msgs = [];
+  if(offline) msgs.push("Launcher offline. Run start_dashboard.bat, then this page reconnects by itself.");
+  else if(s.phase === "crashed" && s.message) msgs.push(s.message + " See the log below, then press Start server.");
+  else if(s.phase === "running" && s.responsive === false) msgs.push("The server process is running but not answering.");
+  const note = lastError && Date.now() < errorUntil;
+  if(note) msgs.push(lastError);
+  $("banner").classList.toggle("info", !!note && noteIsInfo && msgs.length === 1);
+  const b = $("banner"); setText(b, msgs.join("\n")); b.classList.toggle("show", msgs.length > 0);
+}
+
+let editing = null;               // model id ("*" for defaults) whose settings are open
+const editor = document.createElement("tr");
+editor.className = "editor";
+const ed = id => editor.querySelector("#" + id);   // works before the editor is on the page
+editor.innerHTML = `<td colspan="6"><div class="edit">
+  <label>Context per request <input id="ed-ctx" type="number" min="512" max="262144" step="512" list="ctx-choices"></label>
+  <label>Slots <select id="ed-slots"><option value="auto">auto (4, shared)</option>
+    <option>1</option><option>2</option><option>3</option><option>4</option><option>6</option><option>8</option></select></label>
+  <span id="ed-hint" class="dim"></span><span class="grow"></span>
+  <button class="primary" data-act="edit-save">Save</button><button data-act="edit-cancel">Cancel</button>
+</div></td>`;
+editor.addEventListener("input", editorHint);
+editor.addEventListener("keydown", e => { if(e.key === "Enter") saveSettings(); if(e.key === "Escape") closeEditor(); });
+
+function settingsOf(id){
+  if(id === "*") return state.defaults || {};
+  const m = state.models.find(x => x.id === id) || {};
+  return {ctx: m.ctx, slots: m.slots_conf};
+}
+function openEditor(id){
+  editing = id;
+  const c = settingsOf(id);
+  ed("ed-ctx").value = c.ctx || 8192;
+  ed("ed-slots").value = c.slots ? String(c.slots) : "auto";
+  if(![...ed("ed-slots").options].some(o => o.value === ed("ed-slots").value)){
+    ed("ed-slots").insertAdjacentHTML("beforeend", `<option>${c.slots}</option>`); ed("ed-slots").value = String(c.slots);
+  }
+  render(); editorHint(); ed("ed-ctx").focus(); ed("ed-ctx").select();
+}
+function closeEditor(){ editing = null; editor.remove(); render(); }
+function editorHint(){
+  const ctx = parseInt(ed("ed-ctx").value, 10), sl = ed("ed-slots").value;
+  const m = state && state.models.find(x => x.id === editing);
+  const loaded = m && (m.status === "loaded" || m.status === "loading");
+  const total = sl === "auto" ? ctx : ctx * parseInt(sl, 10);
+  setText(ed("ed-hint"), !ctx ? "" : (sl === "auto"
+      ? `4 slots sharing ${total.toLocaleString()} tokens.`
+      : `${sl} × ${ctx.toLocaleString()} = ${total.toLocaleString()} tokens of memory.`)
+    + (editing === "*" ? " Applies to models without their own setting." : "")
+    + (loaded ? " Saving reloads this model." : ""));
+}
+async function saveSettings(){
+  const id = editing; if(!id || busy.has("set:" + id)) return;
+  const ctx = parseInt(ed("ed-ctx").value, 10), sl = ed("ed-slots").value;
+  if(!(ctx >= 512 && ctx <= 262144)){ showError("Context must be a whole number from 512 to 262144."); return; }
+  busy.add("set:" + id); render();
+  try{
+    const r = await post("/api/models/settings", {model:id, ctx, slots: sl === "auto" ? "auto" : parseInt(sl, 10)});
+    if(!r.ok) showError(r.error);
+    else{
+      const what = id === "*" ? "Defaults" : id;
+      const msg = [`${what}: context ${ctx.toLocaleString()} per request, ${sl === "auto" ? "auto" : sl} slot${sl === "1" ? "" : "s"}.`];
+      if(r.reloaded && r.reloaded.length) msg.push("Reloaded " + r.reloaded.join(", ") + ".");
+      else if(r.applied === false) msg.push("Used the next time the server starts.");
+      if(r.note) msg.push(r.note);
+      showError(msg.join(" "), true);
+      editing = null; editor.remove();
+    }
+  }catch(e){ showError("The launcher did not answer. Is launcher.py still running?"); }
+  busy.delete("set:" + id);
+  await refresh();
+}
+function fmtSlots(n){ return n ? String(n) : "auto"; }
+
+function makeRow(id){
+  const tr = document.createElement("tr");
+  tr.dataset.model = id;
+  tr.innerHTML = `<td class="name"></td><td class="num"></td><td class="num ctx"></td><td class="num slots"></td><td><span class="pill"></span></td>
+    <td class="act"><button data-act="edit" data-model="${esc(id)}" title="Set context size and slots">Settings</button>
+      <button class="lu" data-model="${esc(id)}"></button></td>`;
+  return {tr, name:tr.children[0], size:tr.children[1], ctx:tr.children[2], slots:tr.children[3],
+          pill:tr.querySelector(".pill"), edit:tr.querySelector("[data-act=edit]"), btn:tr.querySelector(".lu")};
+}
+
+function renderModels(){
+  const tb = $("models"), running = !offline && state.server.phase === "running";
+  const seen = new Set(["*"]);
+  let i = 0;
+  const place = el => { if(tb.children[i] !== el) tb.insertBefore(el, tb.children[i] || null); i++; };
+  // defaults row
+  let d = modelRows.get("*");
+  if(!d){ d = makeRow("*"); d.tr.classList.add("defaults"); d.btn.remove(); d.pill.remove();
+          setText(d.name, "All models (default)"); modelRows.set("*", d); }
+  place(d.tr);
+  const def = state.defaults || {};
+  setText(d.ctx, def.ctx ? def.ctx.toLocaleString() : "?"); setText(d.slots, fmtSlots(def.slots));
+  d.edit.disabled = offline || busy.has("set:*");
+  if(editing === "*") place(editor);
+  state.models.forEach(m => {
+    seen.add(m.id);
+    let row = modelRows.get(m.id);
+    if(!row){ row = makeRow(m.id); modelRows.set(m.id, row); }
+    place(row.tr);
+    if(editing === m.id) place(editor);
+    setHTML(row.name, esc(m.id) + (m.vision ? '<span class="tag">vision</span>' : ""));
+    setText(row.size, fmtSize(m.size));
+    setText(row.ctx, m.ctx ? m.ctx.toLocaleString() : "?");
+    setText(row.slots, fmtSlots(m.slots_conf));
+    const st = m.status, busyNow = m.stats && m.stats.busy > 0;
+    const text = st === "failed" ? `failed (exit ${m.exit_code ?? "?"})` : st === "loaded" && busyNow ? "generating" : st;
+    setPill(row.pill, st === "loaded" && busyNow ? "busy" : st, busy.has("set:" + m.id) ? "applying" : text);
+    row.tr.dataset.status = st;
+    const unloadable = st === "loaded" || st === "loading";
+    setText(row.btn, unloadable ? "Unload" : st === "unloading" ? "Unloading" : "Load");
+    row.btn.dataset.act = unloadable ? "unload" : "load";
+    row.btn.className = "lu" + (unloadable ? " danger" : "");
+    row.btn.disabled = !running || busy.has("m:" + m.id) || busy.has("set:" + m.id) || st === "unloading" || m.missing;
+    row.btn.title = m.missing ? "The model file is missing" : !running ? "Start the server first" : "";
+    row.edit.disabled = offline || busy.has("set:" + m.id) || st === "loading" || st === "unloading";
+  });
+  if(editing && !seen.has(editing)) closeEditor();
+  for(const [id, row] of modelRows) if(!seen.has(id)){ row.tr.remove(); modelRows.delete(id); }
+  $("models-empty").hidden = state.models.length > 0;
+  const any = state.models.some(m => m.status === "loaded" || m.status === "loading");
+  $("btn-unload-all").disabled = !running || !any || busy.has("unload-all");
+  $("btn-rescan").disabled = offline || busy.has("rescan");
+}
+
+function slotsHTML(st){
+  if(!st) return `<div class="empty">No activity data.</div>`;
+  if(!st.slots_ok) return `<div class="empty">Slot details are not available from this server.</div>`;
+  return st.slots.map(s => {
+    const pct = s.n_ctx ? Math.round(100 * s.ctx_used / s.n_ctx) : 0;
+    return `<div class="slot ${s.busy ? "busy" : "idle"}">
+      <span class="dim">slot ${s.id}</span>
+      <span class="st">${s.busy ? "generating" : "idle"}</span>
+      <span class="bar ${pct>90?"hot":""}" title="context used"><i style="width:${pct}%"></i></span>
+      <span class="mono dim">${s.busy ? `${s.decoded} tok · ${s.tps} tok/s · ` : ""}ctx ${s.ctx_used}/${s.n_ctx}</span>
+    </div>`; }).join("");
+}
+function statsHTML(st){
+  if(!st) return "";
+  return `<div class="stats">
+    <span>Now <b>${st.busy ? st.tps_live + " tok/s" : "idle"}</b></span>
+    <span>Last avg <b>${st.tps_avg} tok/s</b></span>
+    <span>Busy slots <b>${st.busy}/${st.slots.length}</b></span>
+    ${st.deferred ? `<span>Queued <b>${st.deferred}</b></span>` : ""}
+    <span class="dim">in ${st.tokens_in.toLocaleString()} · out ${st.tokens_out.toLocaleString()} tokens</span>
+  </div>`;
+}
+
+function renderRunning(){
+  const live = offline ? [] : state.models.filter(m => ["loaded","loading","unloading"].includes(m.status));
+  if(!live.length){
+    setHTML($("running"), `<div class="empty">${!offline && state.server.phase === "running"
+      ? "No model is loaded. Press Load on a model." : "The server is not running."}</div>`);
+    return;
+  }
+  setHTML($("running"), live.map(m => {
+    const st = m.stats, gen = st && st.busy > 0;
+    const cls = m.status === "loaded" ? (gen ? "busy" : "loaded") : m.status;
+    const label = m.status === "loaded" ? (gen ? "generating" : "idle") : m.status;
+    return `<div class="card" data-model="${esc(m.id)}" data-busy="${gen ? 1 : 0}">
+      <h3>${esc(m.id)} <span class="pill s-${cls}"><span class="dot"></span><span>${label}</span></span>
+        ${m.ctx ? `<span class="dim mono">ctx ${m.ctx} · ${fmtSlots(m.slots_conf)} slot${m.slots_conf === 1 ? "" : "s"}</span>` : ""}</h3>
+      ${m.status === "loaded" ? statsHTML(st) + slotsHTML(st) : `<div class="empty">${m.status === "loading" ? "Loading into memory…" : "Unloading…"}</div>`}
+    </div>`; }).join(""));
+}
+
+function renderWatched(){
+  const tb = $("watched");
+  (offline ? [] : state.watched).forEach((w, i) => {
+    let row = watchRows.get(w.port);
+    if(!row){
+      const tr = document.createElement("tr");
+      tr.dataset.port = w.port;
+      tr.innerHTML = `<td class="mono"></td><td></td><td><span class="pill"></span></td><td class="name"></td><td></td>
+        <td class="act"><button class="danger" data-act="stop-port" data-port="${w.port}">Stop</button></td>`;
+      const c = tr.children;
+      row = {tr, port:c[0], name:c[1], pill:tr.querySelector(".pill"), model:c[3], actv:c[4], btn:tr.querySelector("button")};
+      watchRows.set(w.port, row);
+    }
+    if(tb.children[i] !== row.tr) tb.insertBefore(row.tr, tb.children[i] || null);
+    setText(row.port, String(w.port)); setText(row.name, w.name || "");
+    const st = w.stats, gen = st && st.busy > 0;
+    setPill(row.pill, !w.up ? "stopped" : !w.llama ? "failed" : gen ? "busy" : "up",
+            !w.up ? "off" : !w.llama ? "other program" : gen ? "generating" : "idle");
+    row.tr.dataset.up = w.up ? 1 : 0;
+    setText(row.model, w.model || w.note || "");
+    setText(row.actv, !w.up || !w.llama || !st ? "" :
+      gen ? `${st.busy}/${st.slots.length} slots busy · ${st.tps_live} tok/s`
+          : st.slots_ok ? `${st.slots.length} slots idle${st.tps_avg ? " · last avg " + st.tps_avg + " tok/s" : ""}` : "");
+    row.btn.hidden = !(w.up && w.llama);
+    row.btn.disabled = busy.has("p:" + w.port);
+  });
+}
+
+async function checkProfile(){
+  if(busy.has("profile")) return;
+  busy.add("profile"); render();
+  try{ await fetch("/api/profile/ready?name=" + encodeURIComponent($("profile-select").value), {cache:"no-store"}); }
+  catch(e){ showError("The launcher did not answer."); }
+  busy.delete("profile"); await refresh();
+}
+
+function renderProfiles(){
+  const p = state.profile || {names:[]}, sel = $("profile-select");
+  const key = JSON.stringify(p.names.map(x => x.name));
+  if(sel.__k !== key){
+    const keep = sel.value;
+    sel.innerHTML = p.names.map(x => `<option value="${esc(x.name)}">${esc(x.name)}</option>`).join("");
+    sel.__k = key;
+    if(p.names.some(x => x.name === keep)) sel.value = keep; else if(p.active) sel.value = p.active;
+  }
+  const cur = p.names.find(x => x.name === sel.value);
+  const working = busy.has("profile") || !!p.applying;
+  $("btn-apply").disabled = offline || working || !cur || busy.has("server");
+  $("btn-check").disabled = offline || working || !cur;
+  setText($("btn-apply"), p.applying ? "Setting up…" : "Set up");
+  setHTML($("profile-desc"), !p.names.length ? "No profiles yet. Add them to profiles.json."
+    : esc(cur ? cur.description : "") + (p.active ? ` <span class="tag">set up now: ${esc(p.active)}</span>` : ""));
+  const c = p.check;
+  if(!c || offline){ setHTML($("check"), ""); return; }
+  const rows = (c.models || []).map(m => `<tr><td class="name">${esc(m.id)}${m.role ? `<span class="tag">${esc(m.role)}</span>` : ""}</td>
+    <td>${esc(m.status)}</td>
+    <td class="num">${m.ctx ?? "?"}${m.ctx_asked ? " / " + m.ctx_asked : ""}</td>
+    <td class="num">${m.slots ?? "?"}${m.slots_asked ? " / " + m.slots_asked : ""}</td>
+    <td class="num">${m.vram_dedicated_mib != null ? (m.vram_dedicated_mib/1024).toFixed(1) + " GB" : "?"}</td>
+    <td class="num">${m.vram_shared_mib != null ? m.vram_shared_mib + " MiB" : "?"}</td></tr>`).join("");
+  const list = (items, cls) => items.length ? `<ul class="${cls}">${items.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : "";
+  setHTML($("check"), `<p id="check-verdict" data-ready="${c.ready ? 1 : 0}" style="margin:10px 0 6px">
+      <span class="${c.ready ? "good" : "bad"}">${esc(c.profile)}: ${c.ready ? "ready" : "not ready"}</span>
+      <span class="dim"> · checked ${esc(c.time)}${c.gpu ? " · " + (c.gpu.free_mib/1024).toFixed(1) + " GB VRAM free" : ""}</span></p>
+    ${rows ? `<table><thead><tr><th>Model</th><th>Status</th><th class="num">Context (real / asked)</th>
+      <th class="num">Slots (real / asked)</th><th class="num">VRAM on card</th><th class="num">Spilled to system memory</th></tr></thead>
+      <tbody>${rows}</tbody></table>` : ""}
+    ${list(c.problems || [], "bad")}${list(c.warnings || [], "warn")}`);
+}
+
+function renderCalls(){
+  const calls = (state.calls || []).slice().reverse();
+  $("calls-empty").hidden = calls.length > 0;
+  setHTML($("calls"), calls.map(c => `<tr><td class="mono">${esc((c.time || "").replace("T"," "))}</td><td class="name">${esc(c.model)}</td>
+    <td class="num">${c.prompt_tokens}</td><td class="num">${c.prompt_s.toFixed(2)}</td>
+    <td class="num">${c.out_tokens}</td><td class="num">${c.gen_s.toFixed(2)}</td>
+    <td class="num">${c.total_s.toFixed(2)}</td><td class="num">${c.gen_tps ?? ""}</td></tr>`).join(""));
+}
+
+function renderLog(){
+  const el = $("log"), text = (state.log || []).join("\n");
+  if(el.__t === text) return;
+  const stick = el.scrollTop + el.clientHeight >= el.scrollHeight - 30;
+  el.textContent = text; el.__t = text;
+  if(stick) el.scrollTop = el.scrollHeight;
+}
+
+function render(){
+  if(!state){
+    if(offline){ const b = $("banner"); b.textContent = "Launcher offline. Run start_dashboard.bat."; b.classList.add("show");
+      setPill($("server-pill"), "offline", "launcher offline"); $("btn-start").disabled = $("btn-stop").disabled = true; }
+    return;
+  }
+  if(!state.ready) return;
+  renderHeader(); renderProfiles(); renderModels(); renderRunning(); renderWatched(); renderCalls(); renderLog();
+}
+
+(async function loop(){ await refresh(); setTimeout(loop, 1000); })();
+</script>
+</body>
+</html>

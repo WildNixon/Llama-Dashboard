@@ -1,0 +1,25 @@
+{
+  "server_exe": "D:\\Shiro\\llm\\llamacpp-cuda\\llama-server.exe",
+  "models_dir": "D:\\Shiro\\llm\\models",
+  "host": "127.0.0.1",
+  "router_port": 8080,
+  "dashboard_port": 8780,
+  "models_max": 2,
+  "default_ctx": 8192,
+  "default_gpu_layers": 99,
+  "extra_args": [],
+  "watch_ports": [
+    8090,
+    8091,
+    8092,
+    8093,
+    8094
+  ],
+  "watch_names": {
+    "8090": "phi",
+    "8091": "magmell",
+    "8092": "gemma",
+    "8093": "qwen4b",
+    "8094": "llama8b"
+  }
+}
