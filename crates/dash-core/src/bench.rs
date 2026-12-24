@@ -61,7 +61,8 @@ struct Measured {
     texts: Vec<String>,
 }
 
-type Variant = (Option<BenchChange>, ProfileModel);
+/// What is changed, and the model with it, or why it cannot be measured.
+type Variant = (Option<BenchChange>, Result<ProfileModel, String>);
 
 fn describe(c: Option<&BenchChange>) -> String {
     c.map_or("the profile as it is".into(), |c| {
@@ -84,12 +85,15 @@ impl App {
             .into());
         };
         let tests = match a.tests {
-            Some(t) if !t.is_empty() => t,
-            _ => rules::default_tests(&base),
+            Some(t) if !t.is_empty() => t.into_iter().map(|c| (c, None)).collect(),
+            _ => rules::default_tests(&self.as_started(&base, &t)),
         };
-        let mut variants: Vec<Variant> = vec![(None, base.clone())];
-        for c in tests {
-            let m = rules::apply(&base, &c).map_err(|e| format!("{e:#}"))?;
+        let mut variants: Vec<Variant> = vec![(None, Ok(base.clone()))];
+        for (c, why_not) in tests {
+            let m = match why_not {
+                Some(e) => Err(e),
+                None => Ok(rules::apply(&base, &c).map_err(|e| format!("{e:#}"))?),
+            };
             variants.push((Some(c), m));
         }
         self.blocked(&t).await?;
@@ -142,6 +146,25 @@ impl App {
             app.bench_over(r);
         });
         Ok(bench)
+    }
+
+    /// The model with what the profile leaves open filled in from where the server takes it.
+    fn as_started(&self, m: &ProfileModel, t: &Target) -> ProfileModel {
+        let mut m = m.clone();
+        let ini = self.ini().ok();
+        let own = ini
+            .as_ref()
+            .and_then(|i| i.models().into_iter().find(|k| k.id == m.id));
+        if m.ctx.is_none() {
+            let own = own.map(|k| k.settings).unwrap_or_default();
+            let all = ini.map(|i| i.defaults()).unwrap_or_default();
+            m.ctx = own.ctx.or(all.ctx);
+            m.slots = m.slots.or(own.slots).or(all.slots);
+        }
+        for (k, v) in &t.profile.flags {
+            m.flags.entry(k.clone()).or_insert_with(|| v.clone());
+        }
+        m
     }
 
     pub fn bench_last(&self) -> Option<Bench> {
@@ -274,7 +297,10 @@ impl App {
         let mut first: Option<Vec<String>> = None;
         for (i, (change, model)) in variants.into_iter().enumerate() {
             self.bench_step(&format!("Testing {}", describe(change.as_ref())));
-            let done = self.measure(t, &model, change.clone(), how, before).await;
+            let done = match model {
+                Ok(m) => self.measure(t, &m, change.clone(), how, before).await,
+                Err(why) => Err(why.into()),
+            };
             let result = match (done, &first) {
                 (Ok(m), None) => {
                     first = Some(m.texts);
@@ -284,8 +310,16 @@ impl App {
                     same_output: Some(m.texts == *base),
                     ..m.result
                 },
-                // Without the baseline there is nothing to compare with.
-                (Err(f), None) => return Err(f),
+                // Without the baseline there is nothing to compare with. Its result says why.
+                (Err(f), None) => {
+                    if let Some(b) = &mut self.live().bench {
+                        b.results.push(BenchResult {
+                            error: Some(f.error.clone()),
+                            ..BenchResult::default()
+                        });
+                    }
+                    return Err(f);
+                }
                 (Err(f), Some(_)) => BenchResult {
                     change,
                     error: Some(f.error),

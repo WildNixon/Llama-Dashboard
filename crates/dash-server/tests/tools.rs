@@ -224,3 +224,48 @@ async fn a_speed_test_from_a_stopped_server_leaves_it_stopped() {
     assert_eq!(b["results"].as_array().unwrap().len(), 2);
     assert_eq!(d.state().await["server"]["phase"], "stopped");
 }
+
+/// Five results also when the profile has some of the settings already or leaves the context open.
+#[tokio::test]
+async fn a_speed_test_leaves_no_setting_out() {
+    let d = Dash::new(json!({})).await;
+    d.write(
+        "projects/one.toml",
+        &format!(
+            "name = \"one\"\n[profile.p]\nmodels = [{{ id = \"{A}\", slots = 2 }}]\nflags = {{ spec-type = \"ngram-mod\" }}\n"
+        ),
+    );
+    d.act(
+        "/api/bench/start",
+        bench(json!({"project": "one", "profile": "p"})),
+    )
+    .await;
+    let b = bench_is(&d, "done").await;
+    let told: Vec<(String, bool)> = b["results"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| {
+            let name = r["change"]["setting"].as_str().unwrap_or("-").to_string();
+            assert_ne!(r["tps"].is_null(), r["error"].is_null(), "{r}");
+            (name, r["error"].is_null())
+        })
+        .collect();
+    let want = [
+        ("-", true),
+        ("ctx", true),
+        ("cache-type", true),
+        ("spec-type", false),
+        ("slots", false),
+    ];
+    assert_eq!(told, want.map(|(n, ok)| (n.to_string(), ok)), "{b}");
+    // models.ini gives this model 8,192 tokens.
+    assert_eq!(b["results"][1]["change"]["value"], "6144");
+    assert_eq!((&b["total"], &b["done"]), (&json!(5), &json!(5)));
+
+    // Nothing loads: the test fails, and the result says why.
+    d.fake(json!({"fail_load": [A]}));
+    d.act("/api/bench/start", bench(json!({}))).await;
+    let b = bench_is(&d, "failed").await;
+    assert!(b["results"][0]["error"].is_string(), "{b}");
+}
