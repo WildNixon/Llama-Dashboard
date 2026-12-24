@@ -145,6 +145,44 @@ async fn a_slow_or_silent_model_is_not_ready() {
     );
 }
 
+/// Two projects may both have a profile `p`. The answers say whose it is.
+#[tokio::test]
+async fn profiles_of_one_name_are_told_apart() {
+    let d = Dash::new(json!({})).await;
+    d.project("one", "", "");
+    d.project("two", "", "");
+    let toml = d.read("projects/two.toml");
+    d.write(
+        "projects/two.toml",
+        &toml.replace("role = \"writer\"", "role = \"grader\""),
+    );
+    d.fake(json!({"load_ms": 600}));
+    let setup = d.act("/api/profile/apply", json!({"name": "one/p"}));
+    let seen = d.state_where("whose profile is being set up", 8, |s| {
+        s["profile"]["applying"] == "p"
+    });
+    let (_, s) = tokio::join!(setup, seen);
+    assert_eq!(s["profile"]["applying_project"], "one");
+    let s = d.state().await;
+    let whose = |v: &Value| (v["profile"].clone(), v["project"].clone());
+    let is = |project: &str| (json!("p"), json!(project));
+    assert_eq!(s["profile"]["active_project"], "one");
+    assert!(s["profile"]["applying_project"].is_null());
+    assert_eq!(whose(&s["profile"]["check"]), is("one"));
+
+    let two = d.ok("/api/profile/ready?name=two/p").await;
+    assert_eq!((whose(&two), &two["ready"]), (is("two"), &json!(false)));
+    assert_eq!(two["models"][0]["role"], "grader");
+    let why = two["problems"].to_string();
+    assert!(why.contains("project one"), "{why}");
+    // The bare name means the one that is set up, and so does no name at all.
+    for path in ["/api/profile/ready?name=p", "/api/profile/ready"] {
+        let one = d.ok(path).await;
+        assert_eq!((whose(&one), &one["ready"]), (is("one"), &json!(true)));
+        assert_eq!(one["models"][0]["role"], "writer");
+    }
+}
+
 async fn bench_is(d: &Dash, status: &str) -> Value {
     d.until(&format!("the speed test is {status}"), 50, async || {
         d.ok("/api/bench").await["bench"]["status"] == status
@@ -311,4 +349,79 @@ async fn a_speed_test_leaves_no_setting_out() {
     d.act("/api/bench/start", bench(json!({}))).await;
     let b = bench_is(&d, "failed").await;
     assert!(b["results"][0]["error"].is_string(), "{b}");
+}
+
+/// A change that wins comes with the text that keeps it, and the next setup starts llama-server with that.
+#[tokio::test]
+async fn the_advice_of_a_speed_test_can_be_pasted() {
+    let d = Dash::new(json!({})).await;
+    d.project("one", "", "");
+    d.act(
+        "/api/bench/start",
+        bench(json!({"project": "one", "profile": "p"})),
+    )
+    .await;
+    // Only the compressed cache is fast.
+    let mut fast = false;
+    d.until("the speed test is done", 50, async || {
+        let b = d.ok("/api/bench").await["bench"].clone();
+        let now = b["step"].to_string().contains("cache-type");
+        if now != fast {
+            fast = now;
+            d.fake(json!({"gen_tps": if now { 900 } else { 200 }}));
+        }
+        b["status"] == "done"
+    })
+    .await;
+    let b = d.ok("/api/bench").await["bench"].clone();
+    assert_eq!(b["recommended"]["setting"], "cache-type", "{b}");
+    let keep = b["keep"].as_str().unwrap();
+    assert_eq!(
+        keep,
+        "flags = { cache-type-k = \"q8_0\", cache-type-v = \"q8_0\" }"
+    );
+    let place = b["keep_where"].as_str().unwrap();
+    assert!(
+        place.contains("projects/one.toml") && place.contains("after its id"),
+        "{place}"
+    );
+    let id = format!("id = \"{A}\"");
+    let toml = d.read("projects/one.toml");
+    d.write(
+        "projects/one.toml",
+        &toml.replace(&id, &format!("{id}, {keep}")),
+    );
+    d.act("/api/profile/apply", json!({"name": "one/p"})).await;
+    let preset = d.read("logs/profile-one-p.ini");
+    assert!(
+        preset.contains("cache-type-k = q8_0")
+            && preset.contains("cache-type-v = q8_0")
+            && !preset.contains("cache-type ="),
+        "{preset}"
+    );
+}
+
+/// Cancel at any moment counts, and what was set up before is there again when the test says it is over.
+#[tokio::test]
+async fn a_speed_test_can_be_cancelled_from_its_first_moment() {
+    let d = Dash::new(json!({})).await;
+    d.act("/api/profile/apply", json!({"name": "small2"})).await;
+    for wait in [0, 0, 0, 5, 5, 50, 500] {
+        let more = json!({"confirm": true, "n_predict": 4000, "repeats": 9});
+        d.act("/api/bench/start", bench(more)).await;
+        tokio::time::sleep(Duration::from_millis(wait)).await;
+        d.act("/api/bench/cancel", json!({})).await;
+        let begun = Instant::now();
+        bench_is(&d, "cancelled").await;
+        let took = begun.elapsed();
+        assert!(took < Duration::from_secs(6), "{wait} ms: {took:?}");
+        let s = d.state().await;
+        assert_eq!(
+            (&s["profile"]["active"], &s["server"]["phase"]),
+            (&json!("small2"), &json!("running")),
+            "{wait} ms"
+        );
+        assert_eq!(d.slots(A).await, [8192], "{wait} ms");
+        assert_eq!(d.model(C).await["status"], "loaded", "{wait} ms");
+    }
 }

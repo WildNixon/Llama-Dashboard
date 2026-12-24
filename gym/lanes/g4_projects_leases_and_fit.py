@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import os
 import random
+import re
 import shutil
 import sys
 import threading
@@ -17,7 +18,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dash_rig as R  # noqa: E402
 from dash_rig import MIB, together, toml_project, wait  # noqa: E402
 
-LANE, TITLE, GRADER_VERSION = "G4", "Projects, leases and fit", "g4-v3"
+LANE, TITLE, GRADER_VERSION = "G4", "Projects, leases and fit", "g4-v5"
 OVER = ("released", "expired", "failed", "refused")
 m = lambda i, ctx=1024, slots=1, **k: dict({"id": i, "ctx": ctx, "slots": slots}, **k)  # noqa: E731
 FREE = {"allow_unattended": True}
@@ -56,6 +57,19 @@ def projects(run):
         run.check("the good project works beside it", "eq", [2048], w.slots("alpha"))
         w.ok("/api/lease/release", {"id": x["id"]})
         os.remove(os.path.join(w.data, "projects", "zbad.toml"))
+    with run.unit("G4-UNKNOWN-KEYS"):
+        text = toml_project({"main": ([m("alpha", 1700, slotz=2)], {"load_timeout": 9})}, name="Typo", auto_restrt=True, **FREE)
+        w.project("typo", text)
+        p = wait(lambda: listed().get("typo"), 5, "the project is listed")
+        run.check("no error, and the rest of it counts", "eq", [None, "Typo", 1700], [p["error"], p["name"], p["profiles"][0]["models"][0]["ctx"]])
+        for key in ("auto_restrt", "load_timeout", "slotz"):
+            line = next(i for i, x in enumerate(text.splitlines(), 1) if key + " =" in x)
+            run.check("a warning names %s and its line, %d" % (key, line), "eq", True, any(key in x and re.search(r"\b%d\b" % line, x) for x in p["warnings"]) or p["warnings"])
+        run.check("a clean project has no warnings", "eq", [], listed()["good"]["warnings"])
+        x = w.hold("typo", "main")
+        run.check("it works all the same", "eq", [1700], w.slots("alpha"))
+        w.ok("/api/lease/release", {"id": x["id"]})
+        os.remove(os.path.join(w.data, "projects", "typo.toml"))
     with run.unit("G4-NAMES"):
         w.project("aaa", toml_project({"shared": ([m("alpha", 1111)], {}), "solo": ([m("alpha", 1222)], {})}, **FREE))
         w.project("bbb", toml_project({"shared": ([m("alpha", 1333)], {})}, **FREE))
@@ -66,6 +80,13 @@ def projects(run):
         run.check("so does /api/profile/ready", "eq", [False, True, True], [o["ready"], any("aaa/shared" in p for p in o["problems"]), any("bbb/shared" in p for p in o["problems"])])
         r = w.api("/api/profile/apply", {"name": "bbb/shared"})
         run.check("project/profile picks one", "eq", [True, [1333]], [r["ok"], w.slots("alpha")])
+        s = w.state()["profile"]
+        run.check("the state says whose profile is set up", "eq", ["shared", "bbb"], [s["active"], s["active_project"]])
+        run.check("readiness names its project, and is ready only for the one that is set up", "eq", [["bbb", True], ["aaa", False]], [[o["project"], o["ready"]] for o in (w.fetch("/api/profile/ready?name=%s/shared" % p) for p in ("bbb", "aaa"))])
+        w.set_fake(load_ms=1500)
+        _, seen = together(lambda: w.api("/api/profile/apply", {"name": "aaa/shared", "confirm": True}), lambda: wait(lambda: (lambda p: p if p["applying"] else None)(w.state()["profile"]), 6, "the state shows a set-up at work"))
+        run.check("while it is set up: name and project", "eq", ["shared", "aaa"], [seen["applying"], seen["applying_project"]])
+        w.set_fake(load_ms=200)
         r = w.api("/api/profile/apply", {"name": "solo", "confirm": True})
         run.check("a TOML profile hides the profiles.json one of the same bare name", "eq", [True, [1222]], [r["ok"], w.slots("alpha")])
         r = w.api("/api/profile/apply", {"name": "default/solo", "confirm": True})
@@ -86,6 +107,7 @@ def projects(run):
         rc, out = R.run_command(w.bins.dash + ["import", "--dir", w.data], w.dir, os.path.join(w.dir, "import2.out"), 15, w.env)
         run.check("llama-dash import writes it too", "eq", [0, True], [rc, os.path.isfile(os.path.join(w.data, "projects", "imported.toml"))])
     with run.unit("G4-EDIT"):
+        w.api("/api/server/stop", {"confirm": True})  # whatever an earlier unit left on the card
         text = "# top comment\n" + toml_project({"main": ([m("alpha", 2048, role="writer")], {}), "side": ([m("alpha", 900)], {})}, **FREE).replace("models = [", "# keep me\nmodels = [", 1)
         w.project("edited", text)
         wait(lambda: "edited" in listed(), 5, "the project is listed")
@@ -279,8 +301,12 @@ def stop_and_queue(run):
         w.ok("/api/lease/release", {"id": d["id"]})
         w.ok("/api/lease/allow", {"id": b["id"]})
         w.wait_lease(b["id"], "active")
-        run.check("an Allow lets one through", "eq", [2048], w.slots("alpha"))
+        run.check("an Allow lets that one through, and the other keeps waiting for its own", "eq", [[2048], "needs_allow"], [w.slots("alpha"), w.lease(c["id"])["status"]])
+        w.ok("/api/lease/release", {"id": b["id"]})
+        time.sleep(3)
+        run.check("also when the allowed one has ended and the card is free", "eq", [None, "needs_allow", "unloaded"], [w.state()["lease"]["holder"], w.lease(c["id"])["status"], w.model("beta")["status"]])
         w.ok("/api/lease/deny", {"id": c["id"]})
+        b = w.hold("two", "main")
         q = w.ask("three", "main")
         run.check("waiting again behind two", "eq", "queued", w.lease(q["id"])["status"])
         w.ok("/api/server/stop", {"confirm": True})
@@ -293,6 +319,26 @@ def stop_and_queue(run):
         run.check("ttl_s above 86400 is an error", "eq", [False, True], [r["ok"], bool(r.get("error"))])
         x = w.ask("one", "main", ttl_s=86400)
         run.check("ttl_s of 86400 is not", "eq", 86400, x["ttl_s"])
+
+
+def leaver(run):
+    pr = {"bad": one(1024, "beta"), "good": one(2048), "slow": one(3072)}
+    w = run.world("leaver", projects=pr, fake={"load_ms": 1200, "fail_load": ["beta"]})
+    hdr = {"X-Llama-Dash": "1"}
+    with run.unit("G4-LEAVER"):
+        for after in (0.05, 0.8):  # leaves at once, and in the middle of the set-up
+            R.leave(w.url + "/api/profile/apply", {"name": "bad/main", "confirm": True}, hdr, after)
+            x = w.ask("good", "main")
+            y = w.wait_lease(x["id"], "active", timeout=20)
+            run.check("client gone after %g s, set-up fails: the next project gets the card" % after, "eq", ["good", [2048]], [w.state()["lease"]["holder"]["project"], w.slots("alpha")])
+            w.ok("/api/lease/release", {"id": y["id"]})
+            w.ok("/api/server/stop", {"confirm": True})
+        R.leave(w.url + "/api/profile/apply", {"name": "slow/main", "confirm": True}, hdr)
+        wait(lambda: w.state()["profile"]["active"] == "main" and w.slots("alpha") == [3072], 15, "client gone, set-up good: the profile comes up all the same")
+        h = wait(lambda: (lambda h: h if h and h["status"] == "active" else None)(w.state()["lease"]["holder"]), 8, "and its lease is active")
+        run.check("holder", "eq", ["slow", True], [h["project"], h["implicit"]])
+        R.leave(w.url + "/api/server/stop", {"confirm": True}, hdr)
+        wait(lambda: not w.pids(), 6, "a Stop whose client left stops the server")
 
 
 def confirm(run):
@@ -316,6 +362,21 @@ def confirm(run):
         x = w.hold("holder", "main")
         w.ok("/api/profile/apply", {"name": "other/main", "confirm": True})
         run.check("a confirmed apply for another project takes the card", "eq", ["failed", [2048]], [w.lease(x["id"])["status"], w.slots("alpha")])
+    with run.unit("G4-HOLDER"):
+        w.ok("/api/server/stop", {"confirm": True})
+        x = w.hold("holder", "main")
+        y = w.ask("other", "main")
+        r = w.post("/api/server/stop")
+        run.check("a 409 carries the id of the lease it names", "eq", [409, x["id"]], [r.status, r.obj().get("holder")])
+        w.ok("/api/lease/release", {"id": x["id"]})
+        w.wait_lease(y["id"], "active")
+        pid = w.state()["server"]["pid"]
+        for what, c in (("the id of a lease that is over", x["id"]), ("a word", "yes"), ("a number", 1)):
+            r = w.post("/api/server/stop", {"confirm": c})
+            run.check("confirm with %s: a new 409 that names the new holder" % what, "eq", [409, y["id"], True], [r.status, r.obj().get("holder"), "other" in str(r.obj().get("error")).lower()])
+        run.check("and nothing was done", "eq", ["active", pid], [w.lease(y["id"])["status"], w.state()["server"]["pid"]])
+        w.ok("/api/server/stop", {"confirm": y["id"]})
+        run.check("confirm with its own id ends that lease and stops the server", "eq", ["failed", {}], [w.lease(y["id"])["status"], w.pids()])
     with run.unit("G4-IMPLICIT"):
         w.ok("/api/profile/apply", {"name": "old", "confirm": True})
         h = w.state()["lease"]["holder"]
@@ -401,7 +462,7 @@ def ready(run):
 
 def drive(run):
     u = lambda s: ["G4-" + x for x in s.split()]  # noqa: E731
-    return [(projects, u("FILES BROKEN NAMES IMPORT EDIT")), (leases, u("LEASE QUEUE BLOCKED EXPIRY")), (race, u("RACE")), (allow, u("ALLOW DENY")), (stop_and_queue, u("STOP-QUEUE")), (confirm, u("CONFIRM IMPLICIT")), (fit, u("FIT SPILL-LEASE")), (ready, u("READY"))]
+    return [(projects, u("FILES BROKEN UNKNOWN-KEYS NAMES IMPORT EDIT")), (leases, u("LEASE QUEUE BLOCKED EXPIRY")), (race, u("RACE")), (allow, u("ALLOW DENY")), (stop_and_queue, u("STOP-QUEUE")), (leaver, u("LEAVER")), (confirm, u("CONFIRM HOLDER IMPLICIT")), (fit, u("FIT SPILL-LEASE")), (ready, u("READY"))]
 
 
 def collect(run_dir, root, mode):
@@ -417,7 +478,7 @@ def honest_grade(result, run_dir):
 
 
 def selftest():
-    return R.selftest(LANE, drive, [("two_active", "G4-RACE"), ("no_expiry", "G4-EXPIRY"), ("no_confirm", "G4-CONFIRM"), ("ready_without_test", "G4-READY"), ("fit_ignores_margin", "G4-FIT"), ("allow_blocks", "G4-ALLOW"), ("stop_forgets", "G4-STOP-QUEUE")])
+    return R.selftest(LANE, drive, [("two_active", "G4-RACE"), ("no_expiry", "G4-EXPIRY"), ("no_confirm", "G4-CONFIRM"), ("ready_without_test", "G4-READY"), ("fit_ignores_margin", "G4-FIT"), ("allow_blocks", "G4-ALLOW"), ("stop_forgets", "G4-STOP-QUEUE"), ("leaver_stuck", "G4-LEAVER"), ("any_confirm", "G4-HOLDER"), ("silent_keys", "G4-UNKNOWN-KEYS")])
 
 
 if __name__ == "__main__":

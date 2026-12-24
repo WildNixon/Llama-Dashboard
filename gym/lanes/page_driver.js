@@ -89,8 +89,19 @@ const VIEWS = ['overview', 'models', 'performance', 'projects', 'tools', 'log'];
         }
       }
     },
+    // The control, once it has stood at one place for half a second: the page takes no click on a button that has just moved.
+    async still(act, ids, ms) {
+      let was = null;
+      for (let i = 0; i < 12; i++) {
+        const h = await K.find(act, ids, ms); await h.scrollIntoViewIfNeeded().catch(() => {});
+        const r = JSON.stringify(await h.boundingBox().catch(() => null));
+        if (r !== 'null' && r === was) return h;
+        was = r; await page.waitForTimeout(550);
+      }
+      return K.find(act, ids, ms);
+    },
     // A press by mouse. The page redraws while data comes in, so an element that went away is looked up again.
-    async press(act, ids, ms) { for (let i = 0; ; i++) { try { await (await K.find(act, ids, ms)).click({timeout: 3000}); return true; } catch (e) { if (i >= 3 || !/not attached|detached|Timeout/.test(String(e))) throw e; } } },
+    async press(act, ids, ms) { for (let i = 0; ; i++) { try { await (await K.still(act, ids, ms)).click({timeout: 3000}); return true; } catch (e) { if (i >= 3 || !/not attached|detached|Timeout/.test(String(e))) throw e; } } },
     async shown(act) { for (const h of await page.$$(`[data-act="${act}"]`)) if (await h.evaluate(e => window.__gym.seen(e)).catch(() => false)) return true; return false; },
     // Set an input: by data-field, else the first visible one whose label, name or placeholder matches.
     async field(name, like, value) {

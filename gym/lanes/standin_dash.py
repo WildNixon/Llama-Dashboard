@@ -113,6 +113,7 @@ class Dash:
         self.models, self.notices, self.snap, self.beat = [], [], None, threading.Condition()
         self.local_failed, self.dead, self.prev, self.gw, self.watch_up = set(), {}, {}, {}, None
         self.leases, self.runs, self.bench, self.bench_stop = [], [], None, False
+        self.applying_project = None
         self.samples, self.boot, self.events, self.live, self.queues = [], time.time(), [], {}, {}
         self.db = sqlite3.connect(self.p("dash.db"), check_same_thread=False)
         self.db.execute("create table if not exists calls(id integer primary key, ts real, model text, body text)")
@@ -122,7 +123,7 @@ class Dash:
         kv = dict(self.db.execute("select k, v from kv"))
         saved = json.loads(kv.get("live", "null"))
         st, props = http_json("GET", self.base + "/props")
-        pid = listeners().get(self.cfg["router_port"]) if st == 200 else None
+        pid = listeners().get(self.cfg["router_port"]) if st == 200 and (props.get("role") == "router" or "adopts_any" in BUGS) else None
         if pid and is_llama(pid):
             self.phase, self.pid = "running", pid
         if saved:
@@ -162,21 +163,31 @@ class Dash:
         out = []
         for f in sorted(os.listdir(self.p("projects"))):
             if f.endswith(".toml"):
-                pr = {"id": f[:-5], "name": f[:-5], "engine": None, "auto_restart": False, "allow_unattended": False, "blocked_by": [], "profiles": [], "error": None}
+                pr = {"id": f[:-5], "name": f[:-5], "engine": None, "auto_restart": False, "allow_unattended": False, "blocked_by": [], "profiles": [], "error": None, "warnings": []}
                 try:
                     with open(self.p("projects", f), "rb") as fh:
                         d = tomllib.load(fh)
                     pr.update({k: d[k] for k in ("name", "engine", "auto_restart", "allow_unattended", "blocked_by") if k in d})
                     pr["profiles"] = [self.profile(n, v) for n, v in (d.get("profile") or {}).items()]
+                    pr["warnings"] = [] if "silent_keys" in BUGS else self.unknown_keys(self.p("projects", f), d)
                 except Exception as e:  # noqa: BLE001
                     pr["error"] = "%s" % e
                 out.append(pr)
         with contextlib.suppress(OSError, ValueError), open(self.p("profiles.json")) as fh:
             d = json.load(fh)
             if d:
-                out.append({"id": "default", "name": "default", "engine": None, "auto_restart": False, "allow_unattended": True, "blocked_by": [], "error": None,
+                out.append({"id": "default", "name": "default", "engine": None, "auto_restart": False, "allow_unattended": True, "blocked_by": [], "error": None, "warnings": [],
                             "profiles": [dict(self.profile(n, v), refuse=bool(v.get("refuse_if_shiro_running"))) for n, v in d.items()]})
         return out
+
+    def unknown_keys(self, path, d):
+        bad = [k for k in d if k not in ("name", "engine", "auto_restart", "allow_unattended", "blocked_by", "profile")]
+        for v in (d.get("profile") or {}).values():
+            bad += [k for k in v if k not in ("description", "load_timeout_s", "flags", "models", "models_max")]
+            bad += [k for m in v.get("models") or [] for k in m if k not in ("id", "role", "ctx", "slots", "flags", "min_tps")]
+        with open(path) as fh:
+            lines = fh.read().splitlines()
+        return ["Line %d: the key %s means nothing here." % (next((i for i, x in enumerate(lines, 1) if k + " =" in x), 0), k) for k in bad]
 
     def profile(self, name, v):
         s = lambda f: {k: str(x).lower() if isinstance(x, bool) else str(x) for k, x in (f or {}).items()}  # noqa: E731
@@ -414,7 +425,7 @@ class Dash:
 
     def readiness(self, name=None):
         res = {"profile": name, "ready": False, "problems": [], "warnings": [], "models": [], "time": time.strftime("%Y-%m-%d %H:%M:%S"), "server": None, "gpu": None}
-        name = name or (self.active or {}).get("name")
+        name = name or (self.active and self.active["project"] + "/" + self.active["name"])
         res["profile"] = name
         if not name:
             res["problems"].append("No profile is set up.")
@@ -423,11 +434,12 @@ class Dash:
         if isinstance(hit, str):
             res["problems"].append(hit)
             return res
+        res["project"] = hit[0]["id"]
         res["server"] = {"url": self.base, "pid": self.pid, "phase": self.phase, "pid_is_listener": self.phase == "running" and listeners().get(self.cfg["router_port"]) == self.pid}
         if self.phase != "running":
             res["problems"].append("The server is not running.")
             return res
-        if not self.active or self.active["name"] != hit[1]["name"]:
+        if not self.active or (self.active["project"], self.active["name"]) != (hit[0]["id"], hit[1]["name"]):
             res["problems"].append("Profile '%s' is not the one set up." % name)
         cur, cp, lst = self.router_models() or {}, self.ini(), listeners()
         for m in hit[1]["models"]:
@@ -472,7 +484,7 @@ class Dash:
         x["status"] = "preparing"
         self.leases.append(x)
         self.open_run(x, pr, prof)
-        self.applying = prof["name"]
+        self.applying, self.applying_project = prof["name"], pr["id"]
         t0 = time.time()
         try:
             f, restarted = self.setup(pr, prof)
@@ -482,10 +494,11 @@ class Dash:
         finally:
             self.applying = None
         if f:
-            self.end_lease(x, "failed", f)
+            if "leaver_stuck" not in BUGS:
+                self.end_lease(x, "failed", f)
             return 200, {"ok": False, "error": f}
         x.update(status="active", renewed=time.time())
-        chk = self.readiness(prof["name"] if pr["id"] == "default" else pr["id"] + "/" + prof["name"])
+        chk = self.readiness(pr["id"] + "/" + prof["name"])
         rec = {"time": time.strftime("%Y-%m-%dT%H:%M:%S"), "profile": prof["name"], "ready": chk["ready"], "problems": chk["problems"], "warnings": chk["warnings"], "models": chk["models"], "gpu": None,
                "server": dict(chk["server"], exe=self.cfg["server_exe"], build=http_json("GET", self.base + "/props")[1]["build_info"], command=["x"], restarted=restarted), "setup_seconds": time.time() - t0}
         rec["file"] = os.path.join(self.logs, "runs", time.strftime("%Y%m%d-%H%M%S-") + prof["name"] + ".json")
@@ -588,8 +601,9 @@ class Dash:
             return None
         if h["implicit"] and not strict:
             return None
-        if not confirm and "no_confirm" not in BUGS:
-            return 409, {"ok": False, "needs_confirm": True, "error": "Project '%s' is using the card (profile %s)." % (h["project"], h["profile"])}
+        agreed = confirm is True or confirm == h["id"] or ("any_confirm" in BUGS and bool(confirm))
+        if not agreed and "no_confirm" not in BUGS:
+            return 409, {"ok": False, "needs_confirm": True, "holder": h["id"], "error": "Project '%s' is using the card (profile %s)." % (h["project"], h["profile"])}
         return None
 
     def take(self, why):
@@ -840,7 +854,8 @@ class Dash:
             self.crashed()
         elif self.phase in ("stopped", "crashed") and port_open(self.cfg["router_port"]):
             pid = listeners().get(self.cfg["router_port"])
-            if is_llama(pid) and http_json("GET", self.base + "/props")[0] == 200 and self.act.acquire(blocking=False):
+            st, props = http_json("GET", self.base + "/props")
+            if is_llama(pid) and st == 200 and (props.get("role") == "router" or "adopts_any" in BUGS) and self.act.acquire(blocking=False):
                 try:
                     if self.phase in ("stopped", "crashed"):
                         self.phase, self.pid = "running", pid
@@ -926,7 +941,7 @@ class Dash:
                  "server": {"phase": self.phase, "pid": self.pid, "port": self.cfg["router_port"], "responsive": True if self.phase == "running" else None, "uptime": int(time.time() - self.started_at) if self.started_at else None, "message": self.message,
                             "models_max": self.cfg["models_max"], "exe": self.cfg["server_exe"], "url": self.base, "children": len(self.kids), "engine": self.engine, "build": None, "step": self.step, "restarts": self.restarts},
                  "profile": {"names": [{"name": f["name"], "description": f["description"], "models": [m["id"] for m in f["models"]], "project": p["id"]} for p in self.projects() for f in p["profiles"]],
-                             "active": (self.active or {}).get("name"), "applying": self.applying, "check": chk},
+                             "active": (self.active or {}).get("name"), "applying": self.applying, "applying_project": self.applying_project if self.applying else None, "active_project": (self.active or {}).get("project"), "check": chk},
                  "projects": self.projects(), "lease": {"holder": self.public(h) if h else None, "queue": [self.public(x) for x in self.leases if x["status"] in ("queued", "needs_allow")]},
                  "run": self.run_view(run) if run else None, "bench": self.bench, "calls_exact": True, "notices": self.notices[-20:], "events": self.events[-60:]}
             s["findings"] = self.findings(s)
@@ -1076,6 +1091,8 @@ class Dash:
                 return {"c": str((int(ctx * float(v[:-1]) / 100) if v.endswith("%") else int(v)) * sl)}
             if t["setting"] in ("slots", "parallel"):
                 return {"parallel": str(t["value"]), "c": str(ctx * int(t["value"]))}
+            if t["setting"] == "cache-type":
+                return {"cache-type-k": str(t["value"]), "cache-type-v": str(t["value"])}
             return {t["setting"]: str(t["value"])}
         try:
             for t in [None] + tests:
@@ -1106,6 +1123,17 @@ class Dash:
             best = [r for r in x["results"][1:] if r["tps"] and (r["tps_low"] > base["tps_high"] and r["tps"] >= 1.05 * base["tps"] or "bench_recommends" in BUGS)]
             x["recommended"] = max(best, key=lambda r: r["tps"])["change"] if best else None
             x["advice"] = "Use %s = %s." % (x["recommended"]["setting"], x["recommended"]["value"]) if best else "Keep the current settings."
+            if best:
+                c, keep = x["recommended"], json.loads(json.dumps(prof["models"]))
+                for m in keep:
+                    if m["id"] == mid and "keep_wrong" not in BUGS:
+                        if c["setting"] in ("ctx", "slots"):
+                            m[c["setting"]] = int(c["value"])
+                        else:
+                            m["flags"].update({k: c["value"] for k in (("cache-type-k", "cache-type-v") if c["setting"] == "cache-type" else (c["setting"],))})
+                val = lambda v: "{ %s }" % ", ".join("%s = %s" % (k, json.dumps(y)) for k, y in v.items()) if isinstance(v, dict) else json.dumps(v)  # noqa: E731
+                x["keep"] = "[profile.%s]\nmodels = [\n%s]\n" % (prof["name"], "".join("  { %s },\n" % ", ".join("%s = %s" % (k, val(v)) for k, v in m.items() if v not in (None, "", {})) for m in keep))
+                x["keep_where"] = "In place of [profile.%s] in projects/%s.toml" % (prof["name"], pr["id"])
             x["status"] = "done"
         except Cancelled:
             x["status"] = "cancelled"
@@ -1255,7 +1283,7 @@ def serve(D):
             self.send(code, r)
 
         def action(self, p, b):
-            conf = b.get("confirm") is True
+            conf = b.get("confirm") if isinstance(b.get("confirm"), str) else b.get("confirm") is True
             need = {"/api/models/load": "model", "/api/models/unload": "model", "/api/models/settings": "model", "/api/profile/apply": "name"}.get(p)
             if need and (not isinstance(b.get(need), str) or not b[need]):
                 return 400, {"ok": False, "error": need + " is required"}
@@ -1347,19 +1375,31 @@ def serve(D):
                 hit = D.resolve(str(b.get("profile")), b.get("project"))
                 if isinstance(hit, str):
                     return 200, {"ok": False, "error": hit}
+                known = ("ctx", "slots", "cache-type", "cache-type-k", "cache-type-v", "spec-type")
+                if "bench_anything" not in BUGS and any(t.get("setting") not in known or "\n" in str(t.get("value")) for t in b.get("tests") or []):
+                    return 200, {"ok": False, "error": "A speed test cannot change that setting."}
                 h = D.holder()
-                if h and not conf and not (h["project"] == b.get("project")):
-                    return D.conflict(False)
+                c = D.conflict(conf) if h and h["project"] != b.get("project") else None
+                if c:
+                    return c
                 if h and h["project"] != b.get("project"):
                     D.take("The user started a speed test.")
                 D.bench_stop = False
-                D.bench = {"id": 1 + ((D.bench or {}).get("id") or 0), "status": "running", "project": b["project"], "profile": b["profile"], "model": b["model"], "step": "", "done": 0, "total": 0, "results": [], "advice": "", "recommended": None, "error": None}
+                D.bench = {"id": 1 + ((D.bench or {}).get("id") or 0), "status": "running", "project": b["project"], "profile": b["profile"], "model": b["model"], "step": "", "done": 0, "total": 0, "results": [], "advice": "", "recommended": None, "keep": "", "keep_where": "", "error": None}
                 threading.Thread(target=D.bench_run, args=(*hit, b), daemon=True).start()
                 return 200, {"ok": True, "bench": D.bench}
             return 404, {"ok": False, "error": "not found"}
 
         def gateway(self):
-            m = re.fullmatch(r"/gw/([^/]+)(/v1/.*)", self.path)
+            path, plain = self.path, urllib.parse.unquote(urllib.parse.unquote(self.path)).replace("\\", "/")
+            if any(x in (".", "..") for x in plain.split("/")):
+                if "gw_dotdot" not in BUGS:
+                    return self.send(400, {"ok": False, "error": "bad path"})
+                parts = []
+                for x in plain.split("/")[3:]:
+                    parts = parts[:-1] if x == ".." else parts + [x] if x != "." else parts
+                path = "/gw/" + plain.split("/")[2] + "/v1/\0" + "/" + "/".join(parts)
+            m = re.fullmatch(r"/gw/([^/]+)(/v1/.*)", path, re.S)
             if not m or not any(x["id"] == m.group(1) for x in D.projects()):
                 return self.send(404, {"ok": False, "error": "unknown project"})
             h = D.holder()
@@ -1374,7 +1414,7 @@ def serve(D):
                     raw = json.dumps(dict(d, model=mid)).encode()
             c = http.client.HTTPConnection("127.0.0.1", D.cfg["router_port"], timeout=300)
             try:
-                c.request(self.command, m.group(2), raw, {"Content-Type": "application/json"})
+                c.request(self.command, m.group(2).split("\0")[-1], raw, {"Content-Type": "application/json"})
                 box = []
                 th = threading.Thread(target=lambda: box.append(c.getresponse()), daemon=True)
                 th.start()

@@ -63,8 +63,11 @@ pub type Act<T = ()> = Result<T, Fail>;
 /// Why a request was not carried out.
 #[derive(Debug, Clone, PartialEq)]
 pub enum No {
-    /// The same request with `confirm` will go ahead.
-    Confirm(String),
+    /// The same request will go ahead once it confirms this lease.
+    Confirm {
+        error: String,
+        holder: String,
+    },
     NotFound(String),
     Fail(Fail),
 }
