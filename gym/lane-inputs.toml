@@ -39,3 +39,6 @@ paths = ["gym/lanes/g7_diagnosis_and_speed.py", "gym/prereg/G7.json", "gym/contr
 
 [lanes.G8]
 paths = ["gym/lanes/g8_several_engines_and_the.py", "gym/prereg/G8.json", "gym/contracts/G8-artifacts.md", "gym/lanes/tiny_gguf.py", "gym/lanes/g3_true_numbers.py"]
+
+[lanes.G10]
+paths = ["gym/lanes/g10_clean_up_optimize_and_pr.py", "gym/prereg/G10.json", "gym/contracts/G10-artifacts.md"]

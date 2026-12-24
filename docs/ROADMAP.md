@@ -2,7 +2,7 @@
 
 **Goal:** `llama-dash.exe`, one Rust program for Windows that any project on the PC can use to run local llama.cpp models, with every step of [ACTION_PLAN.md](ACTION_PLAN.md) done. Design: [ARCHITECTURE.md](ARCHITECTURE.md). Contract: [API.md](API.md).
 
-**1.0 is reached when** every P0 row below is PASS. M1 to M8 can be proven without a graphics card. M9 can only be proven on the user's PC, so nothing before that may be called 1.0.
+**1.0 is reached when** every P0 row below is PASS. M1 to M8 and M10 can be proven without a graphics card. M9 can only be proven on the user's PC, so nothing before that may be called 1.0.
 
 **Out of scope:** rewriting llama.cpp, running on more than one PC, and exposing the dashboard to the network.
 
@@ -13,11 +13,11 @@
 | **R0 Same as today** | The Rust program replaces the Python one | BASE-01–03, PORT-01–04 | M1, M2 | in work |
 | **R1 Trustworthy** | True numbers, many projects, safe overnight | DATA-01–05, PROJ-01–06, NIGHT-01–04 | M3, M4, M5 | — |
 | **R2 Complete** | New page, diagnosis, speed, engines, lab | PAGE-01–03, DIAG-01–06, ENG-01–02, LAB-01 | M6, M7, M8 | — |
-| **1.0 Proven** | Shown to work on the user's PC | every P0; DOC-01 | M9 | — |
+| **1.0 Proven** | Shown to work on the user's PC | every P0; DOC-01 | M10, M9 | — |
 
 ## Milestones
 
-**Lanes** (each milestone's gym lane): M1 G1, M2 G2, M3 G3, M4 G4, M5 G5, M6 G6, M7 G7, M8 G8, M9 G9.
+**Lanes** (each milestone's gym lane): M1 G1, M2 G2, M3 G3, M4 G4, M5 G5, M6 G6, M7 G7, M8 G8, M10 G10, M9 G9.
 
 | Milestone | Theme | Closes | Why here |
 |---|---|---|---|
@@ -29,7 +29,8 @@
 | M6 | New page in Rust, with history | PAGE-01–03 | Needs M3 and M4 |
 | M7 | Diagnosis and speed | DIAG-01–06 | Needs M3 and M4 |
 | M8 | Several engines, and the lab | ENG-01–02, LAB-01 | Needs M3 |
-| M9 | Proven on the user's PC | PC-01–07, DOC-01 | Last. After M8 |
+| M10 | Clean up, optimize and prune, before the PC run | CLEAN-01–04 | After M5, M6, M7 and M8 |
+| M9 | Proven on the user's PC | PC-01–07, DOC-01 | Last. After M10 |
 
 ## Requirements and where they stand
 
@@ -69,6 +70,10 @@
 | ENG-01 | P0 | Planned | M8 | several llama.cpp builds side by side, chosen by project |
 | ENG-02 | P0 | Planned | M8 | b9524 and b13681 both give correct numbers |
 | LAB-01 | P1 | Planned | M8 | attention, entropy and logit lens from GGUF, checked against llama.cpp |
+| CLEAN-01 | P0 | Planned | M10 | clean up: one way to do each thing, no dead code, clippy with no warnings, a review by someone who did not write it |
+| CLEAN-02 | P0 | Planned | M10 | optimize: measured before and after for idle CPU, memory, page size, start time and history speed; a change that measures no better is taken out |
+| CLEAN-03 | P0 | Planned | M10 | prune: unused files, dependencies, settings and docs gone; `launcher.py` and its tests stay until PC-01 passes |
+| CLEAN-04 | P0 | Planned | M10 | nothing broke: G1 to G8 all pass again on the cleaned program |
 | PC-01 | P0 | Planned | M9 | the 19 checks pass 10 times in a row on the user's PC |
 | PC-02 | P0 | Planned | M9 | fit estimate within 10% on 4 real models |
 | PC-03 | P0 | Planned | M9 | 3 nights of real projects with no lost call |
@@ -83,9 +88,11 @@
 | # | Decision | Where it stands | Owner | Needed before |
 |---|---|---|---|---|
 | D1 | Build all of it, through the Foundry | **Decided:** "use these and build till you hit 1.0" (2026-12-24) | the user | — |
-| D2 | May the dashboard restart the server by itself after a crash (NIGHT-01) | Open: built, and off for every project until the user turns it on | the user | M9 (PC-03) |
-| D3 | A `foundry-volume` profile at 81,920 for whole-volume reads | Open: written in the example project file, not switched on | the user | M9 (PC-06) |
+| D2 | May the dashboard restart the server by itself after a crash (NIGHT-01) | **Decided:** yes. "yes to both, keep building till 1.0" (2026-12-24) | the user | M9 (PC-03) |
+| D3 | A `foundry-volume` profile at 81,920 for whole-volume reads | **Decided:** yes. "yes to both, keep building till 1.0" (2026-12-24) | the user | M9 (PC-06) |
 
 ## Change log
 
 - 2026-12-24: first version in this format, from the earlier 0.2 to 1.0 plan. M1 to M9 are its 0.2 to 1.0 in order, except that 0.7 (page) and 0.8 (diagnosis) no longer wait on each other. Nothing was cut.
+- 2026-12-24: D2 and D3 answered yes. The founder's reading, not the user's words: `auto_restart = true` is set in the Novel Foundry project file, and a project that does not mention it still gets no restarts. `foundry-volume` is a normal profile that loads only when asked for. `allow_unattended` was not asked about and stays off.
+- 2026-12-24: M10 added before the PC run, on the user's words: "Before pc run schedule a code clean up, optimize, and prune". It is numbered 10 but comes before M9, so no other number moves.

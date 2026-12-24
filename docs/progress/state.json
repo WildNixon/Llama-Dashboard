@@ -1,5 +1,5 @@
 {
- "updated": "2026-12-24T03:28:31+00:00",
+ "updated": "2026-12-24T04:04:49+00:00",
  "now": {
   "headline": "Llama Dashboard: no shift planned yet.",
   "position": "The state was just started; the manager writes the first shift plan.",
@@ -47,7 +47,43 @@
    }
   ]
  },
- "queue": [],
+ "queue": [
+  {
+   "id": "cleanup",
+   "title": "Clean up, optimize and prune before the PC run",
+   "milestone": "M10",
+   "crew_max": 6,
+   "heavy_ok": true,
+   "blocks": [
+    {
+     "time": "30m",
+     "title": "Measure the finished program: the numbers before",
+     "done_when": "docs/progress/cleanup-base.txt names the commit and cleanup.md holds its numbers"
+    },
+    {
+     "time": "1h",
+     "title": "Review by someone who did not write the code",
+     "done_when": "a review of every crate is in docs/reviews, worst first"
+    },
+    {
+     "time": "2h",
+     "title": "Clean up and prune",
+     "done_when": "clippy has no warnings, unused code, files and dependencies are gone"
+    },
+    {
+     "time": "2h",
+     "title": "Optimize what the numbers point at",
+     "done_when": "each gain is measured; anything no better is taken out"
+    },
+    {
+     "time": "1h",
+     "title": "G1 to G8 again, then G10",
+     "done_when": "nine counted verdicts on the cleaned tree",
+     "checkpoint": "G10"
+    }
+   ]
+  }
+ ],
  "blockers": [],
  "log": [],
  "milestones": [
@@ -113,6 +149,13 @@
    "status": "planned",
    "lane": "G9",
    "note": ""
+  },
+  {
+   "id": "M10",
+   "title": "Clean up, optimize and prune, before the PC run",
+   "status": "planned",
+   "lane": "G10",
+   "note": ""
   }
  ],
  "lanes": {},
@@ -137,7 +180,21 @@
   "days": []
  },
  "checkpoints": [],
- "failures": [],
+ "failures": [
+  {
+   "id": "F001",
+   "at": "2026-12-24",
+   "lane": "G8",
+   "run_id": null,
+   "verdict": null,
+   "what": "dash-lab refuses 4 of 7 compressed models against a default-settings CPU llama-server (differences up to 0.12, limit 0.05)",
+   "plan": "the lab starts its own reference server with full-precision settings; the limit stays",
+   "owner": "TMP-05",
+   "status": "planned",
+   "from": "R28",
+   "shift": "start"
+  }
+ ],
  "notes": [],
  "research_review": [],
  "usage": {
@@ -153,11 +210,12 @@
    "options": [],
    "recommend": "",
    "needed_before": "M9 (PC-06)",
-   "status": "open",
-   "answer": "",
-   "answered": "",
+   "status": "answered",
+   "answer": "yes to both, keep building till 1.0",
+   "answered": "2026-12-24T03:32+00:00",
    "brief": "",
-   "from": "roadmap"
+   "from": "roadmap",
+   "settled": "register"
   },
   {
    "id": "D2",
@@ -167,11 +225,12 @@
    "options": [],
    "recommend": "",
    "needed_before": "M9 (PC-03)",
-   "status": "open",
-   "answer": "",
-   "answered": "",
+   "status": "answered",
+   "answer": "yes to both, keep building till 1.0",
+   "answered": "2026-12-24T03:32+00:00",
    "brief": "",
-   "from": "roadmap"
+   "from": "roadmap",
+   "settled": "register"
   },
   {
    "id": "D1",
