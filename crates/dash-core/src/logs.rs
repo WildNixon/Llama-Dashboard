@@ -324,11 +324,14 @@ impl App {
 
     fn take_calls(&self, calls: Vec<Call>) {
         let last = calls.iter().map(|c| c.ts).fold(0.0, f64::max);
+        let models: std::collections::BTreeSet<String> =
+            calls.iter().map(|c| c.model.clone()).collect();
         {
             let mut l = self.live();
             calls.into_iter().for_each(|c| l.add_call(c));
         }
         self.book().heard(last);
+        models.iter().for_each(|m| self.read_soon(m));
     }
 
     /// Before a server starts: read the old log to its end, rotate it when it is large, and write the start line that

@@ -262,6 +262,7 @@ impl App {
             let mut next = self.reading_of(key, port);
             if !next.slots(&raw, util::now()) {
                 self.reading(key, port, |r| _ = r.slots(&raw, util::now()));
+                self.publish();
                 return;
             }
             tokio::time::sleep(Duration::from_millis(300)).await;
@@ -275,6 +276,7 @@ impl App {
                     r.metrics(m);
                 }
             });
+            self.publish();
         };
         let metrics = async {
             if let Ok(m) = client.metrics(model, LONGEST).await {
@@ -283,6 +285,32 @@ impl App {
             }
         };
         tokio::join!(slots, metrics);
+        self.publish();
+    }
+
+    /// Reads a model again because one of its calls has just ended. Without this it would be shown at work until the
+    /// next round, and after a long prompt on b9524 the answer that is still on its way is older than the end.
+    pub(crate) fn read_soon(&self, model: &str) {
+        let port = {
+            let l = self.live();
+            let Some(m) = l.model(model).filter(|m| m.status == "loaded") else {
+                return;
+            };
+            m.port
+        };
+        if !crate::app::lock(&self.read_next).insert(model.into()) {
+            return;
+        }
+        let (app, id) = (self.arc(), model.to_string());
+        tokio::spawn(async move {
+            let end = util::now() + LONGEST.as_secs_f64();
+            while crate::app::lock(&app.being_read).contains(&id) && util::now() < end {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+            crate::app::lock(&app.read_next).remove(&id);
+            let client = Client::new(app.cfg.router_url());
+            app.read_server(&id.clone(), client, Some(id), port).await;
+        });
     }
 
     fn reading_of(&self, key: &str, port: Option<u16>) -> Reading {
