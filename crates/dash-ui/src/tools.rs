@@ -336,16 +336,13 @@ fn BenchTool() -> impl IntoView {
                 <Field label="Tokens per answer" name="bench-n" value=f.bench_n number=true />
                 <Field label="Repeats" name="bench-repeats" value=f.bench_repeats number=true />
             </div>
-            <details>
-                <summary>"Choose the changes and the prompt"</summary>
-                <label class="tall"><span>"Changes to test, one per line"</span>
-                    <textarea name="bench-tests" data-field="bench-tests" rows="4" placeholder="cache-type-k = q8_0" prop:value=move || f.bench_tests.get()
-                        on:input=move |e| f.bench_tests.set(event_target_value(&e))></textarea></label>
-                <p class="dim">"Left empty: context at 75%, compressed context memory (q8_0), drafting from repeated text (ngram-mod), and 2 slots."</p>
-                <label class="tall"><span>"Prompt"</span>
-                    <textarea name="bench-prompt" data-field="bench-prompt" rows="4" placeholder="Left empty: the built-in prompts" prop:value=move || f.bench_prompt.get()
-                        on:input=move |e| f.bench_prompt.set(event_target_value(&e))></textarea></label>
-            </details>
+            <label class="tall"><span>"Changes to test, one per line"</span>
+                <textarea name="bench-tests" data-field="bench-tests" rows="4" placeholder="cache-type-k = q8_0" prop:value=move || f.bench_tests.get()
+                    on:input=move |e| f.bench_tests.set(event_target_value(&e))></textarea></label>
+            <p class="dim">"Left empty: context at 75%, compressed context memory (q8_0), drafting from repeated text (ngram-mod), and 2 slots."</p>
+            <label class="tall"><span>"Prompt"</span>
+                <textarea name="bench-prompt" data-field="bench-prompt" rows="4" placeholder="Left empty: the built-in prompts" prop:value=move || f.bench_prompt.get()
+                    on:input=move |e| f.bench_prompt.set(event_target_value(&e))></textarea></label>
             <div class="row">
                 <Act act="bench-start" place="bench-start" class="primary" label="Start speed test" blocked=start_blocked run=run />
                 <Act act="bench-cancel" place="bench-cancel" label="Cancel speed test"

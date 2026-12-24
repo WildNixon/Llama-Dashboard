@@ -2,7 +2,9 @@
 // Needs the `playwright` package, found the usual way or through NODE_PATH.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { GRADER, SIZES, SMALL, VIEWS, WRITER, act, api, complaints, open, page, posted, until } from "./common.mjs";
+import { GRADER, SIZES, SMALL, VIEWS, WRITER, act, api, complaints, open, page, posted, until, setup } from "./common.mjs";
+
+setup();
 
 test("defaults are saved under * and auto slots are sent as auto", async () => {
   await open();
@@ -163,4 +165,24 @@ test("nothing is loaded from outside, and actions carry the header", async () =>
   assert.deepEqual([...hosts], [new URL(api.url).host]);
   const [request] = await Promise.all([page.waitForRequest("**/api/models/rescan"), act("rescan").click()]);
   assert.equal(request.headers()["x-llama-dash"], "1");
+});
+
+test("Tab alone reaches every control of every view", async () => {
+  for (const width of SIZES) for (const view of VIEWS) {
+    await open(view, width);
+    if (view === "history") await page.locator("[data-metric=calls] .line").first().waitFor();
+    if (view === "now") await act("settings-open", SMALL).click();
+    const wanted = await page.evaluate(() => {
+      const all = [...document.querySelectorAll("header, main")].flatMap(e => [...e.querySelectorAll("button, input, select, textarea, a[href], summary, [tabindex='0']")]);
+      all.forEach((e, i) => { e.nth = i; });
+      return all.map(e => e.outerHTML.slice(0, 120));
+    });
+    await page.evaluate(() => { document.activeElement?.blur(); scrollTo(0, 0); });
+    const reached = new Set();
+    for (let i = 0; i < wanted.length + 5; i++) {
+      await page.keyboard.press("Tab");
+      reached.add(await page.evaluate(() => document.activeElement.nth ?? -1));
+    }
+    assert.deepEqual(wanted.filter((_, i) => !reached.has(i)), [], `${view} at ${width}`);
+  }
 });
