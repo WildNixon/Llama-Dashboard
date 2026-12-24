@@ -1,2 +1,15 @@
 logs/
 __pycache__/
+# Shiro Foundry: the crew office, built pages, run folders and crew worktrees
+/out/foundry/
+/out/flow/
+/.claude/worktrees/
+/out/sweeps/
+/out/gym/
+
+/target/
+/crates/*/target/
+/crates/dash-ui/dist/
+/out/
+test_data/
+*.bak-*

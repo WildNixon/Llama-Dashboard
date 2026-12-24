@@ -1,0 +1,191 @@
+{
+ "updated": "2026-12-24T03:28:31+00:00",
+ "now": {
+  "headline": "Llama Dashboard: no shift planned yet.",
+  "position": "The state was just started; the manager writes the first shift plan.",
+  "tree": "",
+  "plan_file": "docs/progress/state.json (the shift's blocks)"
+ },
+ "shift": {
+  "id": "start",
+  "title": "No shift planned yet",
+  "when": "not started; 2026-12-24 03:24 FDR-1: crew_max 6, heavy_ok yes, on the user's words: \"use these and build till you hit 1.0\"",
+  "crew_max": 6,
+  "heavy_ok": true,
+  "before_start": [],
+  "blocks": [
+   {
+    "time": "1h",
+    "title": "Contract, types and stubs",
+    "done_when": "the workspace compiles and every lane has a contract",
+    "status": "pending"
+   },
+   {
+    "time": "3h",
+    "title": "M1 to M5, M7: engine, data, core, server",
+    "done_when": "cargo test passes on the joined tree",
+    "status": "pending"
+   },
+   {
+    "time": "3h",
+    "title": "M6: the new page",
+    "done_when": "every old action works in Chromium against the fake server",
+    "status": "pending"
+   },
+   {
+    "time": "2h",
+    "title": "M8: engines and lab",
+    "done_when": "dash-lab matches llama.cpp on the test model",
+    "status": "pending"
+   },
+   {
+    "time": "2h",
+    "title": "G1 to G8 counted runs",
+    "done_when": "each lane has a counted verdict",
+    "checkpoint": "G1",
+    "status": "pending"
+   }
+  ]
+ },
+ "queue": [],
+ "blockers": [],
+ "log": [],
+ "milestones": [
+  {
+   "id": "M1",
+   "title": "Foundations: workspace, fake llama-server, automatic checks, Windows build",
+   "status": "planned",
+   "lane": "G1",
+   "note": ""
+  },
+  {
+   "id": "M2",
+   "title": "Same as today, in Rust",
+   "status": "planned",
+   "lane": "G2",
+   "note": ""
+  },
+  {
+   "id": "M3",
+   "title": "True numbers: every call, honest states, stored",
+   "status": "planned",
+   "lane": "G3",
+   "note": ""
+  },
+  {
+   "id": "M4",
+   "title": "Projects, leases and fit",
+   "status": "planned",
+   "lane": "G4",
+   "note": ""
+  },
+  {
+   "id": "M5",
+   "title": "Overnight: recovery, warnings, report",
+   "status": "planned",
+   "lane": "G5",
+   "note": ""
+  },
+  {
+   "id": "M6",
+   "title": "New page in Rust, with history",
+   "status": "planned",
+   "lane": "G6",
+   "note": ""
+  },
+  {
+   "id": "M7",
+   "title": "Diagnosis and speed",
+   "status": "planned",
+   "lane": "G7",
+   "note": ""
+  },
+  {
+   "id": "M8",
+   "title": "Several engines, and the lab",
+   "status": "planned",
+   "lane": "G8",
+   "note": ""
+  },
+  {
+   "id": "M9",
+   "title": "Proven on the user's PC",
+   "status": "planned",
+   "lane": "G9",
+   "note": ""
+  }
+ ],
+ "lanes": {},
+ "rota": {
+  "slots": [
+   {
+    "id": "day",
+    "start": "06:00",
+    "rr": "06:00-07:30"
+   },
+   {
+    "id": "swing",
+    "start": "14:00",
+    "rr": "14:00-15:30"
+   },
+   {
+    "id": "night",
+    "start": "22:00",
+    "rr": "22:00-23:30"
+   }
+  ],
+  "days": []
+ },
+ "checkpoints": [],
+ "failures": [],
+ "notes": [],
+ "research_review": [],
+ "usage": {
+  "stop": 80,
+  "points": []
+ },
+ "decisions": [
+  {
+   "id": "D3",
+   "asked": "2026-12-24T03:24+00:00",
+   "by": "roadmap",
+   "question": "A foundry-volume profile at 81,920 for whole-volume reads",
+   "options": [],
+   "recommend": "",
+   "needed_before": "M9 (PC-06)",
+   "status": "open",
+   "answer": "",
+   "answered": "",
+   "brief": "",
+   "from": "roadmap"
+  },
+  {
+   "id": "D2",
+   "asked": "2026-12-24T03:24+00:00",
+   "by": "roadmap",
+   "question": "May the dashboard restart the server by itself after a crash (NIGHT-01)",
+   "options": [],
+   "recommend": "",
+   "needed_before": "M9 (PC-03)",
+   "status": "open",
+   "answer": "",
+   "answered": "",
+   "brief": "",
+   "from": "roadmap"
+  },
+  {
+   "id": "D1",
+   "asked": "2026-12-24T03:24+00:00",
+   "by": "roadmap",
+   "question": "Build all of it, through the Foundry",
+   "options": [],
+   "recommend": "",
+   "needed_before": "",
+   "status": "answered",
+   "answer": "Decided: \"use these and build till you hit 1.0\" (2026-12-24)",
+   "answered": "2026-12-24T03:24+00:00",
+   "brief": "",
+   "from": "roadmap"
+  }
+ ]
+}

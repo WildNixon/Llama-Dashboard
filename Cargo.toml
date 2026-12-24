@@ -1,0 +1,37 @@
+[workspace]
+resolver = "3"
+members = ["crates/dash-types", "crates/dash-engine", "crates/dash-platform", "crates/dash-data", "crates/dash-core", "crates/dash-server", "crates/fake-llama"]
+# Built on their own: dash-ui targets the browser, dash-lab pulls in Candle.
+exclude = ["crates/dash-ui", "crates/dash-lab"]
+
+[workspace.package]
+version = "0.9.0"
+edition = "2024"
+license = "MIT"
+
+[workspace.dependencies]
+dash-types = { path = "crates/dash-types" }
+dash-engine = { path = "crates/dash-engine" }
+dash-platform = { path = "crates/dash-platform" }
+dash-data = { path = "crates/dash-data" }
+dash-core = { path = "crates/dash-core" }
+anyhow = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+tokio = { version = "1", features = ["full"] }
+tokio-util = "0.7"
+tokio-stream = { version = "0.1", features = ["sync"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream"] }
+axum = "0.8"
+regex = "1"
+rusqlite = { version = "0.37", features = ["bundled"] }
+toml = "0.9"
+toml_edit = "0.23"
+time = { version = "0.3", features = ["formatting", "parsing", "local-offset", "macros"] }
+tempfile = "3"
+futures-util = "0.3"
+async-trait = "0.1"
+
+[profile.release]
+strip = true
+lto = "thin"

@@ -1,0 +1,169 @@
+# API and behaviour contract
+
+What `llama-dash` does, seen from outside. Shapes are in [`crates/dash-types/src/lib.rs`](../crates/dash-types/src/lib.rs); this file says what they mean. Where this file is silent about an old path, `launcher.py` is the reference.
+
+## Running it
+
+```
+llama-dash [--dir DIR] [--open]
+llama-dash --version
+llama-dash import [--dir DIR]     # profiles.json to projects/*.toml, see below
+```
+
+`DIR` (default: the folder of the `.exe`) holds `config.json`, `models.ini`, `profiles.json`, `projects/*.toml`, `dash.db` and `logs/`. If a dashboard already runs on the port, print "already running" and exit 0. If another program holds the port, exit 2. It never starts llama-server by itself at launch.
+
+`config.json` keeps every old key. New keys, all optional:
+
+| Key | Default | Meaning |
+|---|---|---|
+| `engines` | `{}` | `{"b13681": "D:\\...\\llama-server.exe"}`. `server_exe` is always the engine `default` |
+| `fit_exe` | beside the engine | path of `llama-fit-params` |
+| `watch_groups` | from `watch_ports` | `{"shiro": {"ports": [8090], "names": {"8090": "phi"}}}`. Old `watch_ports` without groups form the group `watched` |
+| `bandwidth_gbs` | from the driver | memory speed for the speed limit |
+| `fit_margin_mib` | 600 | card memory to keep free |
+| `log_max_mb` | 50 | the server log is rotated above this at the next server start, one old file kept |
+| `keep_days` | 90 | calls, samples and run records older than this are deleted |
+
+## Rules for every request
+
+- Listens on 127.0.0.1 only. `Host` must be `127.0.0.1:<port>` or `localhost:<port>`, otherwise 403. This covers `/gw/` too.
+- Every POST under `/api/` needs `X-Llama-Dash: 1`, and an `Origin`, if sent, must be the dashboard's own. Otherwise 403.
+- Gateway paths do not need the header, but a request with a foreign `Origin` is 403.
+- A body that is not a JSON object is 400. Unknown path is 404. Errors are `{"ok": false, "error": "..."}`. Actions that fail answer 200 with `ok: false`, as before, except where a status is named here.
+
+## Old paths, unchanged
+
+`GET /`, `/api/state`, `/api/profiles`, `/api/profile/ready[?name=]`, `/api/calls[?n=]`, `/api/ping`. `POST /api/server/start`, `/api/server/stop`, `/api/models/load`, `/unload`, `/unload-all`, `/settings`, `/rescan`, `/api/profile/apply`, `/api/watched/stop`. Fields may be added, never removed or renamed. `/api/ping` still answers `{"ok": true, "app": "llama-dashboard"}`, plus `version`.
+
+`GET /` is the new page. `GET /classic` is the old `index.html`, unchanged.
+
+Differences on purpose:
+
+1. Stop cancels whatever start, setup, reload, test or speed test is running, and finishes within 5 s. The cancelled request answers `ok: false` with an error saying it was stopped.
+2. `stats.tps_avg` is the last finished call's speed.
+3. A failed reading keeps the last values and sets `activity: "not_answering"`.
+4. `/api/profile/apply` also runs a short test generation on each model. No output, or slower than `min_tps`, is "not ready". Readiness itself never generates; it reports the last test.
+5. A profile name may be written `project/profile`. A bare name works when only one project has it; otherwise the error lists the choices.
+
+## Calls
+
+`GET /api/calls?n=&project=&model=&status=&run=&before=`: newest `n` (default 200, most 5000), oldest first. `before` is a call id, for paging.
+
+- Calls come from the llama-server log. **Every request that reached a model gives exactly one row**, also when several run at once, and also when it ended while the dashboard was closed (`caught_up`). Restarting the dashboard never repeats a row.
+- `reused_tokens` = tokens held at the end + 1 − new prompt tokens − output tokens, never below 0.
+- Times of caught-up calls are worked out from the log's own clock.
+- A refused prompt is a row with `status: "rejected"` and the reason, within 2 s.
+- If the log cannot be read or its format is unknown, calls come from counters (`source: "counter"`), `calls_exact` is false and a notice says so.
+- `project`, `profile` and `run_id` are those in force when the call ended. Gateway calls carry the gateway's project, and are still one row, not two.
+
+## Projects
+
+`projects/<id>.toml`:
+
+```toml
+name = "Novel Foundry"
+engine = "default"
+auto_restart = false
+allow_unattended = false
+blocked_by = ["shiro"]       # watch groups
+
+[profile.foundry-e2b]
+description = "..."
+load_timeout_s = 300
+flags = { cache-ram = 2048 } # added to the preset's [*] section
+models = [
+  { role = "writer", id = "MN-12B-Mag-Mell-R1-Q4_K_M", ctx = 16384, slots = 1, min_tps = 20 },
+  { role = "grader", id = "gemma-4-E2B-it-Q4_K_M", ctx = 32768, slots = 1, flags = { cache-type-k = "q8_0" } },
+]
+```
+
+- `ctx` is per slot. A bare `slots`-less model leaves the slot count to llama.cpp.
+- Files are read again when they change; no restart. A broken file shows as a project with `error` and disturbs nothing else.
+- `profiles.json` is still read, as project `default`. A TOML profile of the same name hides the `default` one when a bare name is used. In `profiles.json`, `refuse_if_shiro_running: true` means "blocked by every watched port".
+- `import` (also `POST /api/projects/import`) writes each `profiles.json` profile into `projects/imported.toml`, leaves the original alone and never overwrites a file.
+- Editing a model's context or slots on the page also updates the active profile's file, keeping its comments.
+
+`GET /api/projects` → `{ok, projects: [Project]}`.
+
+## Leases
+
+One holder at a time.
+
+| Path | Body | Answer |
+|---|---|---|
+| `POST /api/lease` | `{project, profile, ttl_s?=600, wait?=true, name?}` | `{ok, lease: Lease}`. Returns at once; poll or listen for `active` |
+| `GET /api/lease?id=` | | `{ok, lease}`; 404 for an unknown id |
+| `POST /api/lease/renew` | `{id}` | `{ok, lease}`; `ok: false` when it is over |
+| `POST /api/lease/release` | `{id}` | `{ok}`. Ends the run. Models stay loaded until someone needs the card |
+| `POST /api/lease/allow` | `{id}` | the user's Allow, for this one lease |
+| `POST /api/lease/deny` | `{id}` | `refused` |
+
+- States: `queued → needs_allow → preparing → active → released | expired | failed`, or `refused`. `needs_allow` is skipped when the project has `allow_unattended = true`.
+- Expiry: no renew and no call by the holder for `ttl_s`. A call in progress keeps it alive.
+- `wait: false` with the card taken gives `refused`, and `message` names the holder.
+- A project asking again for the profile it holds gets the same lease. Another project asking for the same engine and identical profile settings still waits: sharing is not in 1.0.
+- `blocked_by` groups that are up give `refused`, naming the ports.
+- If the fit estimate says `spills`, the lease goes on but carries the warning in `message`.
+- First come, first served. A lease that waits for Allow does not block those behind it.
+- `POST /api/profile/apply` makes an `implicit` lease (ttl 600 s) for the profile's project. A second apply by the same project replaces it. Its implicit lease ending changes nothing on the server.
+- A page action that would disturb a lease held by a project (`server/stop`, `server/start` with a different setup, `models/load`, `unload`, `unload-all`, `settings` of a model in use, `profile/apply` for another project, `bench/start`) answers **409** `{ok: false, needs_confirm: true, error}` naming the project, unless the body has `"confirm": true`. Implicit leases ask only for `profile/apply` by another project, `lease` and `bench/start`; the old buttons behave as before. A confirmed action that takes the card ends the lease as `failed`, with the reason.
+
+## Runs
+
+A lease or an applied profile opens a run; its end closes it. `GET /api/runs?project=&n=`, `GET /api/runs/{id}` → `{ok, run}`, `GET /api/runs/{id}/report` → a self-contained HTML page, also written to `logs/runs/` when the run ends. `GET /api/runs/compare?a=&b=` → `Compare`. The old JSON run record is still written by `profile/apply`.
+
+A run left open by a crash of the dashboard is continued if the server and lease are still there, otherwise closed as `abandoned`.
+
+## Overnight
+
+- `auto_restart` applies only while that project's lease is active. After a crash: restart, reload the same profile, test, at most 3 times in a run, waiting 2, 10 and 30 s. Then the lease is `failed` and the server stays stopped. Pressing Stop never triggers it.
+- The PC is kept awake from `preparing` to the end of a lease, not otherwise. The screen may sleep.
+- A watched server that starts during a run, card memory spill above 300 MiB, and each restart become run events and notices.
+
+## Live updates
+
+`GET /api/events` is a server-sent event stream. Event `state` carries `State`: one at once, then after each reading (about 1 s) and right after each action.
+
+## Readings
+
+- `reading`: a slot is busy and has produced nothing. `prompt_progress` is given when the build reports it.
+- `generating`: a slot is busy and has output.
+- `not_answering`: the process is alive and the last reading failed or timed out.
+- `idle`: only after a good reading that shows no busy slot.
+
+## Findings
+
+Rules look at the last 15 minutes and the current state. Keys: `spill`, `slow_output` (under half the model's own median), `slow_prompt`, `near_context` (over 90%), `rejected_calls`, `truncated`, `low_reuse`, `speed_limit_drop`, `not_answering`, `low_vram`, `watched_sharing`, `cache_ram` (prompt caches could exceed half of system memory). No data means no finding.
+
+`GET /api/reuse?project=&days=7` → `{ok, models: [{model, calls, prompt_tokens, reused_tokens, reuse_pct, advice}]}`.
+
+## History
+
+`GET /api/history?metric=&from=&to=&model=&run=&points=300`. Metrics: `tps`, `prompt_tps`, `ttft_p50`, `ttft_p95`, `vram`, `spill`, `gpu_util`, `gpu_temp`, `ctx_used`, `calls`, `speed_limit_pct`. Empty buckets are `null`, never 0.
+
+## Fit
+
+`POST /api/fit` with `{model, ctx?, slots?, flags?}` or `{profile}`. Uses `llama-fit-params`, which loads nothing onto the card. `other_used_mib` is card memory used by programs that are not our models. `fits`: at least the margin is left. `tight`: less than the margin is left. `spills`: does not fit.
+
+## Probe
+
+`POST /api/probe` `{model, prompt, n_predict?=64, top?=10}`. The model must be loaded; never loads one. Greedy. `entropy` is in bits over the returned candidates, renormalised.
+
+## Speed test
+
+`POST /api/bench/start` `{project, profile, model, tests?: [{setting, value}], prompt?, n_predict?=200, repeats?=3}`, `GET /api/bench`, `POST /api/bench/cancel`.
+
+- Measures the profile as it is, then each change **alone**, then puts the original setup back, also after a cancel or failure.
+- Default tests: context at 75%, `cache-type-k` and `v` at `q8_0` together, `spec-type = ngram-mod`, and 2 slots.
+- Uses fixed prompts, greedy, prompt cache off. First sample of each is thrown away.
+- Recommends a change only if its lowest sample beats the baseline's highest **and** speed is at least 5% better, or it removes a spill. Otherwise the advice is to keep the current settings.
+- Never writes a setting.
+
+## Gateway
+
+`/gw/<project>/v1/*` forwards to llama-server and streams the answer through unchanged.
+
+- `model` may be a role of the project's active profile (`"writer"`) or a model id.
+- 409 when the project does not hold the lease. 404 for an unknown project. 502 when llama-server does not answer.
+- Records exact project and first-token time. A client that disconnects cancels the call.
+- It never retries: a retry could write the same scene twice.

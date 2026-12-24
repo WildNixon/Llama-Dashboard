@@ -1,0 +1,334 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Llama Dashboard progress map</title>
+<meta name="description" content="Where Llama Dashboard is: milestones with their gym verdicts, the road to 1.0, the current block, the current shift's plan, the shifts queued after it, blockers, decisions and the block log.">
+<style>
+:root{
+  --bg:#f7f7f5; --surface:#ffffff; --surface-2:#f0efeb; --text:#1d1d1b; --text-2:#55554f; --text-3:#85847d;
+  --border:rgba(0,0,0,.12); --border-2:rgba(0,0,0,.22);
+  --good:#0f6e56; --good-bg:#e1f5ee; --good-bd:#5dcaa5;
+  --danger:#a32d2d; --danger-bg:#fcebeb; --danger-bd:#e39a9a;
+  --warn:#854f0b; --warn-bg:#faeeda; --warn-bd:#e2bb7a;
+  --accent:#185fa5; --accent-bg:#e6f1fb; --accent-bd:#8fbce8;
+  --radius:8px;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#161615; --surface:#1f1f1d; --surface-2:#2a2a28; --text:#ecebe6; --text-2:#b9b8b1; --text-3:#8d8c86;
+    --border:rgba(255,255,255,.12); --border-2:rgba(255,255,255,.24);
+    --good:#9fe1cb; --good-bg:#08392f; --good-bd:#1d9e75;
+    --danger:#f09595; --danger-bg:#4a1717; --danger-bd:#9b3b3b;
+    --warn:#fac775; --warn-bg:#412402; --warn-bd:#8a5a16;
+    --accent:#85b7eb; --accent-bg:#0c2c4f; --accent-bd:#2f6ca8;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#161615; --surface:#1f1f1d; --surface-2:#2a2a28; --text:#ecebe6; --text-2:#b9b8b1; --text-3:#8d8c86;
+  --border:rgba(255,255,255,.12); --border-2:rgba(255,255,255,.24);
+  --good:#9fe1cb; --good-bg:#08392f; --good-bd:#1d9e75;
+  --danger:#f09595; --danger-bg:#4a1717; --danger-bd:#9b3b3b;
+  --warn:#fac775; --warn-bg:#412402; --warn-bd:#8a5a16;
+  --accent:#85b7eb; --accent-bg:#0c2c4f; --accent-bd:#2f6ca8;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:1040px;margin:0 auto;padding:32px 16px 64px}
+h1{font-size:28px;font-weight:600;margin:0 0 4px;letter-spacing:-.01em}
+h2{font-size:20px;font-weight:600;margin:44px 0 6px}
+h3{font-size:15px;font-weight:600;margin:0 0 4px}
+p{margin:0 0 12px}
+.lede{color:var(--text-2);margin:0 0 4px;max-width:72ch}
+.meta{color:var(--text-3);font-size:13px}
+.sub{color:var(--text-2);font-size:14px;margin:0 0 16px;max-width:76ch}
+code{font:13px/1.5 ui-monospace,Consolas,"Cascadia Mono",monospace;background:var(--surface-2);padding:1px 5px;border-radius:5px}
+pre{font:13px/1.5 ui-monospace,Consolas,"Cascadia Mono",monospace;background:var(--surface-2);padding:10px 12px;border-radius:var(--radius);overflow-x:auto;margin:6px 0 10px}
+pre code{background:none;padding:0}
+a{color:var(--accent)}
+.chip{display:inline-block;font-size:12px;line-height:1.5;padding:1px 8px;border-radius:var(--radius);white-space:nowrap;vertical-align:1px;border:1px solid transparent}
+.s-done{background:var(--good-bg);color:var(--good);border-color:var(--good-bd)}
+.s-now{background:var(--accent);color:#fff;border-color:var(--accent)}
+.s-next{background:var(--accent-bg);color:var(--accent);border-color:var(--accent-bd)}
+.s-plan{background:var(--surface-2);color:var(--text-2);border-color:var(--border)}
+.s-bad{background:var(--danger-bg);color:var(--danger);border-color:var(--danger-bd)}
+.s-warn{background:var(--warn-bg);color:var(--warn);border-color:var(--warn-bd)}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:12px;margin:20px 0 16px}
+.stat{background:var(--surface-2);border-radius:var(--radius);padding:12px 14px}
+.stat .k{font-size:13px;color:var(--text-2)} .stat .v{font-size:26px;font-weight:600;line-height:1.2} .stat .d{font-size:13px;color:var(--text-3)}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:14px 16px;min-width:0}
+.card p{font-size:14px;color:var(--text-2);margin:0 0 6px}
+.card ul,.card ol{margin:6px 0 0;padding-left:20px;font-size:14px;color:var(--text-2)}
+.card li{margin:0 0 4px}
+.band{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:12px}
+.alert{border:1px solid var(--warn-bd);background:var(--warn-bg);color:var(--warn);border-radius:12px;padding:12px 16px;margin:16px 0}
+.alert ul{margin:4px 0 0;padding-left:20px;font-size:14px}
+.ok{border:1px solid var(--good-bd);background:var(--good-bg);color:var(--good);border-radius:12px;padding:10px 16px;margin:16px 0;font-size:14px}
+.check{list-style:none;padding:0;margin:0}
+.check li{display:grid;grid-template-columns:22px minmax(0,1fr);gap:8px;padding:7px 0;border-top:1px solid var(--border);font-size:14px;color:var(--text-2)}
+.check li:first-child{border-top:0}
+.check .box{display:inline-block;width:16px;height:16px;border:1.5px solid var(--border-2);border-radius:4px;margin-top:4px;font-size:11px;line-height:13px;text-align:center}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,150px),1fr));gap:10px}
+.node{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:10px 12px;min-width:0;border-top-width:4px}
+.node.s-done{border-top-color:var(--good-bd);background:var(--surface);color:var(--text)}
+.node.s-now{border-top-color:var(--accent);background:var(--surface);color:var(--text)}
+.node.s-next{border-top-color:var(--accent-bd);background:var(--surface);color:var(--text)}
+.node.s-plan{border-top-color:var(--border-2);background:var(--surface);color:var(--text)}
+.node.s-bad{border-top-color:var(--danger-bd);background:var(--surface);color:var(--text)}
+.node.s-warn{border-top-color:var(--warn-bd);background:var(--surface);color:var(--text)}
+.node .id{font-weight:600;font-size:15px}
+.node .t{font-size:13px;color:var(--text-2);margin:2px 0 6px;line-height:1.35}
+.node .f{font-size:12px;color:var(--text-3);margin-top:6px;line-height:1.4}
+.tablewrap{overflow-x:auto;border:1px solid var(--border);border-radius:12px;background:var(--surface)}
+table{border-collapse:collapse;width:100%;font-size:14px;min-width:640px}
+th,td{text-align:left;padding:8px 12px;border-top:1px solid var(--border);vertical-align:top}
+thead th{border-top:0;font-weight:600;background:var(--surface-2)}
+td{color:var(--text-2)} td:first-child{color:var(--text);white-space:nowrap}
+tr.up td{background:var(--accent-bg)}
+.num{text-align:right;white-space:nowrap}
+.log{border-top:1px solid var(--border);padding:14px 0;overflow-wrap:anywhere}
+.log h3{display:flex;flex-wrap:wrap;gap:8px;align-items:baseline}
+.log .when{color:var(--text-3);font-weight:400;font-size:13px}
+.log .cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:4px 20px}
+.log ul{margin:4px 0 6px;padding-left:20px;font-size:14px;color:var(--text-2)}
+.log .k{font-size:12px;color:var(--text-3);text-transform:uppercase;letter-spacing:.04em}
+.log p{font-size:14px;color:var(--text-2);margin:4px 0 0}
+.note{font-size:13px;color:var(--text-3);margin-top:10px}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:12px}
+.cvwrap{overflow-x:auto}
+.cv{display:block;width:100%;min-width:720px;height:auto}
+.cv .gl{stroke:var(--border);stroke-width:1}
+.cv .ax{fill:var(--text-3);font-size:13px}
+.cv .lbl{fill:var(--text-2);font-size:14px;font-weight:600}
+.cv .ln{fill:none;stroke:var(--accent);stroke-width:2;stroke-linejoin:round}
+.cv .dot{fill:var(--accent);stroke:var(--surface);stroke-width:2}
+.cv .hit{fill:transparent}
+.cv g:hover .dot{stroke:var(--text)}
+.seg{display:flex;gap:2px;height:26px;margin:8px 0}
+.seg .sg{display:flex;align-items:center;justify-content:center;min-width:8px;font-size:12px;border:1px solid;overflow:hidden}
+.seg .sg:first-child{border-radius:4px 0 0 4px} .seg .sg:last-child{border-radius:0 4px 4px 0}
+.hist{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,230px),1fr));gap:4px 16px;margin-top:8px}
+.hrow{display:flex;gap:8px;align-items:center;font-size:13px;min-width:0}
+.hrow .hl{flex:0 0 44px;color:var(--text);font-weight:600}
+.hsq{display:flex;gap:2px;flex-wrap:wrap}
+.sq{display:inline-flex;width:16px;height:16px;align-items:center;justify-content:center;font-size:10px;border:1px solid;border-radius:4px}
+.rota{position:relative;height:30px;margin:10px 0 2px;background:var(--surface-2);border-radius:6px}
+.rs{position:absolute;top:0;bottom:0;display:flex;align-items:center;justify-content:center;font-size:12px;border:1px solid var(--border-2);border-radius:6px;overflow:hidden;color:var(--text-2);background:var(--surface);white-space:nowrap}
+.rs.cur{background:var(--accent-bg);border-color:var(--accent);color:var(--accent);font-weight:600}
+.rs.past{background:var(--surface-2);border-color:var(--border)}
+.rs.next{border-style:dashed}
+.rnow{position:absolute;top:-5px;bottom:-5px;width:2px;margin-left:-1px;background:var(--text);border-radius:1px}
+.raxis{position:relative;height:18px;font-size:11px;color:var(--text-3);margin-bottom:6px}
+.raxis span{position:absolute;transform:translateX(-50%)}
+.raxis span:first-child{transform:none} .raxis span:last-child{transform:translateX(-100%)}
+.badges{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,320px),1fr));gap:12px}
+.badge{display:grid;grid-template-columns:88px minmax(0,1fr);gap:12px;background:var(--surface);border:1px solid var(--border);border-left-width:4px;border-radius:12px;padding:12px;min-width:0}
+.badge.mgr{border-left-color:var(--accent)}
+.badge h3{margin:0 0 4px;overflow-wrap:anywhere}
+.badge p{font-size:14px;color:var(--text-2);margin:4px 0 0;overflow-wrap:anywhere}
+.plate svg{display:block;width:88px;height:88px;border-radius:4px}
+.bar{height:8px;background:var(--surface-2);border-radius:4px;overflow:hidden;margin:8px 0 2px}
+.bar span{display:block;height:100%;background:var(--accent);border-radius:4px}
+.card .notes{list-style:none;padding:0;margin:0}
+.card .notes li{margin:0;padding:8px 0;border-top:1px solid var(--border);font-size:14px;color:var(--text-2)}
+.card .notes li:first-child{border-top:0}
+td ul.tl{margin:0;padding-left:18px} td ul.tl li{margin:0 0 4px}
+.wide{margin-top:12px}
+.toc{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px;margin:12px 0 0;padding:8px 0;border-top:1px solid var(--border);border-bottom:1px solid var(--border)}
+.toc a{text-decoration:none} .toc a:hover{text-decoration:underline}
+.attn{border-left:4px solid var(--accent);margin:0 0 16px}
+.card .attnl{list-style:none;padding:0;margin:6px 0 0}
+.card .attnl li{padding:5px 0;border-top:1px solid var(--border);overflow-wrap:anywhere}
+.card .attnl li:first-child{border-top:0}
+.attnl a{color:var(--text-2);text-decoration:none} .attnl a:hover{text-decoration:underline}
+.card .vml{list-style:none;padding:0;margin:6px 0 0} .card .vml li{margin:0 0 10px;overflow-wrap:anywhere}
+details.fold{margin-top:10px}
+details.fold>summary{cursor:pointer;font-size:14px;color:var(--accent);padding:6px 0}
+details.fold[open]>summary{margin-bottom:8px}
+.cv.usg{min-width:0}
+.cv .stopl{stroke:var(--danger-bd);stroke-width:1.5;stroke-dasharray:5 4}
+@media (max-width:640px){ h1{font-size:24px} }
+</style>
+</head>
+<body>
+<main>
+<h1>Llama Dashboard progress map</h1>
+<p class="lede">Llama Dashboard: no shift planned yet.</p>
+<p class="meta">State updated 2026-12-24T03:28:31+00:00 · built 2026-12-24 03:28 from claude/rust-1.0 07cf46f (dirty, 1 tracked files changed) · last commit 2026-12-23 20:54 “Add llama dashboard”</p>
+
+<nav class="toc" aria-label="Sections"><a href="#status">Status</a> <a href="#runs">Runs</a> <a href="#crew">Crew</a> <a href="#notes">Notes</a> <a href="#decisions">Decisions</a> <a href="#research">Research and review</a> <a href="#checkpoints">Checkpoints</a> <a href="#failures">Failures</a> <a href="#shift">This shift</a> <a href="#queue">Next shifts</a> <a href="#blockers">Blockers</a> <a href="#release">Road to 1.0</a> <a href="#milestones">Milestones</a> <a href="#lanes">Lanes</a> <a href="#log">Log</a></nav>
+
+<div class="alert"><strong>Before trusting this map:</strong><ul><li>The tree is dirty (1 tracked files changed); look at git status first.</li><li>G1 has a prereg but no row in state.lanes; add it with its checkpoint.</li><li>G2 has a prereg but no row in state.lanes; add it with its checkpoint.</li><li>G3 has a prereg but no row in state.lanes; add it with its checkpoint.</li><li>G4 has a prereg but no row in state.lanes; add it with its checkpoint.</li><li>G5 has a prereg but no row in state.lanes; add it with its checkpoint.</li><li>G6 has a prereg but no row in state.lanes; add it with its checkpoint.</li><li>G7 has a prereg but no row in state.lanes; add it with its checkpoint.</li><li>G8 has a prereg but no row in state.lanes; add it with its checkpoint.</li></ul></div>
+<div class="card attn"><h3>Needs attention (2)</h3><ul class="attnl"><li><span class="chip s-next">the user</span> <a href="#decisions">D3 waits on the user (needed before M9 (PC-06)): A foundry-volume profile at 81,920 for whole-volume reads</a></li><li><span class="chip s-next">the user</span> <a href="#decisions">D2 waits on the user (needed before M9 (PC-03)): May the dashboard restart the server by itself after a crash (NIGHT-01)</a></li></ul></div>
+
+<div class="stats">
+  <div class="stat"><div class="k">Weekly usage</div><div class="v">—</div><div class="d">stop at 80% · no point recorded</div></div>
+  <div class="stat"><div class="k">Milestones PASS</div><div class="v">0 / 9</div><div class="d">M1 to M9, gym-gated</div></div>
+  
+  <div class="stat"><div class="k">Lanes PASS on their latest run</div><div class="v">0 / 0</div><div class="d">8 lanes with no run yet</div></div>
+  <div class="stat"><div class="k">Next milestone</div><div class="v">—</div><div class="d"></div></div>
+  <div class="stat"><div class="k">Crew on the clock</div><div class="v">0 / 6</div><div class="d">night slot · manager none</div></div>
+  <div class="stat"><div class="k">Open failures</div><div class="v">0</div><div class="d">0 reported, not triaged</div></div>
+  <div class="stat"><div class="k">Decisions open</div><div class="v">2</div><div class="d">they wait on the user · <a href="#decisions">Decisions</a></div></div>
+  <div class="stat"><div class="k">1.0 P0s met</div><div class="v">0 / 38</div><div class="d">0 part-way · <a href="#release">Road to 1.0</a></div></div>
+</div>
+
+<div class="band">
+  <div class="card"><h3>Where we are</h3><p>The state was just started; the manager writes the first shift plan.</p><p class="meta">Tree: </p></div>
+  <div class="card"><h3>Next block</h3><p>1h · Contract, types and stubs</p><p class="meta">Done when: the workspace compiles and every lane has a contract</p><p class="meta">Plan file: docs/progress/state.json (the shift&#x27;s blocks)</p></div>
+</div>
+
+<h2 id="status">Status</h2>
+<p class="sub">Drawn at build time from the shift plan, the rota, the crew office and the gym's series (gym/series). Hover a mark for its facts.</p>
+<div class="two">
+  <div class="card"><h3>This shift's blocks</h3><p>start · crew_max 6 · heavy work pre-approved</p><div class="seg" role="img" aria-label="0 of 5 blocks done or skipped"><span class="sg s-plan" style="flex:60" title="1h · pending · Contract, types and stubs"><span aria-hidden="true">○</span></span><span class="sg s-plan" style="flex:60" title="3h · pending · M1 to M5, M7: engine, data, core, server"><span aria-hidden="true">○</span></span><span class="sg s-plan" style="flex:60" title="3h · pending · M6: the new page"><span aria-hidden="true">○</span></span><span class="sg s-plan" style="flex:60" title="2h · pending · M8: engines and lab"><span aria-hidden="true">○</span></span><span class="sg s-plan" style="flex:60" title="2h · pending · G1 to G8 counted runs"><span aria-hidden="true">○</span></span></div><p class="meta">0 of 5 blocks done or skipped · 0.0 of 5.0 planned hours</p><p class="meta"><span class="chip s-plan"><span aria-hidden="true">○</span> pending</span> 5.0 h</p></div>
+  <div class="card"><h3>Today's rota</h3><p>3 slots a day; each names the shift it runs and its manager.</p><div class="rota" role="img" aria-label="today's rota; now 03:28"><div class="rs cur" style="left:calc(0.000% + 1px);width:calc(25.000% - 2px)" title="night 00:00–06:00 · no shift on the rota"><span>night</span></div><div class="rs next" style="left:calc(25.000% + 1px);width:calc(33.333% - 2px)" title="day 06:00–14:00 · no shift on the rota"><span>day</span></div><div class="rs next" style="left:calc(58.333% + 1px);width:calc(33.333% - 2px)" title="swing 14:00–22:00 · no shift on the rota"><span>swing</span></div><div class="rs next" style="left:calc(91.667% + 1px);width:calc(8.333% - 2px)" title="night 22:00–24:00 · no shift on the rota"><span>night</span></div><div class="rnow" style="left:14.481%" title="now 03:28"></div></div><div class="raxis"><span style="left:0.000%">00</span><span style="left:25.000%">06</span><span style="left:50.000%">12</span><span style="left:75.000%">18</span><span style="left:100.000%">24</span></div><ul><li><strong>night</strong> 00:00–06:00 (from 12-23) · <strong>now</strong> · no shift on the rota · manager — · crew 0.0 h · research and review 22:00-23:30</li><li><strong>day</strong> 06:00–14:00 · no shift on the rota · manager — · crew 0.0 h · research and review 06:00-07:30</li><li><strong>swing</strong> 14:00–22:00 · no shift on the rota · manager — · crew 0.0 h · research and review 14:00-15:30</li><li><strong>night</strong> 22:00–24:00 · no shift on the rota · manager — · crew 0.0 h · research and review 22:00-23:30</li></ul></div>
+</div>
+<div class="two" style="margin-top:12px">
+  
+  <div class="card" id="usage"><h3>Weekly usage</h3><p>Recorded by the manager's rounds; the line is the stop the user set.</p><p class="meta">No usage point recorded. The manager records one each round: <code>python scripts/foundry/board.py usage 12</code></p></div>
+</div>
+<div class="card wide" id="runs"><h3>Runs in the last 24 hours</h3><p class="meta">No lane was graded in the last 24 hours.</p></div>
+<div class="card wide"><h3>Gym lanes passed, cumulative</h3><p>Each step is a lane's first PASS.</p><p class="meta">No lane has a PASS yet.</p></div>
+<div class="card wide"><h3>Lane run history</h3><p>The last twelve graded runs per lane, oldest first.</p><div class="hist"><div class="hrow"><span class="hl">G1</span><span class="hsq"><span class=meta>no run</span></span></div><div class="hrow"><span class="hl">G2</span><span class="hsq"><span class=meta>no run</span></span></div><div class="hrow"><span class="hl">G3</span><span class="hsq"><span class=meta>no run</span></span></div><div class="hrow"><span class="hl">G4</span><span class="hsq"><span class=meta>no run</span></span></div><div class="hrow"><span class="hl">G5</span><span class="hsq"><span class=meta>no run</span></span></div><div class="hrow"><span class="hl">G6</span><span class="hsq"><span class=meta>no run</span></span></div><div class="hrow"><span class="hl">G7</span><span class="hsq"><span class=meta>no run</span></span></div><div class="hrow"><span class="hl">G8</span><span class="hsq"><span class=meta>no run</span></span></div></div><p class="meta" style="margin-top:8px"><span class="sq s-done" aria-hidden="true">✓</span> pass <span class="sq s-warn" aria-hidden="true">~</span> marginal <span class="sq s-bad" aria-hidden="true">✕</span> fail <span class="sq s-bad" aria-hidden="true">∅</span> void</p></div>
+
+<h2 id="crew">Crew on the clock</h2>
+<p class="sub">One manager; every other agent is an employee with a badge. Each tile is read from the time clock: the job, the last progress post, the approximate finish. STALE means silent for 45 min, OVERDUE 15 min past the finish.</p>
+<div class="badges"><div class="badge mgr"><div class="plate"></div><div><h3>FDR-1 · founder</h3><div><span class="chip s-done"><span aria-hidden="true">✓</span> up</span> <span class="meta">founder · session</span></div><p>found the project: the roadmap, the profile, audits, pushes and decisions</p><p class="meta">start · night slot</p><p class="meta">in 03:28 · heard 03:28 · session session_01EwZMLzDTxygmx2Hhhyy3EH</p></div></div></div><p class="note">Crew office /home/user/llama-dashboard/out/foundry; night slot. A badge is its QR plate; the line it holds is the punch card.</p>
+
+<h2 id="notes">Notes</h2>
+<div class="card"><ul class="notes"><li>None.</li></ul></div>
+
+<h2 id="decisions">Decisions</h2>
+<p class="sub">Questions only the user answers. The founder or the manager files one with its options and a recommendation (<code>board.py decide ask</code>); the answer is recorded in the user's own words (<code>board.py decide answer</code>). Open ones wait on the user and are listed under Needs attention. Newest first.</p>
+<div class="tablewrap"><table>
+<thead><tr><th>Id</th><th>Status</th><th>Asked</th><th>Question</th><th>Options</th><th>Needed before</th><th>Answer</th><th>Brief</th></tr></thead>
+<tbody><tr><td>D3</td><td><span class="chip s-warn"><span aria-hidden="true">!</span> open</span></td><td style="white-space:nowrap">2026-12-24 03:24<br><span class="meta">roadmap</span></td><td>A foundry-volume profile at 81,920 for whole-volume reads</td><td>—</td><td>M9 (PC-06)</td><td>—</td><td>—</td></tr><tr><td>D2</td><td><span class="chip s-warn"><span aria-hidden="true">!</span> open</span></td><td style="white-space:nowrap">2026-12-24 03:24<br><span class="meta">roadmap</span></td><td>May the dashboard restart the server by itself after a crash (NIGHT-01)</td><td>—</td><td>M9 (PC-03)</td><td>—</td><td>—</td></tr></tbody>
+</table></div>
+<details class="fold"><summary>1 answered or withdrawn</summary><div class="tablewrap"><table><thead><tr><th>Id</th><th>Status</th><th>Asked</th><th>Question</th><th>Options</th><th>Needed before</th><th>Answer</th><th>Brief</th></tr></thead><tbody><tr><td>D1</td><td><span class="chip s-done"><span aria-hidden="true">✓</span> answered</span></td><td style="white-space:nowrap">2026-12-24 03:24<br><span class="meta">roadmap</span></td><td>Build all of it, through the Foundry</td><td>—</td><td>—</td><td>Decided: &quot;use these and build till you hit 1.0&quot; (2026-12-24)<br><span class="meta">2026-12-24T03:24+00:00</span></td><td>—</td></tr></tbody></table></div></details>
+
+<h2 id="research">Research and review</h2>
+<p class="sub">Every rota slot has a research-and-review window (Today's rota shows it). New hires work it: a reviewer reads the last slot's commits, a researcher answers the coming blocks' open questions. Each writes a report under docs/reviews or docs/research; the manager files it here with what it changed (a failure entry, a block, a note). Newest first.</p>
+<div class="tablewrap"><table>
+<thead><tr><th>Id</th><th>When</th><th>Kind</th><th>By</th><th>Topic</th><th>Findings</th><th>What it changed</th><th>Report</th></tr></thead>
+<tbody><tr><td colspan="8">Nothing filed yet.</td></tr></tbody>
+</table></div>
+
+
+<h2 id="checkpoints">Gym checkpoints</h2>
+<p class="sub">Set by the manager. A milestone is done only when its lane says PASS; the grader is its own session, never the builder, and writes the prereg before any data.</p>
+<div class="tablewrap"><table>
+<thead><tr><th>Lane</th><th>Milestone</th><th>Shift</th><th>Builder</th><th>Grader</th><th>Latest</th><th>Files</th><th>Note</th></tr></thead>
+<tbody><tr><td colspan="8">No checkpoint set.</td></tr></tbody>
+</table></div>
+
+<h2 id="failures">Failures and action plans</h2>
+<p class="sub">Open and planned first. The crew reports with <code>office.py fail</code>; the manager files each report here with a plan and an owner.</p>
+<div class="tablewrap"><table>
+<thead><tr><th>Id</th><th>Status</th><th>When</th><th>Lane / run</th><th>What</th><th>Plan</th><th>Owner</th></tr></thead>
+<tbody><tr><td colspan="7">None open or planned.</td></tr></tbody>
+</table></div>
+
+
+
+<h2 id="shift-start">Before a shift</h2>
+<p class="sub">Read this map, then walk the list. Nothing heavy starts before the user has answered what the list asks of them.</p>
+<div class="card"><ol class="check">
+<li><span></span><span>No checklist yet (board.py checklist add).</span></li>
+</ol></div>
+
+<h2 id="shift">This shift: No shift planned yet</h2>
+<p class="sub">not started; 2026-12-24 03:24 FDR-1: crew_max 6, heavy_ok yes, on the user&#x27;s words: &quot;use these and build till you hit 1.0&quot;. Mark a block done, partial or skipped at its end, add a log entry, rebuild this map, commit.</p>
+<div class="card" style="margin-bottom:12px"><h3>Before the first block</h3><ul><li>—</li></ul></div>
+<div class="tablewrap"><table>
+<thead><tr><th>Time</th><th>Block</th><th>Done when</th><th>Status</th></tr></thead>
+<tbody><tr class="up"><td>1h</td><td>Contract, types and stubs</td><td>the workspace compiles and every lane has a contract</td><td><span class="chip s-plan"><span aria-hidden="true">○</span> pending</span> <span class="chip s-next"><span aria-hidden="true">→</span> up next</span></td></tr><tr><td>3h</td><td>M1 to M5, M7: engine, data, core, server</td><td>cargo test passes on the joined tree</td><td><span class="chip s-plan"><span aria-hidden="true">○</span> pending</span></td></tr><tr><td>3h</td><td>M6: the new page</td><td>every old action works in Chromium against the fake server</td><td><span class="chip s-plan"><span aria-hidden="true">○</span> pending</span></td></tr><tr><td>2h</td><td>M8: engines and lab</td><td>dash-lab matches llama.cpp on the test model</td><td><span class="chip s-plan"><span aria-hidden="true">○</span> pending</span></td></tr><tr><td>2h</td><td>G1 to G8 counted runs</td><td>each lane has a counted verdict</td><td><span class="chip s-plan"><span aria-hidden="true">○</span> pending</span></td></tr></tbody>
+</table></div>
+
+<h2 id="queue">Next shifts</h2>
+<p class="sub">In order, each planned block by block. When every block of This shift is done or skipped, <code>python scripts/foundry/board.py promote</code> moves the first one up and its blockers into Blockers; the standing blockers stay.</p>
+<div class="card"><p>Nothing queued; write the next shift plan into queue.</p></div>
+
+<h2 id="blockers">Blockers and open questions</h2>
+<div class="card"><ul><li>None recorded.</li></ul></div>
+
+<h2 id="release">Road to 1.0</h2>
+<p class="sub">The end goal: Llama Dashboard 1.0 is every P0 requirement of <a href="ROADMAP.md">docs/ROADMAP.md</a> met. Read from the roadmap's tables at build time. A requirement is met when a gym lane passed it, or, for a decision, when its record exists. The release stages say what must be true; the milestones below are the work.</p>
+<div class="grid"><div class="node s-plan"><div class="id">R0 <span class="chip s-plan"><span aria-hidden="true">○</span> planned</span></div><div class="t">Same as today</div><div class="f">0 of 7 met · 7 planned</div><div class="f">The Rust program replaces the Python one</div></div>
+<div class="node s-plan"><div class="id">R1 <span class="chip s-plan"><span aria-hidden="true">○</span> planned</span></div><div class="t">Trustworthy</div><div class="f">0 of 15 met · 15 planned</div><div class="f">True numbers, many projects, safe overnight</div></div>
+<div class="node s-plan"><div class="id">R2 <span class="chip s-plan"><span aria-hidden="true">○</span> planned</span></div><div class="t">Complete</div><div class="f">0 of 12 met · 12 planned</div><div class="f">New page, diagnosis, speed, engines, lab</div></div>
+<div class="node s-plan"><div class="id">1.0 <span class="chip s-plan"><span aria-hidden="true">○</span> planned</span></div><div class="t">Proven</div><div class="f">0 of 38 met · 38 planned</div><div class="f">Shown to work on the user&#x27;s PC</div></div></div>
+<div class="tablewrap" style="margin-top:12px"><table>
+<thead><tr><th>Priority</th><th class="num">PASS</th><th class="num">Part</th><th class="num">Planned</th><th class="num">Decided</th><th class="num">Open</th><th class="num">Total</th></tr></thead>
+<tbody><tr><td>P0</td><td class="num">0</td><td class="num">0</td><td class="num">38</td><td class="num">0</td><td class="num">0</td><td class="num">38</td></tr><tr><td>P1</td><td class="num">0</td><td class="num">0</td><td class="num">4</td><td class="num">0</td><td class="num">0</td><td class="num">4</td></tr><tr><td>P2</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td class="num">0</td></tr></tbody>
+</table></div>
+
+<h2 id="milestones">Milestone track</h2>
+<p class="sub">Each milestone is done only when its lane says PASS; the verdict under each card comes from the gym's series, not from this file.</p>
+<div class="grid"><div class="node s-plan"><div class="id">M1 <span class="chip s-plan"><span aria-hidden="true">○</span> planned</span></div><div class="t">Foundations: workspace, fake llama-server, automatic checks, Windows build</div><div class="f">G1 · contract, prereg</div></div>
+<div class="node s-plan"><div class="id">M2 <span class="chip s-plan"><span aria-hidden="true">○</span> planned</span></div><div class="t">Same as today, in Rust</div><div class="f">G2 · contract, prereg</div></div>
+<div class="node s-plan"><div class="id">M3 <span class="chip s-plan"><span aria-hidden="true">○</span> planned</span></div><div class="t">True numbers: every call, honest states, stored</div><div class="f">G3 · contract, prereg</div></div>
+<div class="node s-plan"><div class="id">M4 <span class="chip s-plan"><span aria-hidden="true">○</span> planned</span></div><div class="t">Projects, leases and fit</div><div class="f">G4 · contract, prereg</div></div>
+<div class="node s-plan"><div class="id">M5 <span class="chip s-plan"><span aria-hidden="true">○</span> planned</span></div><div class="t">Overnight: recovery, warnings, report</div><div class="f">G5 · contract, prereg</div></div>
+<div class="node s-plan"><div class="id">M6 <span class="chip s-plan"><span aria-hidden="true">○</span> planned</span></div><div class="t">New page in Rust, with history</div><div class="f">G6 · contract, prereg</div></div>
+<div class="node s-plan"><div class="id">M7 <span class="chip s-plan"><span aria-hidden="true">○</span> planned</span></div><div class="t">Diagnosis and speed</div><div class="f">G7 · contract, prereg</div></div>
+<div class="node s-plan"><div class="id">M8 <span class="chip s-plan"><span aria-hidden="true">○</span> planned</span></div><div class="t">Several engines, and the lab</div><div class="f">G8 · contract, prereg</div></div>
+<div class="node s-plan"><div class="id">M9 <span class="chip s-plan"><span aria-hidden="true">○</span> planned</span></div><div class="t">Proven on the user&#x27;s PC</div><div class="f">G9 · no lane yet</div></div></div>
+
+
+<h2 id="side">Side tracks</h2>
+<div class="band"><div class="card"><p>None.</p></div></div>
+
+<h2 id="lanes">Gym lanes</h2>
+<p class="sub">Read from gym/series/*.json at build time. Runs counts every graded run, VOIDs included.</p>
+<div class="tablewrap"><table>
+<thead><tr><th>Lane</th><th>Checkpoint</th><th>Latest</th><th class="num">n</th><th>Last run</th><th class="num">Runs</th><th>History</th><th>Files</th></tr></thead>
+<tbody><tr><td>G1</td><td></td><td><span class="chip s-plan"><span aria-hidden="true">○</span> no run</span></td><td class="num">—</td><td>—<br><span class="meta"></span></td><td class="num">0</td><td>—</td><td><a href="../gym/prereg/G1.json">prereg</a> · <a href="../gym/contracts/G1-artifacts.md">contract</a></td></tr><tr><td>G2</td><td></td><td><span class="chip s-plan"><span aria-hidden="true">○</span> no run</span></td><td class="num">—</td><td>—<br><span class="meta"></span></td><td class="num">0</td><td>—</td><td><a href="../gym/prereg/G2.json">prereg</a> · <a href="../gym/contracts/G2-artifacts.md">contract</a></td></tr><tr><td>G3</td><td></td><td><span class="chip s-plan"><span aria-hidden="true">○</span> no run</span></td><td class="num">—</td><td>—<br><span class="meta"></span></td><td class="num">0</td><td>—</td><td><a href="../gym/prereg/G3.json">prereg</a> · <a href="../gym/contracts/G3-artifacts.md">contract</a></td></tr><tr><td>G4</td><td></td><td><span class="chip s-plan"><span aria-hidden="true">○</span> no run</span></td><td class="num">—</td><td>—<br><span class="meta"></span></td><td class="num">0</td><td>—</td><td><a href="../gym/prereg/G4.json">prereg</a> · <a href="../gym/contracts/G4-artifacts.md">contract</a></td></tr><tr><td>G5</td><td></td><td><span class="chip s-plan"><span aria-hidden="true">○</span> no run</span></td><td class="num">—</td><td>—<br><span class="meta"></span></td><td class="num">0</td><td>—</td><td><a href="../gym/prereg/G5.json">prereg</a> · <a href="../gym/contracts/G5-artifacts.md">contract</a></td></tr><tr><td>G6</td><td></td><td><span class="chip s-plan"><span aria-hidden="true">○</span> no run</span></td><td class="num">—</td><td>—<br><span class="meta"></span></td><td class="num">0</td><td>—</td><td><a href="../gym/prereg/G6.json">prereg</a> · <a href="../gym/contracts/G6-artifacts.md">contract</a></td></tr><tr><td>G7</td><td></td><td><span class="chip s-plan"><span aria-hidden="true">○</span> no run</span></td><td class="num">—</td><td>—<br><span class="meta"></span></td><td class="num">0</td><td>—</td><td><a href="../gym/prereg/G7.json">prereg</a> · <a href="../gym/contracts/G7-artifacts.md">contract</a></td></tr><tr><td>G8</td><td></td><td><span class="chip s-plan"><span aria-hidden="true">○</span> no run</span></td><td class="num">—</td><td>—<br><span class="meta"></span></td><td class="num">0</td><td>—</td><td><a href="../gym/prereg/G8.json">prereg</a> · <a href="../gym/contracts/G8-artifacts.md">contract</a></td></tr></tbody>
+</table></div>
+
+<h2 id="log">Block log</h2>
+<p class="sub">Newest first. One entry per block; what was done, what was not, which verdicts were earned, and what comes next.</p>
+<div class="card"><p>No block logged yet.</p></div>
+
+
+<h2 id="rules">Standing rules</h2>
+<div class="card"><ul><li>None recorded (state.rules).</li></ul></div>
+
+<h2 id="keeping">How this map is kept</h2>
+<div class="two">
+  <div class="card"><h3>End of a block</h3>
+    <ol>
+      <li>Set the block's status (<code>board.py block 3 done</code>), add the log entry (<code>board.py log add</code>: done, not done, verdicts, commits, next), update Now (<code>board.py now --position "..." --tree auto</code>) and any milestone that changed (<code>board.py milestone set</code>). Each command writes <code>docs/progress/state.json</code> and rebuilds this map.</li>
+      <li>Rebuild and read the warnings box:</li>
+    </ol>
+    <pre><code>python scripts/foundry/board.py check</code></pre>
+    <ol start="3">
+      <li>Commit <code>docs/progress/state.json</code> and <code>docs/progress-map.html</code> with the block's last commit.</li>
+      <li>When the last block is done or skipped: <code>board.py promote</code> moves the first queued shift into <code>shift</code> and its blockers into <code>blockers</code> (the standing ones stay); then set its <code>when</code> (<code>board.py shift set</code>), update Now, commit. A new shift plan is added to the queue (<code>board.py queue add</code>), never written over <code>shift</code>.</li>
+    </ol>
+  </div>
+  <div class="card"><h3>Start of a shift</h3>
+    <ol>
+      <li>Run the check; it rebuilds the map and prints Now, the next block, the queue and every warning:</li>
+    </ol>
+    <pre><code>python scripts/foundry/board.py check</code></pre>
+    <ol start="2">
+      <li>Open <code>docs/progress-map.html</code> (or <code>board.py open</code>) and walk the checklist above; the Next shifts section is the order of what follows.</li>
+      <li>A warning means the map and the tree disagree: fix the state first, then start.</li>
+    </ol>
+  </div>
+  <div class="card"><h3>The crew</h3>
+    <ol>
+      <li>One manager per slot: you type <code>/foundry-manager</code>; it appoints itself (<code>office.py appoint</code>, refused while another manager is fresh), clocks in, runs the check and reads the rota.</li>
+      <li>It hires up to the shift's <code>crew_max</code> (<code>office.py hire</code>): sessions for real jobs, subagents for quick ones; each brief carries the badge line, and each employee loads <code>foundry-employee</code> and clocks in with it.</li>
+      <li>Employees post progress, report failures and clock out; the manager files the reports under Failures, keeps the checkpoints, ends the slot with <code>office.py end-shift</code> and the log entry's <code>crew</code>.</li>
+    </ol>
+    <pre><code>python scripts/foundry/office.py roster</code></pre>
+  </div>
+</div>
+<p class="note">Lane facts come from the gym's series, the crew from the time clock in the crew office (out/foundry), and the road to 1.0 from the tables of docs/ROADMAP.md; milestone statuses, the shift plan, the queue, the rota, checkpoints, failures, notes, decisions, research and review, and the log are kept in the state, by the manager only. The builder never edits the gym.</p>
+</main>
+</body>
+</html>

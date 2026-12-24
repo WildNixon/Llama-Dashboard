@@ -1,0 +1,179 @@
+{
+ "v": 1,
+ "head": "988ee43f1d61342d7de52f56839f02bf617532ab9bf9f627844170fe4f51c5f6",
+ "nodes": {
+  "M1": {
+   "type": "milestone"
+  },
+  "M2": {
+   "type": "milestone"
+  },
+  "M3": {
+   "type": "milestone"
+  },
+  "M4": {
+   "type": "milestone"
+  },
+  "M5": {
+   "type": "milestone"
+  },
+  "M6": {
+   "type": "milestone"
+  },
+  "M7": {
+   "type": "milestone"
+  },
+  "M8": {
+   "type": "milestone"
+  },
+  "M9": {
+   "type": "milestone"
+  },
+  "D1": {
+   "type": "decision"
+  },
+  "D2": {
+   "type": "decision"
+  },
+  "D3": {
+   "type": "decision"
+  },
+  "1.0": {
+   "type": "stage"
+  },
+  "R0": {
+   "type": "stage"
+  },
+  "R1": {
+   "type": "stage"
+  },
+  "R2": {
+   "type": "stage"
+  }
+ },
+ "edges": [
+  {
+   "from": "R0",
+   "out": "reached",
+   "to": "1.0",
+   "in": "exit",
+   "why": "seeded from ROADMAP.md's prose",
+   "seeded": true
+  },
+  {
+   "from": "R1",
+   "out": "reached",
+   "to": "1.0",
+   "in": "exit",
+   "why": "seeded from ROADMAP.md's prose",
+   "seeded": true
+  },
+  {
+   "from": "R2",
+   "out": "reached",
+   "to": "1.0",
+   "in": "exit",
+   "why": "seeded from ROADMAP.md's prose",
+   "seeded": true
+  },
+  {
+   "from": "M1",
+   "out": "done",
+   "to": "M2",
+   "in": "after",
+   "why": "the port is tested on the fake server"
+  },
+  {
+   "from": "M2",
+   "out": "done",
+   "to": "M3",
+   "in": "after",
+   "why": "the readers live in the ported core"
+  },
+  {
+   "from": "M2",
+   "out": "done",
+   "to": "M4",
+   "in": "after",
+   "why": "leases drive the ported supervisor"
+  },
+  {
+   "from": "M3",
+   "out": "done",
+   "to": "M5",
+   "in": "after",
+   "why": "the report is built from stored calls"
+  },
+  {
+   "from": "M4",
+   "out": "done",
+   "to": "M5",
+   "in": "after",
+   "why": "recovery belongs to a lease"
+  },
+  {
+   "from": "M3",
+   "out": "done",
+   "to": "M6",
+   "in": "after",
+   "why": "the page draws stored history"
+  },
+  {
+   "from": "M4",
+   "out": "done",
+   "to": "M6",
+   "in": "after",
+   "why": "the page shows projects and leases"
+  },
+  {
+   "from": "M3",
+   "out": "done",
+   "to": "M7",
+   "in": "after",
+   "why": "findings read true calls"
+  },
+  {
+   "from": "M4",
+   "out": "done",
+   "to": "M7",
+   "in": "after",
+   "why": "speed tests and the gateway need a lease"
+  },
+  {
+   "from": "M3",
+   "out": "done",
+   "to": "M8",
+   "in": "after",
+   "why": "both builds are judged by the call counts"
+  },
+  {
+   "from": "D2",
+   "out": "decides",
+   "to": "M9",
+   "in": "gate",
+   "why": "seeded from ROADMAP.md's prose",
+   "seeded": true,
+   "ids": [
+    "PC-03"
+   ]
+  },
+  {
+   "from": "D3",
+   "out": "decides",
+   "to": "M9",
+   "in": "gate",
+   "why": "seeded from ROADMAP.md's prose",
+   "seeded": true,
+   "ids": [
+    "PC-06"
+   ]
+  },
+  {
+   "from": "M8",
+   "out": "done",
+   "to": "M9",
+   "in": "after",
+   "why": "the PC proves the finished program"
+  }
+ ]
+}

@@ -1,0 +1,15 @@
+[package]
+name = "dash-engine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+dash-types.workspace = true
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+regex.workspace = true
+reqwest.workspace = true
+tokio.workspace = true
+time.workspace = true

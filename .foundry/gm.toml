@@ -1,0 +1,30 @@
+# .foundry/gm.toml: what the general manager's desk (`gm.py`) measures. Every key is optional; with none set, the
+# desk still keeps the inbox and the log of corrective actions. Every number here is the user's: a founder may
+# propose one, with what was counted and when, and it stands once the user has said so.
+
+[desk]
+users_own = []                  # words or phrases that mark a question as the user's to answer, beside the built-in
+                                # ones (money, keys, limits, the goal, hooks, pushing): e.g. ["pricing", "brand name"]
+
+# [goal]                        # the lines of the goal, read from a free command that prints one line for each
+# command = "python scripts/goal.py"
+# line = '^\s*\[(?P<status>[A-Z ]+?)\s*\]\s+(?P<id>\S+)\s+(?P<text>.*)$'   # "[MET    ] APP-1  it starts in 2 s"
+# met = "MET"                   # the status word that means a line is met
+# id = '\b[A-Z]{2,5}-\d+\b'     # how a block names a line of the goal in its title or done-when
+# ignore_shifts = []            # drafted shift files that are finished and no longer in the queue
+# timeout_s = 120
+
+[flow]
+quiet_hours = 3                 # no commit for this long is worth a look
+usage_margin = 10               # warn this many points before the usage stop
+failures_planned_max = 0        # more planned-and-unfixed failures than this is a backlog to deal with
+
+# The size of the codebase against what was expected of it, one table an area. Past `expect` the G.M. looks at why.
+# Past `max` it stops new work in that area and asks the user. Give the things you build and the things you build
+# them with areas of their own, so a report never mixes the two.
+# [size.src]
+# globs = ["src/**/*.py"]
+# skip = []
+# expect = 4000                 # what is there now plus what the queued shifts should add (say what was counted, and when)
+# max = 5000
+# why = "the product"
