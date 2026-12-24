@@ -364,3 +364,58 @@ async fn a_kill_right_after_a_lease_is_ready() {
         assert_eq!(wrote, want);
     }
 }
+
+/// Sends a request and leaves after `ms`, as a closed tab or a short time limit does.
+async fn ask_and_leave(d: &Dash, path: &str, body: Value, ms: u64) {
+    let left = tokio::time::timeout(Duration::from_millis(ms), d.post(path, body)).await;
+    assert!(left.is_err(), "{path} was over before the client left");
+}
+
+#[tokio::test]
+async fn an_apply_whose_client_left_does_not_keep_the_card() {
+    // Left at once, while the run is being opened, and in the middle of the setup.
+    for (ms, min_tps, ends) in [
+        (700, 100_000, "failed"),
+        (3, 100_000, "failed"),
+        (3, 1, "active"),
+    ] {
+        let d = Dash::new(json!({})).await;
+        d.fake(json!({"load_ms": 1000}));
+        d.project("one", FREE, "");
+        let toml = d.read("projects/one.toml");
+        let toml = toml.replace("slots = 1", &format!("slots = 1, min_tps = {min_tps}"));
+        d.write("projects/one.toml", &toml);
+        d.project("two", FREE, "");
+        ask_and_leave(&d, "/api/profile/apply", json!({"name": "one/p"}), ms).await;
+        d.until("the setup is over", 15, async || {
+            let h = d.state().await["lease"]["holder"].clone();
+            match ends {
+                "active" => h["status"] == "active",
+                _ => h.is_null(),
+            }
+        })
+        .await;
+        if ends == "failed" {
+            let id = d.ask("two", json!({"ttl_s": 60})).await["id"].clone();
+            d.lease_is(id.as_str().unwrap(), "active").await;
+        }
+    }
+}
+
+#[tokio::test]
+async fn an_action_goes_on_when_its_client_leaves() {
+    let d = Dash::new(json!({})).await;
+    d.fake(json!({"load_ms": 600}));
+    d.act("/api/server/start", json!({})).await;
+    d.load(A).await;
+    let ask = json!({"model": A, "ctx": 2048, "slots": 1});
+    ask_and_leave(&d, "/api/models/settings", ask, 150).await;
+    d.until("the new settings are in use", 10, async || {
+        let m = d.model(A).await;
+        m["status"] == "loaded" && m["ctx"] == 2048
+    })
+    .await;
+    ask_and_leave(&d, "/api/server/stop", json!({}), 20).await;
+    d.state_where("stopped", 8, |s| s["server"]["phase"] == "stopped")
+        .await;
+}
