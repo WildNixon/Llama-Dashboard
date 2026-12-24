@@ -284,6 +284,10 @@ impl App {
             };
             // Work the first speed out before showing it, instead of showing 0 until the next reading.
             let mut next = self.reading_of(key, port);
+            if next.stats.busy > 0 && !raw.iter().any(|s| s.busy) {
+                // A call has just ended. Its row gives the speed that is shown beside "idle".
+                self.log_pass().await;
+            }
             if !next.slots(&raw, util::now()) {
                 self.reading(key, port, |r| _ = r.slots(&raw, util::now()));
                 self.publish();
@@ -314,6 +318,11 @@ impl App {
             if let Ok(m) = client.metrics(model, LONGEST).await {
                 self.counters(key, port, &m);
                 let waiting = m.deferred;
+                let before = self.reading_of(key, port).stats.tokens_out;
+                if m.out_tokens as u64 != before {
+                    // These count finished calls, so here too the row comes first.
+                    self.log_pass().await;
+                }
                 self.reading(key, port, |r| r.metrics(m));
                 let mut l = self.live();
                 l.recent

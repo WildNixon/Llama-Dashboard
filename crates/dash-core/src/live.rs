@@ -261,7 +261,8 @@ impl Live {
             return m;
         }
         if let (Some(r), Some(mut s)) = (self.readings.get(&m.id), self.stats(&m.id, now)) {
-            s.tps_avg = last.unwrap_or(0.0);
+            // Before the first call is known, the counters' own average is the best there is.
+            s.tps_avg = last.unwrap_or(s.tps_avg);
             for slot in s
                 .slots
                 .iter_mut()
