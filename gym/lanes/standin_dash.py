@@ -113,7 +113,7 @@ class Dash:
         self.models, self.notices, self.snap, self.beat = [], [], None, threading.Condition()
         self.local_failed, self.dead, self.prev, self.gw, self.watch_up = set(), {}, {}, {}, None
         self.leases, self.runs, self.bench, self.bench_stop = [], [], None, False
-        self.samples, self.boot = [], time.time()
+        self.samples, self.boot, self.events, self.live, self.queues = [], time.time(), [], {}, {}
         self.db = sqlite3.connect(self.p("dash.db"), check_same_thread=False)
         self.db.execute("create table if not exists calls(id integer primary key, ts real, model text, body text)")
         self.db.execute("create table if not exists kv(k text primary key, v text)")
@@ -764,6 +764,7 @@ class Dash:
                      "engine": self.engine, "task": r["task"], "status": r["status"], "reason": {"rejected": "Too long: the request exceeds the available context size", "error": "HTTP 500 no output"}.get(r["status"]),
                      "reused_tokens": r["reused"], "n_ctx": self.ctx_of(r["model"]), "ttft_ms": g.get("ttft") or (ps * 1e3 if r["status"] != "rejected" else None), "ttft_exact": bool(g.get("ttft")), "draft_tokens": r["draft"] or (0 if "draft_zero" in BUGS else None), "draft_accepted": r["draft_accepted"] or (0 if "draft_zero" in BUGS else None),
                      "source": "gateway" if g else "log", "caught_up": late, "tokens_known": r["status"] != "cancelled"}
+                c["cached_tokens"] = r["reused"] if c["tokens_known"] else None
                 if not c["tokens_known"]:
                     c.update(prompt_tokens=0, reused_tokens=0, out_tokens=0, gen_tps=None, ttft_ms=None, tokens_known="zero_known" in BUGS)
                 self.seen = i + 1
@@ -799,16 +800,34 @@ class Dash:
             o = next((x for x in (old or {}).get("slots", []) if x["id"] == s["id"] and x["task"] == s["id_task"]), None)
             tps = max((dec - o["decoded"]) / (now - old["read_at"]), 0) if busy and o else 200.0 if busy and dec else 0.0
             live += tps
-            slots.append({"id": s["id"], "busy": busy, "task": s["id_task"], "n_ctx": s["n_ctx"], "ctx_used": s["n_prompt_tokens_processed"] + dec, "decoded": dec if busy else 0, "remaining": None, "tps": tps, "activity": act,
-                          "prompt_total": s["n_prompt_tokens"], "prompt_done": s["n_prompt_tokens_processed"], "prompt_progress": s["n_prompt_tokens_processed"] / max(1, s["n_prompt_tokens"]) if act == "reading" else None})
+            slots.append({"id": s["id"], "busy": busy, "task": s["id_task"], "n_ctx": s["n_ctx"], "ctx_used": max(s["n_prompt_tokens_processed"], s["n_prompt_tokens_cache"]) + dec if busy else 0, "decoded": dec if busy else 0, "remaining": None, "tps": tps, "activity": act,
+                          "phase": {"generating": "writing"}.get(act, act), "cached": s["n_prompt_tokens_cache"] if busy else 0, "params": s["params"] if busy else None, "prompt_total": s["n_prompt_tokens"], "prompt_done": s["n_prompt_tokens_processed"], "prompt_progress": s["n_prompt_tokens_processed"] / max(1, s["n_prompt_tokens"]) if act == "reading" else None})
         st, t = http_json("GET", base + "/metrics" + q, timeout=1.2)
         met = dict(re.findall(r"llamacpp:(\w+) ([\d.e+-]+)", t)) if st == 200 and isinstance(t, str) else {}
         last = next((c["gen_tps"] for c in reversed(self.calls) if c["model"] == mid and c["gen_tps"]), 0.0)
         r = {"slots": slots, "slots_ok": True, "tps_live": live, "busy": sum(s["busy"] for s in slots), "tps_avg": last, "prompt_tps_avg": float(met.get("prompt_tokens_seconds", 0)),
-             "tokens_out": int(met.get("tokens_predicted_total", 0)), "tokens_in": int(met.get("prompt_tokens_total", 0)), "deferred": 0, "read_at": now}
+             "tokens_out": int(met.get("tokens_predicted_total", 0)), "tokens_in": int(met.get("prompt_tokens_total", 0)), "deferred": int(met.get("requests_deferred", 0)), "read_at": now, "ctx_peak": int(met.get("n_tokens_max", 0)), "busy_per_decode": 1.0}
+        r["waits"] = self.wait_book(key, r["deferred"], now)
+        ds = [c for c in self.calls if c["model"] == mid and c["draft_tokens"]]
+        r.update(drafted=sum(c["draft_tokens"] for c in ds), draft_accepted=sum(c["draft_accepted"] for c in ds))
+        if mid:
+            h = self.live.setdefault(mid, {"t": [], "tps": [], "queued": [], "slots": [[] for _ in slots]})
+            h["t"].append(now), h["tps"].append(round(live, 1)), h["queued"].append(r["deferred"])
+            for k, x in enumerate(slots[:len(h["slots"])]):
+                h["slots"][k].append({"idle": 0, "reading": 1, "writing": 2}[x["phase"]] if "flat_timeline" not in BUGS else 0)
         self.prev[key] = r
         a = [s["activity"] for s in slots]
         return r, "reading" if "reading" in a else "generating" if "generating" in a else "idle"
+
+    def wait_book(self, key, deferred, now):
+        """Queues for a slot: {count, longest, now}."""
+        b = self.queues.setdefault(key, {"since": None, "over": []})
+        if deferred and b["since"] is None:
+            b["since"] = now
+        if not deferred and b["since"] is not None:
+            b["over"].append(now - b["since"])
+            b["since"] = None
+        return {"count": len(b["over"]), "longest": max(b["over"] or [0.0]), "now": now - b["since"] if b["since"] is not None else None}
 
     def poll(self):
         if "burns_cpu" in BUGS:
@@ -835,7 +854,7 @@ class Dash:
             path = cp.get(s, "model")
             ctx, n = self.ini_of(cp, s)
             m = {"id": s, "path": path, "size": os.path.getsize(path) if os.path.isfile(path) else None, "status": "unloaded", "exit_code": None, "missing": not os.path.isfile(path), "ctx": ctx, "slots_conf": n,
-                 "vision": cp.has_option(s, "mmproj"), "port": None, "stats": None, "activity": None, "load_progress": None, "pid": None, "vram_dedicated_mib": None, "vram_shared_mib": None, "speed": None}
+                 "vision": cp.has_option(s, "mmproj"), "port": None, "stats": None, "activity": None, "load_progress": None, "pid": None, "vram_dedicated_mib": None, "vram_shared_mib": None, "speed": None, "memory": None}
             ms.append(m)
             r = (cur or {}).get(s)
             if r:
@@ -907,7 +926,7 @@ class Dash:
                  "profile": {"names": [{"name": f["name"], "description": f["description"], "models": [m["id"] for m in f["models"]], "project": p["id"]} for p in self.projects() for f in p["profiles"]],
                              "active": (self.active or {}).get("name"), "applying": self.applying, "check": chk},
                  "projects": self.projects(), "lease": {"holder": self.public(h) if h else None, "queue": [self.public(x) for x in self.leases if x["status"] in ("queued", "needs_allow")]},
-                 "run": self.run_view(run) if run else None, "bench": self.bench, "calls_exact": True, "notices": self.notices[-20:]}
+                 "run": self.run_view(run) if run else None, "bench": self.bench, "calls_exact": True, "notices": self.notices[-20:], "events": self.events[-60:]}
             s["findings"] = self.findings(s)
             if "rename" in BUGS:
                 s["server"]["state"] = s["server"].pop("responsive")
@@ -1158,7 +1177,8 @@ def serve(D):
                 import standin_page
                 return self.send(200, standin_page.page(BUGS)[1 if p.endswith("js") else 2].encode(), ctype="text/javascript" if p.endswith("js") else "text/css")
             if p == "/classic":
-                with open(os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "index.html"), "rb") as fh:
+                import standin_page
+                with open(standin_page.DESIGN, "rb") as fh:
                     return self.send(200, fh.read(), ctype="text/html; charset=utf-8")
             if p == "/api/events":
                 self.send_response(200)
@@ -1207,7 +1227,7 @@ def serve(D):
                         ms.append({"model": mid, "calls": len(cs), "prompt_tokens": a, "reused_tokens": b, "reuse_pct": 100.0 * b / (a + b), "advice": "ok"})
                 return self.send(200, {"ok": True, "models": ms})
             f = {"/api/state": lambda: D.snap, "/api/ping": lambda: {"ok": True, "app": "llama-dashboard", "version": "0.9.0"}, "/api/profile/ready": lambda: D.readiness(q.get("name")), "/api/bench": lambda: {"ok": True, "bench": D.bench},
-                 "/api/projects": lambda: {"ok": True, "projects": D.projects()}, "/api/history": lambda: D.history(q), "/api/runs/compare": lambda: D.compare(q["a"], q["b"])}.get(p)
+                 "/api/projects": lambda: {"ok": True, "projects": D.projects()}, "/api/history": lambda: D.history(q) if q.get("metric") else {"ok": True, "now": time.time(), "seconds": 900, "models": {k: v for k, v in D.live.items() if any(m["id"] == k and m["status"] == "loaded" for m in D.models)}}, "/api/runs/compare": lambda: D.compare(q["a"], q["b"])}.get(p)
             self.send(200, f()) if f else self.send(404, {"ok": False, "error": "not found"})
 
         def do_POST(self):
@@ -1225,6 +1245,7 @@ def serve(D):
             if not isinstance(b, dict):
                 return self.send(400, {"ok": False, "error": "bad request body"})
             try:
+                D.events.append([time.strftime("%H:%M:%S"), "%s %s" % (p[5:].replace("/", " "), b.get("model") or b.get("name") or "")])
                 code, r = self.action(p, b)
             except Cancelled:
                 code, r = 200, {"ok": False, "error": "It was stopped."}
