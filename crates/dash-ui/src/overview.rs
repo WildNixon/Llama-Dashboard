@@ -111,6 +111,12 @@ fn answering(s: &State) -> Vec<&Stats> {
     on.filter_map(|m| m.stats.as_ref()).collect()
 }
 
+/// A model is loaded and does not answer.
+fn is_silent(s: &State) -> bool {
+    let mut all = s.models.iter();
+    all.any(|m| m.activity == Some(Activity::NotAnswering))
+}
+
 fn generating(s: &State, old: bool) -> Figure {
     let live = answering(s);
     let doing = |p: SlotPhase| {
@@ -122,10 +128,7 @@ fn generating(s: &State, old: bool) -> Figure {
     let (writing, reading) = (doing(SlotPhase::Writing), doing(SlotPhase::Reading));
     let busy: u32 = live.iter().map(|s| s.busy).sum();
     let tps: f64 = live.iter().map(|s| s.tps_live).fold(0.0, |a, b| a + b); // the sum of nothing would be -0.0
-    let silent = s
-        .models
-        .iter()
-        .any(|m| m.activity == Some(Activity::NotAnswering));
+    let silent = is_silent(s);
     let under = if live.is_empty() {
         if silent {
             "The model does not answer"
@@ -201,19 +204,20 @@ fn reading_time(s: &State) -> Figure {
 
 fn waiting(s: &State, old: bool) -> Figure {
     let live = answering(s);
+    let silent = live.is_empty() && is_silent(s);
     let n: u32 = live.iter().map(|s| s.deferred).sum();
     let longest = live.iter().filter_map(|s| s.waits.now).fold(0.0, f64::max);
     Figure {
         id: "waiting",
         title: "Waiting for a slot",
-        big: if old {
+        big: if old || silent {
             "Not known".into()
         } else {
             n.to_string()
         },
-        words: old,
+        words: old || silent,
         unit: match n {
-            _ if old => "",
+            _ if old || silent => "",
             1 => "request",
             _ => "requests",
         }
@@ -221,6 +225,7 @@ fn waiting(s: &State, old: bool) -> Figure {
         bar: None,
         under: match n {
             _ if old => String::new(),
+            _ if silent => "The model does not answer".into(),
             0 => "Nothing is waiting".into(),
             _ if longest > 0.0 => format!("Waiting about {} so far", fmt::secs(longest)),
             _ => "In line now".into(),
@@ -317,7 +322,11 @@ fn Live(id: String) -> impl IntoView {
     let find = id.clone();
     let role = app.pick(move |s| {
         let check = s.profile.check.as_ref()?;
-        let same = check.profile.is_some() && check.profile == s.profile.active;
+        let of = |name: &Option<String>, project: &Option<String>| {
+            words::meant(s, name.as_deref(), project.as_deref())
+        };
+        let checked = of(&check.profile, &check.project);
+        let same = checked.is_some() && checked == words::active(s);
         let found = check.models.iter().find(|m| same && m.id == find)?;
         Some(found.role.clone()).filter(|r| !r.is_empty())
     });

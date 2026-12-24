@@ -1,7 +1,7 @@
 //! Nothing may slip in under the pointer. The page changes by itself, so what lies at one place can be another
 //! thing a moment later. The view is kept where it is when something appears above it, and a button that has only
 //! just come to where another one was takes no click.
-use crate::app::{now_ms, sleep};
+use crate::app::{App, now_ms, sleep};
 use leptos::{prelude::*, task::spawn_local};
 use std::{cell::RefCell, rc::Rc};
 use wasm_bindgen::{JsCast, closure::Closure};
@@ -98,6 +98,8 @@ struct Still {
     room: f64,
     /// The last click was on a notice.
     put_away: bool,
+    /// The notice above the view that has been in sight.
+    seen: String,
 }
 
 fn scroll_y() -> f64 {
@@ -131,6 +133,7 @@ impl Default for Still {
             owed: None,
             room: 0.0,
             put_away: false,
+            seen: String::new(),
         }
     }
 }
@@ -160,7 +163,7 @@ impl Still {
         let at_top = scroll < 1.0;
         // Whoever looks at the top and is not aiming should see what has come. What the user does moves things rightly.
         if shift.abs() < 1.0
-            || (at_top && now - self.aimed > RESTING_MS && self.room == 0.0)
+            || (at_top && now - self.aimed > RESTING_MS && self.room == 0.0 && !engaged())
             // Who puts a notice away wants its room back.
             || (shift < 0.0 && self.put_away && now - self.acted < 2000.0)
             || (!at_top && self.owed.is_none() && now - self.acted < 1000.0)
@@ -214,6 +217,20 @@ impl Still {
         self.anchor = anchor(scroll);
     }
 
+    /// Whether the notice above the view is new and out of sight.
+    fn misses_one(&mut self) -> bool {
+        let Some(notice) = one("#advice") else {
+            self.seen.clear();
+            return false;
+        };
+        let id = notice.get_attribute("data-id").unwrap_or_default();
+        if notice.get_bounding_client_rect().bottom() > under_header() + 20.0 {
+            self.seen = id;
+            return false;
+        }
+        self.seen != id
+    }
+
     /// Whether this click may have been meant for something else.
     fn refuses(&mut self, e: &MouseEvent) -> bool {
         let now = now_ms();
@@ -253,8 +270,12 @@ impl Still {
         {
             self.owed = None; // the user has scrolled since
         }
+        // The header tells of what has come. Nobody who is busy with something is taken away from it.
+        if self.owed.is_some() && engaged() {
+            self.owed = None;
+        }
         let owes = self.owed.is_some() || self.room > 0.0;
-        if owes && now_ms() - self.aimed > RESTING_MS {
+        if owes && !engaged() && now_ms() - self.aimed > RESTING_MS {
             let room = self.room;
             self.set_room(0.0);
             if self.owed.take().is_some() {
@@ -269,6 +290,23 @@ impl Still {
     }
 }
 
+/// Typing, reading marked text or answering a question.
+fn engaged() -> bool {
+    let field = document()
+        .active_element()
+        .is_some_and(|e| matches!(e.tag_name().as_str(), "INPUT" | "TEXTAREA" | "SELECT"));
+    let marked = || {
+        let s = window().get_selection().ok().flatten();
+        s.is_some_and(|s| !s.is_collapsed())
+    };
+    field || marked() || one("dialog[open]").is_some()
+}
+
+/// How far down the header reaches into the window.
+fn under_header() -> f64 {
+    one(".alerts").map_or(0.0, |a| a.get_bounding_client_rect().bottom().max(0.0))
+}
+
 /// What must not move: the view itself at the top of the page, further down the first thing that begins in sight.
 fn anchor(scroll: f64) -> Option<(Element, f64)> {
     let with_place = |e: Element| {
@@ -276,9 +314,9 @@ fn anchor(scroll: f64) -> Option<(Element, f64)> {
         (r.height() > 0.0).then(|| (e, r.y()))
     };
     if scroll >= 1.0 {
-        let top = one(".alerts").map_or(0.0, |a| a.get_bounding_client_rect().bottom());
+        let top = under_header();
         let mut seen = all("main :is(section, article, tr, li)").into_iter();
-        if let Some(found) = seen.find_map(|e| with_place(e).filter(|p| p.1 >= top.max(0.0))) {
+        if let Some(found) = seen.find_map(|e| with_place(e).filter(|p| p.1 >= top)) {
             return Some(found);
         }
     }
@@ -286,7 +324,7 @@ fn anchor(scroll: f64) -> Option<(Element, f64)> {
 }
 
 /// Starts watching. Once, for the whole page.
-pub fn keep_still() {
+pub fn keep_still(app: App) {
     let still = Rc::new(RefCell::new(Still::default()));
     let on = |name: &str, f: Closure<dyn FnMut(web_sys::Event)>| {
         // First of all listeners, so that a refused click reaches none of them.
@@ -337,8 +375,20 @@ pub fn keep_still() {
         "pointermove",
         Closure::new(move |_| s.borrow_mut().aimed = now_ms()),
     );
+    let tell = move |s: &mut Still| {
+        let missed = s.misses_one();
+        if app.missed.get_untracked() != missed {
+            app.missed.set(missed);
+        }
+    };
     let s = still.clone();
-    let seen = Closure::<dyn FnMut()>::new(move || s.borrow_mut().changed());
+    on("scroll", Closure::new(move |_| tell(&mut s.borrow_mut())));
+    let s = still.clone();
+    let seen = Closure::<dyn FnMut()>::new(move || {
+        let mut s = s.borrow_mut();
+        s.changed();
+        tell(&mut s);
+    });
     if let (Ok(o), Some(body)) = (
         MutationObserver::new(seen.as_ref().unchecked_ref()),
         document().body(),

@@ -106,7 +106,7 @@ test("409 opens a dialog that names who is disturbed, traps focus, and repeats w
   await tabTo("confirm");
   await page.keyboard.press("Enter");
   await page.locator("#server-pill", { hasText: "Server stopped" }).waitFor();
-  assert.deepEqual((await posted("/api/server/stop")).at(-1), { confirm: true });
+  assert.deepEqual((await posted("/api/server/stop")).at(-1), { confirm: "L1" });
   assert.equal((await posted("/api/server/stop")).length, 4);
 });
 

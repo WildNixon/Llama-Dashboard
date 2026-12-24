@@ -123,6 +123,11 @@ fn ProjectPart(id: String) -> impl IntoView {
             {move || p.with(|p| p.error.clone()).map(|e| view! {
                 <div class="note error" role="alert"><span>"This project's file could not be used. Fix it and save; it is read again at once. "{e}</span></div>
             })}
+            {move || Some(p.with(|p| p.warnings.clone())).filter(|w| !w.is_empty()).map(|w| view! {
+                <div class="note warn" role="status">
+                    <ul class="checks">{w.into_iter().map(|w| view! { <li><span class="mark read" aria-hidden="true">"!"</span><span>{w}</span></li> }).collect_view()}</ul>
+                </div>
+            })}
             // The rules of a file that could not be read are guesses.
             <Show when=move || p.with(|p| p.error.is_none())>
                 <p class="small soft">{rules}</p>
@@ -157,8 +162,7 @@ fn ProfilePart(owner: String, name: String, project: Memo<Project>) -> impl Into
         })
     });
     let mine = key.clone();
-    let on =
-        app.pick(move |s| words::meant(s, s.profile.active.as_deref()).as_ref() == Some(&mine));
+    let on = app.pick(move |s| words::active(s).as_ref() == Some(&mine));
     let fit_key = StoredValue::new(format!("profile:{key}"));
     let body = json!({"profile": key.clone()});
     view! {

@@ -6,7 +6,7 @@ pub fn gb(mib: f64) -> String {
 
 /// Small amounts of memory read better in MiB: 0.0 GB of spill hides 40 MiB.
 pub fn mem(mib: f64) -> String {
-    if mib.abs() < 1024.0 {
+    if mib.abs().round() < 1024.0 {
         format!("{mib:.0} MiB")
     } else {
         gb(mib)
@@ -59,7 +59,7 @@ pub fn secs(s: f64) -> String {
 }
 
 pub fn ms(v: f64) -> String {
-    if v < 1000.0 {
+    if v.round() < 1000.0 {
         format!("{v:.0} ms")
     } else {
         format!("{:.1} s", v / 1000.0)
@@ -166,6 +166,8 @@ mod tests {
         assert_eq!(short(0.5), "0.50");
         assert_eq!(short(-1500.0), "-1,500");
         assert_eq!(mem(40.0), "40 MiB");
+        assert_eq!(mem(1023.6), "1.0 GB");
+        assert_eq!(ms(999.7), "1.0 s");
         assert_eq!(mem(7577.6), "7.4 GB");
         assert_eq!(ms(4200.0), "4.2 s");
         assert_eq!(file_size(None), "missing");

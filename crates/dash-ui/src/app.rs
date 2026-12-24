@@ -158,12 +158,17 @@ pub struct App {
     pub asks: RwSignal<VecDeque<Ask>>,
     /// The answer to the last Check pressed here; the state's own copy may be a reading behind.
     pub checked: RwSignal<Option<Readiness>>,
-    pub fits: RwSignal<HashMap<String, dash_types::Fit>>,
+    /// Each with what it is about.
+    pub fits: RwSignal<HashMap<String, (String, dash_types::Fit)>>,
     pub probe: RwSignal<Option<dash_types::Probe>>,
     /// Chart colour of each model, given at first sight and kept, so a filter never recolours a line.
     pub colours: RwSignal<Vec<String>>,
     pub forms: Forms,
+    /// A notice above the view is new and out of sight.
+    pub missed: RwSignal<bool>,
     serial: StoredValue<u64>,
+    /// How many states have come.
+    heard: StoredValue<u64>,
 }
 
 pub fn app() -> App {
@@ -189,7 +194,9 @@ impl App {
             probe: RwSignal::new(None),
             colours: RwSignal::default(),
             forms: Forms::new(),
+            missed: RwSignal::new(false),
             serial: StoredValue::new(0),
+            heard: StoredValue::new(0),
         }
     }
 
@@ -333,7 +340,10 @@ impl App {
         loop {
             let value = net::post(path, &body).await?;
             let asks = value.get("needs_confirm").and_then(Value::as_bool) == Some(true);
-            if !asks || body.get("confirm").is_some() {
+            // The lease that the question names. A yes ends that one only, so another holder is a new question.
+            let holder = value.get("holder").filter(|h| h.is_string());
+            let yes = holder.cloned().unwrap_or(json!(true));
+            if !asks || body.get("confirm") == Some(&yes) {
                 return Ok(Some(value));
             }
             let sentence = value
@@ -343,7 +353,7 @@ impl App {
             if !self.ask(sentence).await {
                 return Ok(None);
             }
-            body["confirm"] = json!(true);
+            body["confirm"] = yes;
         }
     }
 
@@ -369,8 +379,20 @@ impl App {
     }
 
     pub async fn refresh(self) {
+        let before = self.heard.get_value();
         match net::get::<State>("/api/state", 4000).await {
-            Ok(state) => self.receive(state),
+            // An event may have come in the meantime, with a newer state than this answer.
+            Ok(state) => {
+                let newer = self.heard.get_value() != before
+                    && self
+                        .state
+                        .with_untracked(|s| s.as_ref().is_some_and(|s| s.time > state.time));
+                if newer {
+                    self.link.set(Link::Up);
+                } else {
+                    self.receive(state);
+                }
+            }
             Err(e) => self.link.set(Link::Down(e)),
         }
     }
@@ -380,13 +402,12 @@ impl App {
         if self.link.with_untracked(|l| *l != Link::Up) {
             self.link.set(Link::Up);
         }
-        // An answer that left before the last event arrives after it, and is older.
-        let late = self.state.with_untracked(|s| {
-            s.as_ref().is_some_and(|s| {
-                (0.0..30.0).contains(&(s.time - state.time)) && s.time != state.time
-            })
-        });
-        if !late {
+        self.heard.update_value(|n| *n += 1);
+        // For a moment after its start the program has read nothing yet. What was known stays, and gets old.
+        let known = self
+            .state
+            .with_untracked(|s| s.as_ref().is_some_and(|s| s.ready));
+        if state.ready || !known {
             self.state.set(Some(Arc::new(state)));
         }
     }
@@ -494,6 +515,22 @@ impl<T: Send + Sync + 'static> Clone for Fetched<T> {
 }
 impl<T: Send + Sync + 'static> Copy for Fetched<T> {}
 
+/// A question without its moment: the last hour is the same question a minute later.
+fn subject(path: &str) -> String {
+    let part = |name: &str| {
+        let at = path.split(['?', '&']).find_map(|p| p.strip_prefix(name));
+        at.and_then(|v| v.parse::<f64>().ok())
+    };
+    let (from, to) = (part("from="), part("to="));
+    let rest = path.split(['?', '&']);
+    let mut rest: Vec<_> = rest
+        .filter(|p| !p.starts_with("from=") && !p.starts_with("to="))
+        .map(str::to_owned)
+        .collect();
+    rest.extend(to.zip(from).map(|(to, from)| format!("{:.0}", to - from)));
+    rest.join("&")
+}
+
 pub fn fetched<T>(
     path: impl Fn() -> Option<String> + Send + Sync + 'static,
     again: impl Fn() -> u64 + Send + Sync + 'static,
@@ -508,9 +545,20 @@ where
     };
     let latest = StoredValue::new(0_u64);
     let path = Memo::new(move |_| path());
+    // The question under way, and whether it was asked again meanwhile.
+    let under_way = StoredValue::new((None::<String>, false));
+    let shown = StoredValue::new(String::new());
+    let retry = RwSignal::new(0_u64);
     Effect::new(move |_| {
         again();
+        retry.track();
         let Some(path) = path.get() else { return };
+        // A slow answer is waited for: thrown away for the next one, none would ever be seen.
+        if under_way.with_value(|u| u.0.as_ref() == Some(&path)) {
+            under_way.update_value(|u| u.1 = true);
+            return;
+        }
+        under_way.set_value((Some(path.clone()), false));
         latest.update_value(|n| *n += 1);
         let mine = latest.get_value();
         out.loading.set(true);
@@ -521,16 +569,46 @@ where
                 return;
             }
             out.loading.try_set(false);
+            let again = under_way.try_update_value(|u| std::mem::take(u).1);
+            let failed = answer.is_err();
             match answer {
                 Ok(v) => {
+                    shown.try_set_value(subject(&path));
                     out.data.try_set(Some(v));
                     out.error.try_set(None);
                 }
                 Err(e) => {
+                    // What was shown for another question must not stand under this one.
+                    if shown.try_get_value() != Some(subject(&path)) {
+                        out.data.try_set(None);
+                    }
                     out.error.try_set(Some(e));
                 }
+            }
+            if failed {
+                sleep(5000).await;
+            }
+            if (failed || again == Some(true)) && latest.try_get_value() == Some(mine) {
+                retry.try_update(|n| *n += 1);
             }
         });
     });
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_question_is_the_same_a_minute_later() {
+        let q = |from: u32, to: u32, m: &str| {
+            subject(&format!(
+                "/api/history?metric={m}&from={from}&to={to}&points=300"
+            ))
+        };
+        assert_eq!(q(0, 600, "tps"), q(60, 660, "tps"));
+        assert_ne!(q(0, 600, "tps"), q(0, 900, "tps"));
+        assert_ne!(q(0, 600, "tps"), q(0, 600, "vram"));
+    }
 }

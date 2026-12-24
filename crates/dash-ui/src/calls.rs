@@ -5,6 +5,8 @@ use leptos::{prelude::*, task::spawn_local};
 use serde::Deserialize;
 
 const PAGE: usize = 20;
+/// So many rows stay by themselves. New calls push the oldest out, or a night would fill the page.
+const KEEP: usize = 200;
 
 /// `full` adds the columns of the performance view.
 #[component]
@@ -168,6 +170,8 @@ pub fn Calls(model: Memo<String>) -> impl IntoView {
     // Older pages, asked for by hand. New calls are put on top without losing them.
     let shown = RwSignal::new(Vec::<Call>::new());
     let end = RwSignal::new(false);
+    // More than that only as far as the user has asked for older ones.
+    let limit = StoredValue::new(KEEP);
     let shown_query = RwSignal::new(String::new());
     Effect::new(move |_| {
         let Some(rows) = page.data.get() else { return };
@@ -183,8 +187,13 @@ pub fn Calls(model: Memo<String>) -> impl IntoView {
             if fresh || hole {
                 all.clear();
                 end.set(short);
+                limit.set_value(KEEP);
             }
             merge(all, rows.calls);
+            if all.len() > limit.get_value() {
+                all.truncate(limit.get_value());
+                end.set(false);
+            }
         });
     });
     let filtered =
@@ -208,7 +217,10 @@ pub fn Calls(model: Memo<String>) -> impl IntoView {
             match answer {
                 Ok(rows) => {
                     end.try_set(rows.calls.len() < PAGE);
-                    shown.try_update(|all| merge(all, rows.calls));
+                    shown.try_update(|all| {
+                        merge(all, rows.calls);
+                        limit.set_value(all.len().max(KEEP));
+                    });
                     page.error.try_set(None);
                 }
                 Err(e) => {

@@ -287,7 +287,7 @@ pub fn Chart(
             {move || (!has_any.get() && from.data.with(Option::is_some)).then(|| view! { <p class="dim empty">"No readings in this time."</p> })}
             {move || (from.data.with(Option::is_none) && from.error.with(Option::is_none)).then(|| view! { <p class="dim empty">"Loading…"</p> })}
             <div hidden=move || !has_any.get()>
-                <div class="readout" aria-live="polite">{readout}</div>
+                <div class="readout" aria-live=move || if at.with(Option::is_some) { "polite" } else { "off" }>{readout}</div>
                 <div
                     class="frame"
                     node_ref=frame

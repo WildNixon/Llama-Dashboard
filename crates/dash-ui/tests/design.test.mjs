@@ -195,7 +195,7 @@ test("performance: the timeline, the tiles, the ranges", async () => {
   assert.match(await tile("context"), /14,912\s*of 16,384 tokens[\s\S]*Consider a larger context/);
   assert.match(await tile("draft"), /65%\s*of guesses accepted[\s\S]*2,600 of 4,000/);
   await page.locator(`[data-perf="${GRADER}"]`).click();
-  await until("no draft model", async () => /Not set up/.test(await tile("draft")));
+  await until("no draft model", async () => /No guesses yet/.test(await tile("draft")));
   assert.match(await text("#speed-now"), /Reading its prompt/);
   await page.locator("[data-range='5min']").click();
   await page.locator("#lanes", { hasText: "5 min ago" }).waitFor();

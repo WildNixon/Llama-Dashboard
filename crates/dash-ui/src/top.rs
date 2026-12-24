@@ -4,6 +4,7 @@ use dash_types::*;
 use leptos::prelude::*;
 use serde_json::json;
 use std::collections::HashMap;
+use wasm_bindgen::JsCast;
 
 #[component]
 pub fn Top() -> impl IntoView {
@@ -71,9 +72,23 @@ pub fn Top() -> impl IntoView {
                     <Banner />
                     <Notes place="start" />
                     <Notes place="stop" />
+                    // Laid over the view, so that it moves nothing.
+                    {move || app.missed.get().then(|| view! {
+                        <p class="told" role="status">
+                            <button type="button" class="sm" data-act="notice-show" on:click=move |_| show_notice()>"1 new notice"</button>
+                        </p>
+                    })}
                 </div>
             </div>
         </div>
+    }
+}
+
+fn show_notice() {
+    window().scroll_to_with_x_and_y(0.0, 0.0);
+    let button = document().query_selector("#advice button").ok().flatten();
+    if let Some(b) = button.and_then(|b| b.dyn_into::<web_sys::HtmlElement>().ok()) {
+        let _ = b.focus();
     }
 }
 
@@ -222,9 +237,9 @@ pub fn Advice() -> impl IntoView {
     let id = Memo::new(move |_| shown.get().map(|s| s.0));
     move || {
         id.get().map(|id| {
-            let model = StoredValue::new(id.clone());
+            let (model, name) = (StoredValue::new(id.clone()), id.clone());
             view! {
-                <div id="advice" class="note warn long" role="status">
+                <div id="advice" class="note warn long" role="status" data-id=name>
                     <div>
                         <p class="strong">{move || shown.get().map(|s| s.2)}</p>
                         <p class="small soft">{move || shown.get().map(|s| s.1)}</p>
@@ -303,14 +318,17 @@ fn AllowOne(id: String) -> impl IntoView {
     };
     let about = Signal::derive(move || Some(lease.with(|l| l.1.clone())));
     view! {
-        <div class="allow note warn long" role="alert">
+        <div class="allow note warn long">
             <p>
+                <span role="alert">
                 <b>{move || lease.with(|l| l.1.clone())}</b>
                 " asks for the graphics card, to set up "
                 <b>{move || lease.with(|l| l.0.profile.clone())}</b>
                 "."
                 {move || lease.with(|l| l.2.clone())}
                 {move || lease.with(|l| if l.0.message.is_empty() { String::new() } else { format!(" {}", l.0.message) })}
+                </span>
+                // It counts each second. Inside the alert it would be read out each time.
                 <span class="dim">
                     {move || {
                         let since = lease.with(|l| l.0.since);
@@ -351,11 +369,8 @@ fn Banner() -> impl IntoView {
     let text = Memo::new(move |_| {
         let seen = app.state.with(Option::is_some);
         let old = aged.get().filter(|_| seen).map(|a| {
-            format!(
-                "Everything below is from {}, {} ago.",
-                fmt::clock(read.get(), true),
-                fmt::span(a as f64)
-            )
+            let from = format!("Everything below is from {}", fmt::clock(read.get(), true));
+            (from, format!(", {} ago.", fmt::span(a as f64)))
         });
         match (app.link.get(), old) {
             (Link::Down(why), old) => {
@@ -365,16 +380,18 @@ fn Banner() -> impl IntoView {
                 } else {
                     why
                 };
-                Some(format!("{what} {}", old.unwrap_or_default()))
+                let (from, age) = old.unwrap_or_default();
+                Some((format!("{what} {from}"), age))
             }
-            (_, Some(old)) => Some(format!("No new readings. {old}")),
-            _ => trouble.get(),
+            (_, Some((from, age))) => Some((format!("No new readings. {from}"), age)),
+            _ => trouble.get().map(|t| (t, String::new())),
         }
     });
+    let said = Memo::new(move |_| text.with(|t| t.as_ref().map(|t| t.0.clone())));
     view! {
-        <div id="banner" class="note error" hidden=move || text.with(Option::is_none) role="alert">
+        <div id="banner" class="note error" hidden=move || text.with(Option::is_none)>
             // The age counts up each second. Announcing that would never end.
-            <span aria-live="off">{move || text.get().unwrap_or_default()}</span>
+            <p><span role="alert">{move || said.get()}</span><span>{move || text.get().map(|t| t.1)}</span></p>
         </div>
     }
 }

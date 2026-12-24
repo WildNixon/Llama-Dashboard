@@ -2,7 +2,7 @@
 use crate::{
     app::*,
     fmt,
-    models::{FitAnswer, fit},
+    models::{FitAnswer, fit, forget_fit},
     parts::*,
     words,
 };
@@ -68,7 +68,7 @@ fn Subject() -> impl IntoView {
             .flat_map(|p| p.profiles.iter().map(|f| format!("{}/{}", p.id, f.name)))
             .collect();
         // The profile in use comes first: it is the one most likely to be tested.
-        let on = words::meant(s, s.profile.active.as_deref());
+        let on = words::active(s);
         all.sort_by_key(|key| on.as_ref() != Some(key));
         all.into_iter().map(|k| (k.clone(), k)).collect::<Vec<_>>()
     });
@@ -121,6 +121,13 @@ fn FitTool() -> impl IntoView {
             Some(c) => (!there.get()).then(|| words::gone(&c)),
         })
     };
+    Effect::new(move |before: Option<[String; 4]>| {
+        let is = [f.tool_model, f.tool_profile, f.fit_ctx, f.fit_slots].map(|s| s.get());
+        if before.is_some_and(|b| b != is) {
+            forget_fit(app, "tool-fit");
+        }
+        is
+    });
     let run_model = move |_| {
         let body = optional(&f.fit_ctx.get_untracked(), "Context", 512, 262_144).and_then(|ctx| {
             let slots = optional(&f.fit_slots.get_untracked(), "Slots", 1, 16)?;
@@ -265,6 +272,7 @@ fn probe_answer(p: Probe) -> impl IntoView {
         .collect_view();
     view! {
         <div id="probe-result" class="answer pile near" role="status">
+            <p class="small soft any">{format!("Written by {}.", p.model)}</p>
             <p>{format!("Average doubt: {:.2} bits, over the {} most likely candidates of each token. The real doubt is at least this.", p.mean_entropy, p.top)}</p>
             <p class="tokens">{tokens}</p>
             <p class="small key-row"><span class="d0">"under 0.5 bits"</span>" "<span class="d1">"0.5 to 1.5"</span>" "<span class="d2">"1.5 to 2.5"</span>" "<span class="d3">"over 2.5"</span></p>
@@ -404,7 +412,11 @@ fn bench_answer(b: Bench) -> impl IntoView {
             </p>
             {b.error.map(|e| view! { <p class="say bad">{e}</p> })}
             {(!b.advice.is_empty()).then(|| view! { <p><b>"Advice: "</b>{b.advice}</p> })}
-            {b.recommended.map(|c| view! { <p>"To keep it, put "<span class="mono">{format!("{} = {}", c.setting, c.value)}</span>" in the profile's file."</p> })}
+            {b.keep.map(|text| view! {
+                <p>"To keep it: "{b.keep_where}</p>
+                // One click marks all of it, ready to copy.
+                <pre id="bench-keep" class="mono paste" tabindex="0" aria-label="The text to put there">{text}</pre>
+            })}
             <div class="tbl"><table class="fold">
                 <thead><tr><th>"Setting"</th><th class="r">"Speed"</th><th class="r">"Lowest to highest"</th><th class="r">"First token"</th>
                     <th class="r">"Card memory"</th><th class="r">"Spilled"</th><th>"Same text"</th></tr></thead>

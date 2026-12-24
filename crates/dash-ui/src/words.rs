@@ -258,6 +258,21 @@ pub fn project_name(s: &State, id: &str) -> String {
         .to_owned()
 }
 
+/// The profile that is set up.
+pub fn active(s: &State) -> Option<String> {
+    let p = &s.profile;
+    meant(s, p.active.as_deref(), p.active_project.as_deref())
+}
+
+/// A profile's name, with its project when the name alone would fit two.
+pub fn profile_name(s: &State, project: Option<&str>, name: &str) -> String {
+    let twice = s.profile.names.iter().filter(|p| p.name == name).count() > 1;
+    match project {
+        Some(id) if twice => format!("{name} ({})", project_name(s, id)),
+        _ => name.to_owned(),
+    }
+}
+
 /// How a profile is named to the API. The project makes it unique.
 pub fn profile_key(p: &ProfileName) -> String {
     if p.project.is_empty() {
@@ -268,10 +283,14 @@ pub fn profile_key(p: &ProfileName) -> String {
 }
 
 /// The key of the profile that `active` or `applying` means. They carry the bare name, which several projects may use:
-/// then it is the one that holds the card or has the run. None when that does not settle it either.
-pub fn meant(s: &State, named: Option<&str>) -> Option<String> {
+/// so the project is told beside it. Without that it is the one that holds the card or has the run, or else None.
+pub fn meant(s: &State, named: Option<&str>, project: Option<&str>) -> Option<String> {
     let named = named?;
     let all = &s.profile.names;
+    if let Some(project) = project {
+        let mine = all.iter().find(|p| p.name == named && p.project == project);
+        return mine.map(profile_key);
+    }
     if let Some(p) = all.iter().find(|p| profile_key(p) == named) {
         return Some(profile_key(p));
     }
@@ -394,22 +413,22 @@ mod tests {
             ..Default::default()
         };
         s.profile.names = vec![p("one", "p"), p("two", "p"), p("two", "q")];
-        assert_eq!(meant(&s, None), None);
-        assert_eq!(meant(&s, Some("q")).as_deref(), Some("two/q"));
-        assert_eq!(meant(&s, Some("one/p")).as_deref(), Some("one/p"));
-        assert_eq!(meant(&s, Some("p")), None, "either of two");
+        assert_eq!(meant(&s, None, None), None);
+        assert_eq!(meant(&s, Some("q"), None).as_deref(), Some("two/q"));
+        assert_eq!(meant(&s, Some("one/p"), None).as_deref(), Some("one/p"));
+        assert_eq!(meant(&s, Some("p"), None), None, "either of two");
         s.run = Some(Run {
             project: "one".into(),
             profile: "p".into(),
             ..Default::default()
         });
-        assert_eq!(meant(&s, Some("p")).as_deref(), Some("one/p"));
+        assert_eq!(meant(&s, Some("p"), None).as_deref(), Some("one/p"));
         s.lease.holder = Some(Lease {
             project: "two".into(),
             profile: "p".into(),
             ..Default::default()
         });
-        assert_eq!(meant(&s, Some("p")).as_deref(), Some("two/p"));
+        assert_eq!(meant(&s, Some("p"), None).as_deref(), Some("two/p"));
     }
 
     #[test]
