@@ -1,6 +1,8 @@
 //! The program as a user runs it, against answers kept from llama.cpp b9524.
 
 mod common;
+#[path = "common/tokens.rs"]
+mod tokens;
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -66,13 +68,13 @@ fn run_writes_the_numbers_and_the_page() {
     let model = common::write("lfm2", Weights::Full, dir.path());
     let reference = reference_path("lfm2", Weights::Full);
     let flag = Path::new("--out");
-    let done = lab("run", &model, &common::TOKENS, &reference, &[flag, &out]);
+    let done = lab("run", &model, &tokens::TOKENS, &reference, &[flag, &out]);
     assert!(done.status.success(), "{done:?}");
 
     let lab: Value = serde_json::from_slice(&std::fs::read(out.join("lab.json")).unwrap()).unwrap();
-    let n = common::TOKENS.len();
+    let n = tokens::TOKENS.len();
     assert_eq!((&lab["layers"], &lab["heads"]), (&4.into(), &4.into()));
-    assert_eq!(lab["tokens"], serde_json::json!(common::TOKENS));
+    assert_eq!(lab["tokens"], serde_json::json!(tokens::TOKENS));
     // Layers 0 and 2 are convolutions.
     assert_eq!(lab["attention"][0], serde_json::json!([]));
     assert_eq!(lab["entropy_bits"][2], serde_json::json!([]));
@@ -148,7 +150,7 @@ fn the_check_catches_a_misread_model() {
         change(&mut config);
         let mut model = Model::load(file, config, Device::Cpu).unwrap();
         let logits = model
-            .run(&common::TOKENS, Arithmetic::Full, false)
+            .run(&tokens::TOKENS, Arithmetic::Full, false)
             .unwrap()
             .logits;
         assert!(!compare(&logits, &reference).passed(), "{name}: {mistake}");

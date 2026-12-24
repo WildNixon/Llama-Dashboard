@@ -5,6 +5,10 @@
 #![cfg(target_os = "linux")]
 
 mod common;
+#[path = "common/context.rs"]
+mod context;
+#[path = "common/tokens.rs"]
+mod tokens;
 
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -118,7 +122,7 @@ fn a_reference_comes_from_an_engine_with_the_right_settings() {
             let model = common::write(name, Weights::Packed, dir.path());
             let out = dir.path().join("reference.json");
             let tokens = Weights::Packed.tokens();
-            let context = common::server_context(name).to_string();
+            let context = context::server_context(name).to_string();
             let done = lab("reference", &engine.program, &model, tokens)
                 .args(["--ctx", &context])
                 .arg("--out")

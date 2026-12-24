@@ -2,18 +2,12 @@
 //! architectures do differently. The numbers come from a fixed sequence, so a
 //! reference made once with a real llama.cpp stays valid.
 
-#![allow(dead_code)]
-
 use std::path::{Path, PathBuf};
 
 use candle_core::quantized::gguf_file::{self, Value};
 use candle_core::quantized::{GgmlDType, QTensor};
 use candle_core::{Device, Tensor};
 
-pub const TOKENS: [u32; 24] = [
-    1, 300, 17, 411, 98, 300, 275, 33, 509, 260, 120, 77, 300, 350, 42, 499, 270, 271, 305, 88,
-    411, 98, 301, 460,
-];
 pub const VOCAB: usize = 512;
 const WIDTH: usize = 256;
 const FF: usize = 512;
@@ -35,28 +29,11 @@ pub enum Weights {
     Packed,
 }
 
-impl Weights {
-    /// The prompt. With compressed weights a rounding that falls the other way
-    /// spreads through these random models, so theirs is short.
-    pub fn tokens(self) -> &'static [u32] {
-        match self {
-            Self::Full => &TOKENS,
-            Self::Packed => &TOKENS[..8],
-        }
-    }
-}
-
 pub fn file_name(name: &str, weights: Weights) -> String {
     match weights {
         Weights::Full => format!("{name}-full"),
         Weights::Packed => format!("{name}-packed"),
     }
-}
-
-/// Context size to start llama-server with. The long Phi-3 factors apply only
-/// past the original context of 1024.
-pub fn server_context(name: &str) -> usize {
-    if name == "phi3-long" { 2048 } else { 512 }
 }
 
 pub fn write(name: &str, weights: Weights, dir: &Path) -> PathBuf {
