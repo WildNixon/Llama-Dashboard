@@ -157,13 +157,15 @@ Beside the older fields, with these exact names (the redesigned page reads them)
 
 - `State.events`: `[["HH:MM:SS", message]]`, the last 60 things the dashboard did, oldest first.
 - `Model.memory`: from `memory` in the router's `GET /models`, on builds that have it: `{status, loaded_mib, fixed_mib, mib_per_token}`, else null. b13681 gives it only when the router runs with `--models-memory-margin` above 0, which also makes the router unload models by itself; the dashboard does not set that, so this is normally null and the fit comes from `POST /api/fit`.
-- `Stats`: `waits` `{count, longest, now}` (queueing for a slot in the last 5 minutes, seconds; `now` is null when nobody waits), `ctx_peak`, `busy_per_decode`, `drafted`, `draft_accepted` (from our own call rows on builds without those metrics).
+- `Stats`: `waits` `{count, longest, now}` (queueing for a slot in the last 5 minutes, seconds; `now` is null when nobody waits; `count` is how many times a queue formed, not how many requests stood in it), `ctx_peak`, `busy_per_decode`, `drafted`, `draft_accepted` (from our own call rows on builds without those metrics).
 - `Slot`: `phase` (`idle`, `reading`, `writing`), `cached` (prompt tokens reused by the call in the slot), `params` (`temperature`, `top_k`, `top_p`, `min_p`, `repeat_penalty`, `n_predict` while busy, else null).
 - `Call.cached_tokens`: the same as `reused_tokens`; null when `tokens_known` is false, or when the row comes from the server's counters (`source` `counter`).
 
 ## Fit
 
 `POST /api/fit` with `{model, ctx?, slots?, flags?}` or `{profile}`. Uses `llama-fit-params`, which loads nothing onto the card. `other_used_mib` is card memory used by programs that are not our models. `fits`: at least the margin is left. `tight`: less than the margin is left. `spills`: does not fit.
+
+One estimate runs at a time. A request that still waits is replaced by a newer one for the same model or profile, and then answers `{ok: false, error: "A newer estimate was asked for, so this one was left out."}`. Repeated questions are answered from memory while the model file is unchanged.
 
 ## Probe
 
