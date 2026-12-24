@@ -116,7 +116,7 @@ A run left open by a crash of the dashboard is continued if the server and lease
 
 ## Overnight
 
-- `auto_restart` applies only while that project's lease is active. After a crash: restart, reload the same profile, test, at most 3 times in a run, waiting 2, 10 and 30 s. Then the lease is `failed` and the server stays stopped. Pressing Stop never triggers it.
+- `auto_restart` applies only while that project's lease is active. An implicit lease counts, so a profile set up through the old `/api/profile/apply` recovers too when its project file turns this on. After a crash: restart, reload the same profile, test, at most 3 times in a run, waiting 2, 10 and 30 s. Then the lease is `failed` and the server stays stopped. Pressing Stop never triggers it.
 - The PC is kept awake from `preparing` to the end of a lease, not otherwise. The screen may sleep.
 - A watched server that starts during a run, card memory spill above 300 MiB, and each restart become run events and notices.
 

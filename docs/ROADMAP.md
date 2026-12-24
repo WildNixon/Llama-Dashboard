@@ -83,9 +83,10 @@
 | # | Decision | Where it stands | Owner | Needed before |
 |---|---|---|---|---|
 | D1 | Build all of it, through the Foundry | **Decided:** "use these and build till you hit 1.0" (2026-12-24) | the user | — |
-| D2 | May the dashboard restart the server by itself after a crash (NIGHT-01) | Open: built, and off for every project until the user turns it on | the user | M9 (PC-03) |
-| D3 | A `foundry-volume` profile at 81,920 for whole-volume reads | Open: written in the example project file, not switched on | the user | M9 (PC-06) |
+| D2 | May the dashboard restart the server by itself after a crash (NIGHT-01) | **Decided:** yes. "yes to both, keep building till 1.0" (2026-12-24) | the user | M9 (PC-03) |
+| D3 | A `foundry-volume` profile at 81,920 for whole-volume reads | **Decided:** yes. "yes to both, keep building till 1.0" (2026-12-24) | the user | M9 (PC-06) |
 
 ## Change log
 
 - 2026-12-24: first version in this format, from the earlier 0.2 to 1.0 plan. M1 to M9 are its 0.2 to 1.0 in order, except that 0.7 (page) and 0.8 (diagnosis) no longer wait on each other. Nothing was cut.
+- 2026-12-24: D2 and D3 answered yes. The founder's reading, not the user's words: `auto_restart = true` is set in the Novel Foundry project file, and a project that does not mention it still gets no restarts. `foundry-volume` is a normal profile that loads only when asked for. `allow_unattended` was not asked about and stays off.

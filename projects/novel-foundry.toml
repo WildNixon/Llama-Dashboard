@@ -1,0 +1,30 @@
+# Novel Foundry. Copy this file to add another project; no code change is needed.
+name = "Novel Foundry"
+engine = "default"
+auto_restart = true          # after a crash: at most 3 tries, only while a run is active
+allow_unattended = false     # a lease waits for the Allow button
+blocked_by = ["shiro"]       # a group in config.json's watch_groups
+
+[profile.foundry-e2b]
+description = "Mag-Mell writer + Gemma E2B grader, one request at a time"
+load_timeout_s = 300
+flags = { cache-ram = 2048 } # each model may use up to 2 GB of system memory to remember prompts
+models = [
+  { role = "writer", id = "MN-12B-Mag-Mell-R1-Q4_K_M", ctx = 16384, slots = 1 },
+  { role = "grader", id = "gemma-4-E2B-it-Q4_K_M", ctx = 32768, slots = 1 },
+]
+
+[profile.foundry-e4b]
+description = "Mag-Mell writer + Gemma E4B grader, one request at a time"
+load_timeout_s = 300
+flags = { cache-ram = 2048 }
+models = [
+  { role = "writer", id = "MN-12B-Mag-Mell-R1-Q4_K_M", ctx = 16384, slots = 1 },
+  { role = "grader", id = "google_gemma-4-E4B-it-Q4_K_M", ctx = 32768, slots = 1 },
+]
+
+[profile.foundry-volume]
+description = "Whole-volume reads: Gemma E2B grader alone on the card"
+load_timeout_s = 300
+flags = { cache-ram = 2048 }
+models = [{ role = "grader", id = "gemma-4-E2B-it-Q4_K_M", ctx = 81920, slots = 1 }]

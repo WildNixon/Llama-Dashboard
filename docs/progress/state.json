@@ -1,5 +1,5 @@
 {
- "updated": "2026-12-24T03:28:31+00:00",
+ "updated": "2026-12-24T03:32:44+00:00",
  "now": {
   "headline": "Llama Dashboard: no shift planned yet.",
   "position": "The state was just started; the manager writes the first shift plan.",
@@ -153,11 +153,12 @@
    "options": [],
    "recommend": "",
    "needed_before": "M9 (PC-06)",
-   "status": "open",
-   "answer": "",
-   "answered": "",
+   "status": "answered",
+   "answer": "yes to both, keep building till 1.0",
+   "answered": "2026-12-24T03:32+00:00",
    "brief": "",
-   "from": "roadmap"
+   "from": "roadmap",
+   "settled": "register"
   },
   {
    "id": "D2",
@@ -167,11 +168,12 @@
    "options": [],
    "recommend": "",
    "needed_before": "M9 (PC-03)",
-   "status": "open",
-   "answer": "",
-   "answered": "",
+   "status": "answered",
+   "answer": "yes to both, keep building till 1.0",
+   "answered": "2026-12-24T03:32+00:00",
    "brief": "",
-   "from": "roadmap"
+   "from": "roadmap",
+   "settled": "register"
   },
   {
    "id": "D1",
