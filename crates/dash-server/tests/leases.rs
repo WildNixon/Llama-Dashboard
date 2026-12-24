@@ -444,8 +444,11 @@ async fn ask_and_leave(d: &Dash, path: &str, body: Value, ms: u64) {
         .unwrap();
     c.write_all((head + &body).as_bytes()).await.unwrap();
     tokio::time::sleep(Duration::from_millis(ms)).await;
-    let early = c.try_read(&mut [0; 1]);
-    assert!(early.is_err(), "{path} was over before the client left");
+    let mut early = [0; 400];
+    if let Ok(n) = c.try_read(&mut early) {
+        let said = String::from_utf8_lossy(&early[..n]);
+        panic!("{path} was over before the client left: {said}");
+    }
 }
 
 #[tokio::test]
@@ -463,7 +466,20 @@ async fn an_apply_whose_client_left_does_not_keep_the_card() {
         let toml = toml.replace("slots = 1", &format!("slots = 1, min_tps = {min_tps}"));
         d.write("projects/one.toml", &toml);
         d.project("two", FREE, "");
-        ask_and_leave(&d, "/api/profile/apply", json!({"name": "one/p"}), ms).await;
+        // On a busy PC a client can be gone before its request is read. Then nothing begins, and it asks again.
+        let mut began = false;
+        for _ in 0..10 {
+            ask_and_leave(&d, "/api/profile/apply", json!({"name": "one/p"}), ms).await;
+            let left = Instant::now();
+            while !began && left.elapsed() < Duration::from_secs(8) {
+                began = d.end_of_log().contains("one/p");
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            if began {
+                break;
+            }
+        }
+        assert!(began, "no request arrived");
         d.until("the setup is over", 15, async || {
             let h = d.state().await["lease"]["holder"].clone();
             match ends {
