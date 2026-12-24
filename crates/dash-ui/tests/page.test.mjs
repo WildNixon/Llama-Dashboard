@@ -36,18 +36,6 @@ test("a button that cannot be used says why, and sends nothing", async () => {
   assert.deepEqual(await posted("/api/models/load"), []);
 });
 
-test("a waiting Allow is in sight in every view, at every scroll position", async () => {
-  for (const width of SIZES) for (const view of VIEWS) {
-    await open(view, width);
-    await page.evaluate(() => scrollTo(0, 1e6));
-    await page.waitForTimeout(100);
-    const box = await act("allow", "L2").boundingBox();
-    assert.ok(box && box.y >= 0 && box.y + box.height < 844, `${view} at ${width}`);
-    assert.equal(await page.locator("[data-act=allow][data-id=L2]").count(), 1);
-    assert.match(await page.title(), /^Allow\?/);
-  }
-});
-
 test("no sideways scroll, visible focus and readable text, light and dark, live and old", async () => {
   for (const colour of ["light", "dark"]) for (const width of SIZES) for (const view of VIEWS) {
     await open(view, width, colour);

@@ -1,5 +1,5 @@
 //! Requests to the dashboard's own API.
-use serde::de::DeserializeOwned;
+use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::Value;
 use wasm_bindgen::{JsCast, JsValue};
 use wasm_bindgen_futures::JsFuture;
@@ -8,20 +8,41 @@ use web_sys::{AbortSignal, Request, RequestCache, RequestInit, Response};
 pub const NO_ANSWER: &str =
     "The dashboard did not answer. Check that llama-dash is still running, then try again.";
 
-pub async fn get<T: DeserializeOwned>(path: &str, timeout_ms: u32) -> Result<T, String> {
+/// The text of an answer that is no refusal.
+pub async fn text(path: &str, timeout_ms: u32) -> Result<String, String> {
     let init = RequestInit::new();
     init.set_method("GET");
     init.set_cache(RequestCache::NoStore);
     init.set_signal(Some(&AbortSignal::timeout_with_u32(timeout_ms)));
     let text = send(path, &init).await?;
     // Some shapes carry `ok` and `error`, some do not. A refusal must not turn into a page of zeros.
-    let value: Value = serde_json::from_str(&text).map_err(|e| unreadable(path, &e))?;
-    if value.get("ok") == Some(&Value::Bool(false))
-        && let Some(error) = value.get("error").and_then(Value::as_str)
-    {
-        return Err(error.to_owned());
+    match serde_json::from_str(&text) {
+        Ok(No {
+            ok: Some(false),
+            error: Some(error),
+        }) => Err(error),
+        _ => Ok(text),
     }
-    serde_json::from_value(value).map_err(|e| unreadable(path, &e))
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct No {
+    ok: Option<bool>,
+    error: Option<String>,
+}
+
+pub fn read<T: DeserializeOwned>(path: &str, text: &str) -> Result<T, String> {
+    serde_json::from_str(text).map_err(|e| unreadable(path, &e))
+}
+
+pub async fn get<T: DeserializeOwned>(path: &str, timeout_ms: u32) -> Result<T, String> {
+    read(path, &text(path, timeout_ms).await?)
+}
+
+/// By way of its text: reading each type from a `Value` as well would double the code for it.
+pub fn typed<T: DeserializeOwned>(v: &Value) -> serde_json::Result<T> {
+    serde_json::from_str(&v.to_string())
 }
 
 /// No time limit: loading a model can take minutes, and Stop can always end it.

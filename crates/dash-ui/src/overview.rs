@@ -264,7 +264,7 @@ fn memory(s: &State) -> Figure {
 #[component]
 fn Figures() -> impl IntoView {
     let app = app();
-    let aged = app.is_aged();
+    let aged = app.is_aged;
     // The state changes each second; a figure is drawn again only when it changes itself.
     let make = move |build: fn(&State, bool) -> Figure| {
         let now = Memo::new(move |_| app.state.with(|s| s.as_ref().map(|s| build(s, aged.get()))));
@@ -291,7 +291,7 @@ fn Running() -> impl IntoView {
         live.map(|m| m.id.clone()).collect::<Vec<_>>()
     });
     let up = app.pick(|s| s.server.phase == Phase::Running);
-    let aged = app.is_aged();
+    let aged = app.is_aged;
     view! {
         <section class="pile" aria-labelledby="h-running">
             <div class="row apart">
@@ -306,9 +306,7 @@ fn Running() -> impl IntoView {
             {move || ids.with(Vec::is_empty).then(|| view! {
                 <p class="card empty">{if up.get() { "No model is loaded. Open Models and press Load, or set up a profile." } else { "The server is not running." }}</p>
             })}
-            <For each=move || ids.get() key=|id| id.clone() let:id>
-                <Live id=id />
-            </For>
+            {each(ids, |id| view! { <Live id=id /> }.into_any())}
         </section>
     }
 }
@@ -317,7 +315,7 @@ fn Running() -> impl IntoView {
 #[component]
 fn Live(id: String) -> impl IntoView {
     let app = app();
-    let aged = app.is_aged();
+    let aged = app.is_aged;
     let m = app.model(&id);
     let find = id.clone();
     let role = app.pick(move |s| {
@@ -351,7 +349,7 @@ fn Live(id: String) -> impl IntoView {
                 <h3 class="any">{id.clone()}</h3>
                 {move || role.get().map(|r| view! { <span class="tag">{r}</span> })}
                 <span class="mono dim">
-                    {move || m.with(|m| m.ctx.map(|c| format!("{} context · {}", fmt::count(c), slot_words(m.slots_conf))))}
+                    {move || m.with(|m| m.ctx.map(|c| format!("{} context · {}", fmt::count(c), words::slot_count(m.slots_conf))))}
                 </span>
                 {move || silent.get().then(|| view! { <Status badge=("bad", "Not answering".to_owned()) /> })}
                 <span class="grow"></span>
@@ -383,12 +381,6 @@ fn Live(id: String) -> impl IntoView {
             <For each=move || slots.get() key=|id| *id let:n><SlotRow model=m number=n /></For>
         </article>
     }
-}
-
-fn slot_words(n: Option<u32>) -> String {
-    n.map_or("shared slots".into(), |n| {
-        fmt::plural(n as usize, "slot", "slots")
-    })
 }
 
 fn pairs(m: &Model, s: &Stats, old: bool) -> impl IntoView + use<> {
@@ -545,7 +537,9 @@ fn WatchedServers() -> impl IntoView {
         }
         all
     });
-    view! { <For each=move || groups.get() key=|g| g.clone() let:group><WatchedGroup group=group /></For> }
+    each(groups, |group| {
+        view! { <WatchedGroup group=group /> }.into_any()
+    })
 }
 
 #[component]

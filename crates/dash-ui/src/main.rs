@@ -42,13 +42,11 @@ fn Page() -> impl IntoView {
         let view = Screen::from_hash(&hash_now());
         if app.view.get_untracked() != view {
             app.view.set(view);
-            if let Some(w) = web_sys::window() {
-                w.scroll_to_with_x_and_y(0.0, 0.0);
-            }
+            window().scroll_to_with_x_and_y(0.0, 0.0);
         }
     });
     on_cleanup(move || on_hash.remove());
-    let aged = app.is_aged();
+    let aged = app.is_aged;
     let lost = Memo::new(move |_| aged.get() || matches!(app.link.get(), Link::Down(_)));
     let seen = Memo::new(move |_| app.state.with(|s| s.as_ref().is_some_and(|s| s.ready)));
     view! {

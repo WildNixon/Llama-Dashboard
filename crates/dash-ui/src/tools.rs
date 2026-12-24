@@ -3,6 +3,7 @@ use crate::{
     app::*,
     fmt,
     models::{FitAnswer, fit, forget_fit},
+    net,
     parts::*,
     words,
 };
@@ -187,11 +188,8 @@ fn ProbeTool() -> impl IntoView {
         };
         app.probe.set(None);
         let body = json!({"model": f.tool_model.get_untracked(), "prompt": prompt, "n_predict": n, "top": top});
-        app.press(
-            "probe",
-            "/api/probe",
-            body,
-            move |v| match serde_json::from_value::<Probe>(v.clone()) {
+        app.press("probe", "/api/probe", body, move |v| {
+            match net::typed::<Probe>(v) {
                 Ok(p) => {
                     app.probe.set(Some(p));
                     None
@@ -199,8 +197,8 @@ fn ProbeTool() -> impl IntoView {
                 Err(e) => Some(format!(
                     "The answer could not be read ({e}). Reload the page."
                 )),
-            },
-        );
+            }
+        });
     };
     let busy = Memo::new(move |_| app.is_busy("probe"));
     view! {

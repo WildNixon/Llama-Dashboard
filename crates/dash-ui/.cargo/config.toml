@@ -1,0 +1,3 @@
+# Leptos then boxes each component's view instead of building its type into the caller. That makes the page 10% smaller.
+[target.wasm32-unknown-unknown]
+rustflags = ["--cfg", "erase_components"]

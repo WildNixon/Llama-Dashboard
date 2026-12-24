@@ -1,7 +1,7 @@
 // What the review of 24 December found: the page must not change under the user's hand. In Chromium, against tests/mock.mjs.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { GRADER, SMALL, WRITER, act, api, open, page, posted, setup, until } from "./common.mjs";
+import { GRADER, SMALL, VIEWS, WRITER, act, api, open, page, posted, setup, until } from "./common.mjs";
 
 setup();
 const state = async () => (await fetch(api.url + "/api/state")).json();
@@ -235,17 +235,19 @@ test("the page goes back by itself only to where it was, and in one step for tho
   assert.equal(await page.evaluate(() => scrollY), at);
 });
 
-test("Allow and Deny are in sight at every size and every scroll position", async () => {
-  for (const [width, height] of [[1200, 844], [390, 844], [390, 520], [844, 390]]) {
-    await api.set({ scene: "rich" });
-    await open("models", width);
+test("Allow and Deny are in sight in every view, at every size and every scroll position", async () => {
+  const sizes = [[1200, 844], [390, 844], [390, 520], [844, 390]];
+  for (const [view, [width, height]] of [...VIEWS.flatMap(v => sizes.slice(0, 2).map(s => [v, s])), ...sizes.slice(2).map(s => ["models", s])]) {
+    await open(view, width);
     await page.setViewportSize({ width, height });
+    assert.equal(await page.locator("[data-act=allow][data-id=L2]").count(), 1);
+    assert.match(await page.title(), /^Allow\?/);
     for (const y of [0, 300, 99999]) {
       await page.evaluate(y => scrollTo(0, y), y);
       await page.waitForTimeout(50);
       for (const a of ["allow", "deny"]) {
-        const hit = await act(a).evaluate(b => { const r = b.getBoundingClientRect(); return b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); });
-        assert.ok(hit, `${a} at ${width} x ${height}, scrolled to ${y}`);
+        const hit = await act(a, "L2").evaluate(b => { const r = b.getBoundingClientRect(); return b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); });
+        assert.ok(hit, `${a} in ${view} at ${width} x ${height}, scrolled to ${y}`);
       }
     }
   }
