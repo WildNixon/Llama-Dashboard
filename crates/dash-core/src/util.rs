@@ -67,6 +67,12 @@ pub fn hash(bytes: &[u8]) -> String {
     format!("{:016x}", dash_data::store::fnv(bytes))
 }
 
+/// Size and time of a file, to see whether it is worth reading again. None when it is not there.
+pub fn mark(path: &Path) -> Option<(u64, Option<SystemTime>)> {
+    let m = std::fs::metadata(path).ok()?;
+    Some((m.len(), m.modified().ok()))
+}
+
 pub fn tail(path: &Path, max_lines: usize, max_bytes: u64) -> Vec<String> {
     let read = || -> std::io::Result<Vec<u8>> {
         let mut f = std::fs::File::open(path)?;

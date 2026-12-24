@@ -440,8 +440,7 @@ impl App {
             l.phase = Phase::Stopping;
             l.children.clone()
         };
-        let now = self.os(move |s| Some(children(s, &s.processes()?, server)));
-        kids.extend(now.await.flatten().unwrap_or_default());
+        kids.extend(self.children_of(server).await.unwrap_or_default());
         kids.sort_unstable();
         kids.dedup();
         self.os(move |s| s.kill(server, true)).await;

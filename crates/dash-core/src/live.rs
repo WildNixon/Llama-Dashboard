@@ -64,6 +64,8 @@ pub struct Live {
     pub started_at: Option<f64>,
     pub message: String,
     pub children: Vec<ProcId>,
+    /// When they were last listed, by `util::steady`.
+    pub children_at: f64,
     pub responsive: bool,
     pub engine: String,
     pub exe: String,
@@ -95,6 +97,8 @@ pub struct Live {
     pub listeners: HashMap<u16, u32>,
     pub watched: Vec<Watched>,
     pub log: Vec<String>,
+    /// Size and time of the log when `log` was read.
+    pub log_mark: Option<(u64, Option<std::time::SystemTime>)>,
 
     pub calls: VecDeque<Call>,
     /// Speed of each model's last finished call.
@@ -173,6 +177,7 @@ impl Live {
         self.build = None;
         self.responsive = false;
         self.children.clear();
+        self.children_at = 0.0;
         self.unloading.clear();
         self.closed_since.clear();
         self.died_loading.clear();

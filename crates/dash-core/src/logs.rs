@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use std::{
     io::{Read, Seek, SeekFrom, Write},
     path::{Path, PathBuf},
+    time::SystemTime,
 };
 
 const PLACE: &str = "log_place";
@@ -21,6 +22,8 @@ const DRIFT_S: f64 = 2.0;
 
 pub struct LogReader {
     path: PathBuf,
+    /// Size and time of the file when it had been read to its end.
+    mark: Option<(u64, Option<SystemTime>)>,
     parser: LogParser,
     /// Next byte to read.
     pos: u64,
@@ -45,6 +48,7 @@ impl LogReader {
     pub fn new(path: PathBuf) -> Self {
         Self {
             path,
+            mark: None,
             parser: LogParser::new(0),
             pos: 0,
             file: String::new(),
@@ -169,6 +173,11 @@ impl App {
     }
 
     async fn catch_up(&self, r: &mut LogReader) -> std::io::Result<()> {
+        let mark = util::mark(&r.path);
+        if mark.is_some_and(|m| m.0 == r.pos) && mark == r.mark {
+            self.read_all(r, util::now());
+            return Ok(());
+        }
         let file = match first_line(&r.path) {
             Ok(Some(f)) => f,
             Ok(None) => return Ok(()),
@@ -183,6 +192,8 @@ impl App {
             r.restart(file);
         }
         self.read_on(r).await;
+        // Taken before the reading: what was written since has changed it.
+        r.mark = mark;
         Ok(())
     }
 
@@ -249,6 +260,11 @@ impl App {
             }
             tokio::task::yield_now().await;
         }
+        self.read_all(r, now);
+    }
+
+    /// Nothing is left to read at this moment.
+    fn read_all(&self, r: &mut LogReader, now: f64) {
         if r.pos != r.saved_pos && now - r.saved_at > SAVE_EVERY_S {
             (r.saved_at, r.saved_pos) = (now, r.pos);
             let place = r.place();

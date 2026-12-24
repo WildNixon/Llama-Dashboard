@@ -1,6 +1,6 @@
 //! Whether the server's process is there: adopts one that appeared, notices one that died.
-use crate::{app::App, server};
-use dash_platform::{Look, ProcId};
+use crate::{app::App, readers::models::up, server, util};
+use dash_platform::{Look, Platform, ProcId};
 use dash_types::Phase;
 use std::{collections::HashMap, time::Duration};
 
@@ -9,23 +9,27 @@ struct Seen {
     listeners: Option<HashMap<u16, u32>>,
     ours_alive: Option<bool>,
     exit: Option<i64>,
-    children: Option<Vec<ProcId>>,
+    /// One of the model processes we know has ended.
+    child_gone: bool,
     /// llama-server on the router's port.
     owner: Option<ProcId>,
 }
+
+/// The list of all processes is long, so it is read again when something tells of a change, and after this many seconds.
+const LIST_AGAIN_S: f64 = 10.0;
 
 impl App {
     pub(crate) async fn process_pass(&self) {
         let _one_at_a_time = self.process_gate.lock().await;
         // Read before looking at the processes: a server started in between must not be judged by an older look.
-        let (phase, server) = {
+        let (phase, server, children) = {
             let l = self.live();
-            (l.phase, l.server())
+            (l.phase, l.server(), l.children.clone())
         };
         let port = self.cfg.router_port;
         let seen = self
             .os(move |s| {
-                let (procs, listeners) = (s.processes(), s.listeners());
+                let listeners = s.listeners();
                 // The process itself is asked, not the list: a list can fail or miss it.
                 let ours_alive = server.map_or(Some(false), |id| s.process(id.pid).is(&id));
                 let owner = listeners.as_ref().and_then(|l| l.get(&port));
@@ -38,9 +42,9 @@ impl App {
                     exit: server
                         .filter(|_| ours_alive == Some(false))
                         .and_then(|id| s.exit_code(id.pid)),
-                    children: server
-                        .zip(procs)
-                        .map(|(id, all)| server::children(s, &all, id)),
+                    child_gone: children
+                        .iter()
+                        .any(|c| s.process(c.pid).is(c) == Some(false)),
                     owner,
                     listeners,
                 }
@@ -54,8 +58,8 @@ impl App {
         match phase {
             Phase::Running if gone => self.crashed(server, seen.exit).await,
             Phase::Running | Phase::Starting => {
-                if let Some(c) = seen.children {
-                    self.keep_children(server, c);
+                if seen.child_gone || self.children_may_differ() {
+                    self.look_for_children().await;
                 }
             }
             // A Stop that ran out of time finishes here.
@@ -87,9 +91,32 @@ impl App {
         }
     }
 
-    fn keep_children(&self, server: Option<ProcId>, children: Vec<ProcId>) {
+    /// Whether there are more or fewer model processes than models that should have one, or it is time to look anyway.
+    pub(crate) fn children_may_differ(&self) -> bool {
+        let l = self.live();
+        up(l.models.iter().map(|m| m.status.as_str())) != l.children.len()
+            || util::steady() - l.children_at > LIST_AGAIN_S
+    }
+
+    /// The model processes of a server, as they are now. None when the system does not say.
+    pub(crate) async fn children_of(&self, server: ProcId) -> Option<Vec<ProcId>> {
+        let look = move |s: &dyn Platform| Some(server::children(s, &s.processes()?, server));
+        self.os(look).await.flatten()
+    }
+
+    pub(crate) async fn look_for_children(&self) {
+        let Some(server) = self.live().server() else {
+            return;
+        };
+        let Some(children) = self.children_of(server).await else {
+            return;
+        };
         let mut l = self.live();
-        if l.server() != server || l.children == children {
+        if l.server() != Some(server) {
+            return;
+        }
+        l.children_at = util::steady();
+        if l.children == children {
             return;
         }
         l.children = children.clone();

@@ -507,7 +507,7 @@ async fn an_action_goes_on_when_its_client_leaves() {
         m["status"] == "loaded" && m["ctx"] == 2048
     })
     .await;
-    ask_and_leave(&d, "/api/server/stop", json!({}), 20).await;
+    ask_and_leave(&d, "/api/server/stop", json!({}), 5).await;
     d.state_where("stopped", 8, |s| s["server"]["phase"] == "stopped")
         .await;
 }
