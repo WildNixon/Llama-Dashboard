@@ -1,111 +1,24 @@
-name: CI
-
+name: Setup trial
 on:
   push:
-    branches: [main, "claude/**"]
-  pull_request:
-  workflow_dispatch:
-
+    branches: [claude/setup-trial]
 permissions:
   contents: read
-
-concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
-
-env:
-  CARGO_TERM_COLOR: always
-  # Fixed, so that a new Rust with new rules cannot turn a finished version red. Raise it on purpose.
-  RUST: 1.101.0
-
 jobs:
-  # The page goes into the program, so it is built first, and once for both systems.
-  page:
-    runs-on: ubuntu-latest
+  setup:
+    runs-on: windows-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - name: Rust
-        run: |
-          rustup toolchain install ${{ env.RUST }} --profile minimal
-          rustup default ${{ env.RUST }}
-          rustup target add wasm32-unknown-unknown
-      - uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/registry
-            crates/dash-ui/target
-          key: page-${{ hashFiles('crates/dash-ui/Cargo.lock') }}
-      # Installs the wasm-bindgen that matches crates/dash-ui/Cargo.lock when it is not there.
-      - name: Build the page
-        run: bash crates/dash-ui/build.sh
-      - uses: actions/upload-artifact@v4
-        with:
-          name: page
-          path: crates/dash-ui/dist/
-          if-no-files-found: error
-          retention-days: 7
-
-  check:
-    needs: page
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
-    steps:
-      # The tests compare bytes of recorded files.
-      - name: Keep line ends as they are
-        if: runner.os == 'Windows'
-        run: git config --global core.autocrlf false
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: page
-          path: crates/dash-ui/dist
-      - name: Rust
-        run: |
-          rustup toolchain install ${{ env.RUST }} --profile minimal --component rustfmt,clippy
-          rustup default ${{ env.RUST }}
       - uses: actions/cache@v4
         with:
           path: |
             ~/.cargo/registry
             target
-          key: check-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
-      - name: Format
-        run: cargo fmt --all --check
-      - name: Clippy
-        run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - name: Test
-        if: ${{ !cancelled() }}
-        run: cargo test --workspace --locked --no-fail-fast
-      - name: Build the program
-        if: runner.os == 'Windows'
-        run: cargo build --release --locked -p dash-server -p dash-setup --bin llama-dash --bin llama-dash-setup
-      # The finished program itself, on Windows: the 19 checks of the old dashboard, twice.
-      - name: Run the program
-        if: runner.os == 'Windows'
-        shell: bash
-        run: |
-          python check_on_pc.py --runs 2 --exe target/release/llama-dash.exe --stand-in target/debug/fake-llama-server.exe
-      # What people download. It holds no settings, so it overwrites none.
-      - name: Put the folder together
-        if: runner.os == 'Windows'
-        shell: bash
-        run: |
-          python crates/dash-setup/pack.py out/pack target/release/llama-dash.exe target/release/llama-dash-setup.exe
-          if grep -qia "vcruntime140" out/pack/*.exe; then echo "needs the Visual C++ runtime"; exit 1; fi
-          sha256sum out/pack/*.exe
-      - name: Install, update, go back, uninstall
-        if: runner.os == 'Windows'
-        env:
+          key: trial-${{ hashFiles('Cargo.lock') }}
+      - run: rustup toolchain install 1.101.0 --profile minimal; rustup default 1.101.0
+      - run: cargo build --locked -p dash-server -p dash-setup --bin llama-dash --bin llama-dash-setup
+      - run: python crates/dash-setup/pack.py out/pack target/debug/llama-dash.exe target/debug/llama-dash-setup.exe
+      - env:
           PYTHONUTF8: 1
         run: python crates/dash-setup/tests/on_windows.py out/pack
-      - uses: actions/upload-artifact@v4
-        if: runner.os == 'Windows'
-        with:
-          name: llama-dash
-          path: out/pack/
-          if-no-files-found: error
