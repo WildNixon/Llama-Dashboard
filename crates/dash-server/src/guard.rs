@@ -6,6 +6,7 @@ use axum::{
     middleware::Next,
     response::Response,
 };
+use futures_util::FutureExt;
 
 fn one(h: &HeaderMap, name: impl header::AsHeaderName) -> &str {
     h.get(name)
@@ -44,8 +45,40 @@ pub async fn guard(State(s): State<Shared>, req: Request, next: Next) -> Respons
         req.headers(),
     ) {
         Some(why) => answer::error(403, why),
+        None if req.uri().path().starts_with("/api/") => {
+            // A fault in our own code must not leave the page without an answer.
+            let run = std::panic::AssertUnwindSafe(next.run(req)).catch_unwind();
+            match run.await {
+                Ok(r) => with_ok(r).await,
+                Err(_) => answer::error(
+                    500,
+                    "Internal error: this request failed unexpectedly. See logs/launcher.log and try again.",
+                ),
+            }
+        }
         None => next.run(req).await,
     }
+}
+
+/// Refusals that come from the web framework itself, such as a body that is too large, are plain text. Every answer
+/// of ours is JSON with `ok`.
+async fn with_ok(r: Response) -> Response {
+    let json = r
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .is_some_and(|t| t.as_bytes().starts_with(b"application/json"));
+    let status = r.status();
+    if json || !(status.is_client_error() || status.is_server_error()) {
+        return r;
+    }
+    let text = axum::body::to_bytes(r.into_body(), 4096)
+        .await
+        .unwrap_or_default();
+    let why = match String::from_utf8_lossy(&text).trim() {
+        "" => "the request was refused".to_string(),
+        t => t.to_string(),
+    };
+    answer::error(status.as_u16(), why)
 }
 
 #[cfg(test)]
@@ -58,6 +91,26 @@ mod tests {
             h.insert(*k, v.parse().unwrap());
         }
         refuse(8780, &method, path, &h).is_none()
+    }
+
+    #[tokio::test]
+    async fn a_refusal_by_the_framework_gets_ok_too() {
+        use axum::response::IntoResponse;
+        let plain = (
+            axum::http::StatusCode::PAYLOAD_TOO_LARGE,
+            "length limit exceeded",
+        );
+        let r = with_ok(plain.into_response()).await;
+        assert_eq!(r.status(), 413);
+        let body = axum::body::to_bytes(r.into_body(), 999).await.unwrap();
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&body).unwrap(),
+            serde_json::json!({"ok": false, "error": "length limit exceeded"})
+        );
+        // A page, such as a run's report, passes as it is.
+        let page = with_ok(axum::response::Html("<p>").into_response()).await;
+        let body = axum::body::to_bytes(page.into_body(), 999).await.unwrap();
+        assert_eq!(&body[..], b"<p>");
     }
 
     #[test]

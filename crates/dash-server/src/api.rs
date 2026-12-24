@@ -238,7 +238,15 @@ async fn profiles(State(s): State<Shared>) -> Response {
 }
 
 async fn ready(State(s): State<Shared>, q: Asked) -> Response {
-    answer::json(&s.app.readiness(asked_text(&q, "name").as_deref()).await)
+    let r = s.app.readiness(asked_text(&q, "name").as_deref()).await;
+    match serde_json::to_value(r) {
+        // The check itself worked, also when it found the profile not ready.
+        Ok(Value::Object(mut m)) => {
+            m.insert("ok".into(), true.into());
+            answer::json(&m)
+        }
+        _ => answer::error(500, "internal error: the check could not be written out"),
+    }
 }
 
 async fn calls(State(s): State<Shared>, q: Asked) -> Response {

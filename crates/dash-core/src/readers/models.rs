@@ -265,9 +265,17 @@ impl App {
                 self.publish();
                 return;
             }
-            tokio::time::sleep(Duration::from_millis(300)).await;
-            if let Ok(again) = client.slots(model, PATIENCE).await {
-                next.slots(&again, util::now());
+            // Another call may have taken the slot meanwhile, so more than once.
+            for _ in 0..3 {
+                tokio::time::sleep(Duration::from_millis(300)).await;
+                let Ok(again) = client.slots(model, PATIENCE).await else {
+                    self.reading(key, port, |r| r.failed(util::now()));
+                    self.publish();
+                    return;
+                };
+                if !next.slots(&again, util::now()) {
+                    break;
+                }
             }
             self.reading(key, port, move |r| {
                 let counters = r.counters.clone();
