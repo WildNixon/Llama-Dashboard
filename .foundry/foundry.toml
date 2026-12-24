@@ -6,7 +6,7 @@
 project = "Llama Dashboard"          # as people say it
 crew = "llamadash"              # short, lower case: this crew's name when lessons carry between crews
 badge_prefix = "FB1"            # the first word of every badge line
-main_branch = "main"
+main_branch = "claude/rust-1.0"     # the shift branch; the user's own main is not touched
 
 [commands]
 python = ""                     # the interpreter briefs name; empty: the one running the tool
