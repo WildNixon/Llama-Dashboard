@@ -16,6 +16,9 @@ pub struct Entry {
     pub prompt: u64,
     pub reused: u64,
     pub out: u64,
+    /// Null when nothing was drafted, as in a call of one token.
+    pub draft: Option<u64>,
+    pub draft_accepted: Option<u64>,
     pub started: f64,
     pub ended: f64,
     pub port: u16,

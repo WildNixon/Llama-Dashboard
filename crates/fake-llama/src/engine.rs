@@ -3,7 +3,7 @@ use crate::{
     config::{Build, Config},
     ledger::{Entry, Ledger},
     log::{self, unix_now},
-    reply::{Finished, Timings, Token},
+    reply::{Draft, Finished, Timings, Token},
     words,
 };
 use serde_json::{Value, json};
@@ -72,6 +72,7 @@ pub struct Engine {
     pub n_ctx: u64,
     /// `--parallel` was not given: the slots share one pool.
     pub auto_slots: bool,
+    /// `--spec-type` was given.
     pub drafts: bool,
     pub ready: AtomicBool,
     pub ledger: Arc<Ledger>,
@@ -406,7 +407,10 @@ impl Engine {
         if n_out == 1 && free == 1 {
             timings.out_ms = 0.0;
         }
+        timings.draft = Draft::plan(config.draft_accept, n_out);
         entry.out = n_out;
+        entry.draft = timings.draft.map(|d| d.tokens);
+        entry.draft_accepted = timings.draft.map(|d| d.accepted);
         entry.status = if truncated { "truncated" } else { "ok" }.into();
         self.log_timings(config.build, slot, job.task, &timings);
         let held = total + n_out - 1;
@@ -544,17 +548,31 @@ impl Engine {
                 0, 0
             ));
         }
-        if self.drafts && t.out_n > 1 {
-            let accepted = t.out_n / 2;
-            let mut text = format!(
-                "draft acceptance = {:.5} ({accepted:>5} accepted / {:>5} generated)",
-                accepted as f64 / t.out_n as f64,
-                t.out_n
+        let Some(draft) = t.draft else { return };
+        let share = draft.accepted as f64 / draft.tokens as f64;
+        let mut text = format!(
+            "draft acceptance = {share:.5} ({:>5} accepted / {:>5} generated)",
+            draft.accepted, draft.tokens
+        );
+        if build == Build::B13681 {
+            let mean = 1.0 + draft.accepted as f64 / draft.batches as f64;
+            text += &format!(", mean len = {mean:>5.2}");
+        }
+        say(text);
+        if build == Build::B9524 {
+            log::line(
+                'I',
+                &format!(
+                    "statistics        ngram-mod: #calls(b,g,a) =    1 {:>6} {:>6}, #gen drafts = {:>6}, #acc drafts = {:>5}, \
+                     #gen tokens = {:>6}, #acc tokens = {:>5}, dur(b,g,a) = 0.036, 0.312, 0.009 ms",
+                    t.out_n,
+                    draft.batches,
+                    draft.batches,
+                    draft.batches,
+                    draft.tokens,
+                    draft.accepted
+                ),
             );
-            if build == Build::B13681 {
-                text += ", mean len =  2.00";
-            }
-            say(text);
         }
     }
 
@@ -572,12 +590,17 @@ impl Engine {
     }
 
     pub fn slots(&self) -> Value {
-        let build = Config::read().build;
+        let Config {
+            build,
+            draft_accept,
+            ..
+        } = Config::read();
+        let drafts = self.drafts || draft_accept > 0.0;
         let state = self.lock();
         let one = |(id, s): (usize, &Slot)| {
             let busy = s.work != Work::Idle;
             let mut out = json!({
-                "id": id, "n_ctx": self.n_ctx, "speculative": self.drafts, "is_processing": busy,
+                "id": id, "n_ctx": self.n_ctx, "speculative": drafts, "is_processing": busy,
             });
             if let Some(task) = s.task {
                 // The newer build forgets the counts of a finished task but keeps what the slot holds.

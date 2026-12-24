@@ -1,0 +1,240 @@
+//! Finished, refused and failed calls.
+use crate::{app::*, fmt, parts::*, words};
+use dash_types::*;
+use leptos::{prelude::*, task::spawn_local};
+use serde::Deserialize;
+
+const PAGE: usize = 100;
+
+#[component]
+pub fn CallTable(#[prop(into)] calls: Signal<Vec<Call>>) -> impl IntoView {
+    view! {
+        <table class="stack calls" hidden=move || calls.with(Vec::is_empty)>
+            <thead><tr><th>"Time"</th><th>"Model"</th><th>"Result"</th>
+                <th class="num" title="New prompt tokens, without the reused ones">"Prompt tokens"</th>
+                <th class="num" title="Prompt tokens kept from the call before">"Reused"</th>
+                <th class="num">"Prompt s"</th><th class="num">"Output tokens"</th><th class="num">"Output s"</th>
+                <th class="num">"Total s"</th><th class="num">"tok/s"</th></tr></thead>
+            <tbody>
+                <For each=move || calls.get() key=|c| (c.id, c.ts.to_bits(), c.status) let:c>{row(c)}</For>
+            </tbody>
+        </table>
+    }
+}
+
+fn row(c: Call) -> impl IntoView {
+    let (look, word) = words::call(c.status);
+    let shown = word.clone();
+    let bad = matches!(c.status, CallStatus::Rejected | CallStatus::Error);
+    let first = c.ttft_ms.map(|t| {
+        format!(
+            "first token {}{}",
+            if c.ttft_exact { "" } else { "about " },
+            fmt::ms(t)
+        )
+    });
+    let drafts = c.draft_tokens.filter(|d| *d > 0).map(|d| {
+        format!(
+            "{} of {d} drafted tokens kept",
+            c.draft_accepted.unwrap_or(0)
+        )
+    });
+    let source = match c.source {
+        CallSource::Counter => Some("from counters".to_owned()),
+        _ => c.caught_up.then(|| "read from the log later".to_owned()),
+    };
+    let who = c
+        .project
+        .map(|p| c.profile.map_or(p.clone(), |f| format!("{p}, {f}")));
+    let more = [who, first, drafts, source]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(" · ");
+    view! {
+        <tr class:refused=bad data-status=word>
+            <td class="mono" data-label="Time">{c.time.replace('T', " ")}</td>
+            <td class="name" data-label="Model">{c.model}<span class="under dim">{more}</span></td>
+            <td data-label="Result">
+                <span class=format!("say {look}")>{shown}</span>
+                {c.reason.map(|r| view! { <span class="under">{r}</span> })}
+            </td>
+            <td class="num" data-label="Prompt tokens">{fmt::count(c.prompt_tokens)}</td>
+            <td class="num" data-label="Reused">{fmt::count(c.reused_tokens)}</td>
+            <td class="num" data-label="Prompt s">{format!("{:.2}", c.prompt_s)}</td>
+            <td class="num" data-label="Output tokens">{fmt::count(c.out_tokens)}</td>
+            <td class="num" data-label="Output s">{format!("{:.2}", c.gen_s)}</td>
+            <td class="num" data-label="Total s">{format!("{:.2}", c.total_s)}</td>
+            <td class="num" data-label="tok/s">{c.gen_tps.map(fmt::short)}</td>
+        </tr>
+    }
+}
+
+#[derive(Clone, Default, Deserialize)]
+#[serde(default)]
+struct Rows {
+    calls: Vec<Call>,
+}
+
+#[component]
+pub fn Calls() -> impl IntoView {
+    let app = app();
+    let any = || RwSignal::new(String::new());
+    let (project, model, status) = (any(), any(), any());
+    let query = Memo::new(move |_| {
+        let mut q = format!("/api/calls?n={PAGE}");
+        for (name, value) in [
+            ("project", project.get()),
+            ("model", model.get()),
+            ("status", status.get()),
+        ] {
+            if !value.is_empty() {
+                q.push_str(&format!("&{name}={}", fmt::url(&value)));
+            }
+        }
+        q
+    });
+    let newest = app.pick(|s| s.calls.last().map(|c| c.id));
+    let turn = StoredValue::new(0_u64);
+    let page = fetched::<Rows>(
+        move || Some(query.get()),
+        move || {
+            newest.get();
+            turn.update_value(|n| *n += 1);
+            turn.get_value()
+        },
+    );
+    // Older pages, asked for by hand. New calls are put on top without losing them.
+    let shown = RwSignal::new(Vec::<Call>::new());
+    let end = RwSignal::new(false);
+    let shown_query = RwSignal::new(String::new());
+    Effect::new(move |_| {
+        let Some(rows) = page.data.get() else { return };
+        let q = query.get_untracked();
+        let fresh = shown_query.with_untracked(|s| *s != q);
+        shown_query.set(q);
+        let short = rows.calls.len() < PAGE;
+        shown.update(|all| {
+            // A full page that does not reach what is shown means that calls between the two are missing.
+            let hole = !short
+                && !all.is_empty()
+                && !rows.calls.iter().any(|c| all.iter().any(|a| a.id == c.id));
+            if fresh || hole {
+                all.clear();
+                end.set(short);
+            }
+            merge(all, rows.calls);
+        });
+    });
+    let fetching = RwSignal::new(false);
+    let older = move |_| {
+        let Some(last) = shown.with_untracked(|s| s.last().map(|c| c.id)) else {
+            return;
+        };
+        if fetching.get_untracked() {
+            return;
+        }
+        fetching.set(true);
+        let q = query.get_untracked();
+        spawn_local(async move {
+            let answer = crate::net::get::<Rows>(&format!("{q}&before={last}"), 20_000).await;
+            fetching.try_set(false);
+            if query.try_get_untracked().as_ref() != Some(&q) {
+                return;
+            }
+            match answer {
+                Ok(rows) => {
+                    end.try_set(rows.calls.len() < PAGE);
+                    shown.try_update(|all| merge(all, rows.calls));
+                    page.error.try_set(None);
+                }
+                Err(e) => {
+                    page.error.try_set(Some(e));
+                }
+            }
+        });
+    };
+    let projects = app.pick(|s| {
+        std::iter::once((String::new(), "All projects".to_owned()))
+            .chain(s.projects.iter().map(|p| {
+                (
+                    p.id.clone(),
+                    if p.name.is_empty() {
+                        p.id.clone()
+                    } else {
+                        p.name.clone()
+                    },
+                )
+            }))
+            .collect::<Vec<_>>()
+    });
+    let models = app.pick(|s| {
+        std::iter::once((String::new(), "All models".to_owned()))
+            .chain(s.models.iter().map(|m| (m.id.clone(), m.id.clone())))
+            .collect::<Vec<_>>()
+    });
+    let statuses = Signal::stored(
+        [
+            ("", "All results"),
+            ("ok", "ok"),
+            ("rejected", "rejected"),
+            ("error", "error"),
+            ("cancelled", "cancelled"),
+            ("truncated", "cut short"),
+        ]
+        .map(|(v, w)| (v.to_owned(), w.to_owned()))
+        .to_vec(),
+    );
+    view! {
+        <section aria-labelledby="h-all-calls">
+            <h2 id="h-all-calls">"Calls"</h2>
+            <div class="row filters">
+                <Choice label="Project" name="project" value=project options=projects />
+                <Choice label="Model" name="model" value=model options=models />
+                <Choice label="Result" name="status" value=status options=statuses />
+            </div>
+            <Fetching from=page />
+            {move || (page.data.with(Option::is_some) && shown.with(Vec::is_empty) && !page.loading.get()).then(|| view! {
+                <p class="dim">"No calls match."</p>
+            })}
+            <div class:loading=move || shown_query.get() != query.get()><CallTable calls=shown /></div>
+            <Show when=move || !shown.with(Vec::is_empty)>
+                {move || if end.get() {
+                    view! { <p class="dim">"That is all of them."</p> }.into_any()
+                } else {
+                    view! {
+                        <button type="button" data-act="older" aria-busy=move || fetching.get().to_string() on:click=older>
+                            {move || if fetching.get() { "Loading…" } else { "Show older calls" }}
+                        </button>
+                    }.into_any()
+                }}
+            </Show>
+        </section>
+    }
+}
+
+/// Newest first, each call once.
+fn merge(all: &mut Vec<Call>, more: Vec<Call>) {
+    all.extend(more);
+    all.sort_by_key(|c| std::cmp::Reverse(c.id));
+    all.dedup_by_key(|c| c.id);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pages_join_without_repeats() {
+        let c = |id| Call {
+            id,
+            ..Default::default()
+        };
+        let mut all = vec![c(9), c(8), c(7)];
+        merge(&mut all, vec![c(8), c(10), c(6)]);
+        assert_eq!(
+            all.iter().map(|c| c.id).collect::<Vec<_>>(),
+            [10, 9, 8, 7, 6]
+        );
+    }
+}

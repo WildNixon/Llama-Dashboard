@@ -1,4 +1,4 @@
-logs/
+/logs/
 __pycache__/
 # Shiro Foundry: the crew office, built pages, run folders and crew worktrees
 /out/foundry/

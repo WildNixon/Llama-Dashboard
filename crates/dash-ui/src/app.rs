@@ -1,0 +1,488 @@
+//! What every part of the page shares: the last reading, how old it is, and the actions in progress.
+use crate::net;
+use dash_types::{Lease, LeaseStatus, Readiness, State};
+use futures_channel::oneshot;
+use leptos::{prelude::*, task::spawn_local};
+use serde_json::{Value, json};
+use std::{
+    cell::Cell,
+    collections::{HashMap, HashSet, VecDeque},
+    rc::Rc,
+    sync::Arc,
+};
+use wasm_bindgen::{JsCast, JsValue, closure::Closure};
+use web_sys::{EventSource, MessageEvent};
+
+/// Readings come every second. Past this many seconds they are shown as old.
+pub const OLD_AFTER_S: f64 = 5.0;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Screen {
+    Now,
+    Projects,
+    Calls,
+    History,
+    Tools,
+}
+
+impl Screen {
+    pub const ALL: [(Screen, &str, &str); 5] = [
+        (Screen::Now, "now", "Now"),
+        (Screen::Projects, "projects", "Projects"),
+        (Screen::Calls, "calls", "Calls"),
+        (Screen::History, "history", "History"),
+        (Screen::Tools, "tools", "Tools"),
+    ];
+
+    pub fn from_hash(hash: &str) -> Screen {
+        let name = hash.trim_start_matches('#');
+        Self::ALL
+            .iter()
+            .find(|v| v.1 == name)
+            .map_or(Screen::Now, |v| v.0)
+    }
+
+    pub fn id(self) -> &'static str {
+        Self::ALL
+            .iter()
+            .find(|v| v.0 == self)
+            .map_or("now", |v| v.1)
+    }
+}
+
+#[derive(Clone, PartialEq)]
+pub enum Link {
+    Connecting,
+    Up,
+    /// Why, in words.
+    Down(String),
+}
+
+/// What an action answered, shown beside its button.
+#[derive(Clone, PartialEq)]
+pub struct Note {
+    pub error: bool,
+    pub text: String,
+    serial: u64,
+}
+
+/// A 409 waiting for the user. The dialog shows the first and answers through `reply`.
+#[derive(Clone)]
+pub struct Ask {
+    pub serial: u64,
+    pub sentence: String,
+    reply: Arc<std::sync::Mutex<Option<oneshot::Sender<bool>>>>,
+}
+
+/// Form contents live here, so that neither an update nor a change of view loses what was typed.
+#[derive(Clone, Copy)]
+pub struct Forms {
+    /// Model whose settings are open; "*" for the defaults.
+    pub editing: RwSignal<Option<String>>,
+    /// Set when a press opens the settings, so that coming back to an open form does not pull focus to it.
+    pub just_opened: RwSignal<bool>,
+    pub ctx: RwSignal<String>,
+    pub slots: RwSignal<String>,
+    pub profile: RwSignal<String>,
+    pub fit_ctx: RwSignal<String>,
+    pub fit_slots: RwSignal<String>,
+    /// The model and the profile that every tool works on.
+    pub tool_model: RwSignal<String>,
+    pub tool_profile: RwSignal<String>,
+    pub probe_prompt: RwSignal<String>,
+    pub probe_n: RwSignal<String>,
+    pub probe_top: RwSignal<String>,
+    pub bench_tests: RwSignal<String>,
+    pub bench_prompt: RwSignal<String>,
+    pub bench_n: RwSignal<String>,
+    pub bench_repeats: RwSignal<String>,
+}
+
+impl Forms {
+    fn new() -> Self {
+        let text = |s: &str| RwSignal::new(s.to_owned());
+        Self {
+            editing: RwSignal::new(None),
+            just_opened: RwSignal::new(false),
+            ctx: text(""),
+            slots: text("auto"),
+            profile: text(""),
+            fit_ctx: text(""),
+            fit_slots: text(""),
+            tool_model: text(""),
+            tool_profile: text(""),
+            probe_prompt: text(""),
+            probe_n: text("64"),
+            probe_top: text("10"),
+            bench_tests: text(""),
+            bench_prompt: text(""),
+            bench_n: text("200"),
+            bench_repeats: text("3"),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub struct App {
+    pub state: RwSignal<Option<Arc<State>>>,
+    pub link: RwSignal<Link>,
+    pub now: RwSignal<f64>,
+    pub view: RwSignal<Screen>,
+    pub busy: RwSignal<HashSet<String>>,
+    pub notes: RwSignal<HashMap<String, Note>>,
+    pub asks: RwSignal<VecDeque<Ask>>,
+    /// The answer to the last Check pressed here; the state's own copy may be a reading behind.
+    pub checked: RwSignal<Option<Readiness>>,
+    pub fits: RwSignal<HashMap<String, dash_types::Fit>>,
+    pub probe: RwSignal<Option<dash_types::Probe>>,
+    /// Chart colour of each model, given at first sight and kept, so a filter never recolours a line.
+    pub colours: RwSignal<Vec<String>>,
+    pub forms: Forms,
+    serial: StoredValue<u64>,
+}
+
+pub fn app() -> App {
+    expect_context()
+}
+
+pub fn unix_now() -> f64 {
+    js_sys::Date::now() / 1000.0
+}
+
+impl App {
+    pub fn new() -> Self {
+        Self {
+            state: RwSignal::new(None),
+            link: RwSignal::new(Link::Connecting),
+            now: RwSignal::new(unix_now()),
+            view: RwSignal::new(Screen::from_hash(&hash_now())),
+            busy: RwSignal::default(),
+            notes: RwSignal::default(),
+            asks: RwSignal::default(),
+            checked: RwSignal::new(None),
+            fits: RwSignal::default(),
+            probe: RwSignal::new(None),
+            colours: RwSignal::default(),
+            forms: Forms::new(),
+            serial: StoredValue::new(0),
+        }
+    }
+
+    fn next(self) -> u64 {
+        self.serial.update_value(|n| *n += 1);
+        self.serial.get_value()
+    }
+
+    /// One part of the state. Whatever depends on it runs again only when that part changes.
+    pub fn pick<T: PartialEq + Send + Sync + 'static>(
+        self,
+        f: impl Fn(&State) -> T + Send + Sync + 'static,
+    ) -> Memo<T> {
+        Memo::new(move |_| {
+            self.state.with(|s| match s {
+                Some(s) => f(s),
+                None => f(&State::default()),
+            })
+        })
+    }
+
+    /// Age of the reading in seconds, once it is too old to pass for a live one.
+    pub fn aged(self) -> Memo<Option<u64>> {
+        Memo::new(move |_| {
+            let read = self.state.with(|s| s.as_ref().map(|s| s.time))?;
+            let age = self.now.get() - read;
+            (age > OLD_AFTER_S).then_some(age as u64)
+        })
+    }
+
+    pub fn is_aged(self) -> Memo<bool> {
+        let aged = self.aged();
+        Memo::new(move |_| aged.get().is_some())
+    }
+
+    pub fn waiting_allow(self) -> Memo<Vec<Lease>> {
+        self.pick(|s| {
+            let all = s.lease.holder.iter().chain(&s.lease.queue);
+            all.filter(|l| l.status == LeaseStatus::NeedsAllow)
+                .cloned()
+                .collect()
+        })
+    }
+
+    pub fn is_busy(self, slot: &str) -> bool {
+        self.busy.with(|b| b.contains(slot))
+    }
+
+    pub fn clear(self, slot: &str) {
+        if self.notes.with_untracked(|n| n.contains_key(slot)) {
+            self.notes.update(|n| {
+                n.remove(slot);
+            });
+        }
+    }
+
+    pub fn note(self, slot: &str, error: bool, text: impl Into<String>) {
+        let (serial, key) = (self.next(), slot.to_owned());
+        let note = Note {
+            error,
+            text: text.into(),
+            serial,
+        };
+        self.notes.update(|n| {
+            n.insert(key.clone(), note);
+        });
+        if !error {
+            // Good news goes away by itself. An error stays until it is dismissed or the action works.
+            set_timeout(
+                move || {
+                    if self
+                        .notes
+                        .with_untracked(|n| n.get(&key).is_some_and(|n| n.serial == serial))
+                    {
+                        self.clear(&key);
+                    }
+                },
+                std::time::Duration::from_secs(10),
+            );
+        }
+    }
+
+    /// Sends one action. `slot` locks its buttons and is where the answer appears. `done` turns a good answer
+    /// into a line for the user, if there is something to say.
+    pub fn press(
+        self,
+        slot: &str,
+        path: &str,
+        body: Value,
+        done: impl FnOnce(&Value) -> Option<String> + 'static,
+    ) {
+        if self.busy.with_untracked(|b| b.contains(slot)) {
+            return;
+        }
+        let (slot, path) = (slot.to_owned(), path.to_owned());
+        self.clear(&slot);
+        self.busy.update(|b| {
+            b.insert(slot.clone());
+        });
+        spawn_local(async move {
+            let answer = self.send(&path, body).await;
+            self.busy.update(|b| {
+                b.remove(&slot);
+            });
+            match answer {
+                Ok(Some(value)) if value.get("ok").and_then(Value::as_bool) == Some(true) => {
+                    if let Some(text) = done(&value) {
+                        self.note(&slot, false, text);
+                    }
+                }
+                Ok(Some(value)) => self.note(&slot, true, refusal(&value)),
+                Ok(None) => {}
+                Err(e) => self.note(&slot, true, e),
+            }
+            self.refresh().await;
+        });
+    }
+
+    /// `None` when the user said no to disturbing another project.
+    async fn send(self, path: &str, mut body: Value) -> Result<Option<Value>, String> {
+        loop {
+            let value = net::post(path, &body).await?;
+            let asks = value.get("needs_confirm").and_then(Value::as_bool) == Some(true);
+            if !asks || body.get("confirm").is_some() {
+                return Ok(Some(value));
+            }
+            let sentence = value
+                .get("error")
+                .and_then(Value::as_str)
+                .unwrap_or("Another project is using the card.");
+            if !self.ask(sentence).await {
+                return Ok(None);
+            }
+            body["confirm"] = json!(true);
+        }
+    }
+
+    async fn ask(self, sentence: &str) -> bool {
+        let (reply, answer) = oneshot::channel();
+        let reply = Arc::new(std::sync::Mutex::new(Some(reply)));
+        let ask = Ask {
+            serial: self.next(),
+            sentence: sentence.to_owned(),
+            reply,
+        };
+        self.asks.update(|a| a.push_back(ask));
+        answer.await.unwrap_or(false)
+    }
+
+    pub fn answer(self, yes: bool) {
+        let Some(ask) = self.asks.try_update(|a| a.pop_front()).flatten() else {
+            return;
+        };
+        if let Some(reply) = ask.reply.lock().ok().and_then(|mut r| r.take()) {
+            let _ = reply.send(yes);
+        }
+    }
+
+    pub async fn refresh(self) {
+        match net::get::<State>("/api/state", 4000).await {
+            Ok(state) => self.receive(state),
+            Err(e) => self.link.set(Link::Down(e)),
+        }
+    }
+
+    fn receive(self, state: State) {
+        self.now.set(unix_now());
+        if self.link.with_untracked(|l| *l != Link::Up) {
+            self.link.set(Link::Up);
+        }
+        // An answer that left before the last event arrives after it, and is older.
+        let late = self.state.with_untracked(|s| {
+            s.as_ref().is_some_and(|s| {
+                (0.0..30.0).contains(&(s.time - state.time)) && s.time != state.time
+            })
+        });
+        if !late {
+            self.state.set(Some(Arc::new(state)));
+        }
+    }
+
+    /// Follows the live stream. Whenever it is silent, asks for the state instead, once a second.
+    pub fn follow(self) {
+        let heard = Rc::new(Cell::new(0.0_f64));
+        let asking = Rc::new(Cell::new(false));
+        spawn_local(async move {
+            let mut stream: Option<EventSource> = None;
+            let mut opened = f64::MIN;
+            loop {
+                let now = js_sys::Date::now();
+                self.now.set(now / 1000.0);
+                let closed = stream
+                    .as_ref()
+                    .is_none_or(|s| s.ready_state() == EventSource::CLOSED);
+                // The browser reopens a dropped stream, but gives up for good after an error answer.
+                if closed && now - opened > 5000.0 {
+                    opened = now;
+                    stream = self.open(heard.clone());
+                }
+                if now - heard.get() > 2500.0 && !asking.replace(true) {
+                    let asking = asking.clone();
+                    spawn_local(async move {
+                        self.refresh().await;
+                        asking.set(false);
+                    });
+                }
+                sleep(1000).await;
+            }
+        });
+    }
+
+    fn open(self, heard: Rc<Cell<f64>>) -> Option<EventSource> {
+        let stream = EventSource::new("/api/events").ok()?;
+        let on_state = Closure::<dyn Fn(MessageEvent)>::new(move |e: MessageEvent| {
+            let text = e.data().as_string().unwrap_or_default();
+            // An event that cannot be read leaves `heard` alone, so polling takes over and names the reason.
+            if let Ok(state) = serde_json::from_str::<State>(&text) {
+                heard.set(js_sys::Date::now());
+                self.receive(state);
+            }
+        });
+        stream
+            .add_event_listener_with_callback("state", on_state.as_ref().unchecked_ref())
+            .ok()?;
+        on_state.forget(); // one per reopened stream, seconds apart at most
+        Some(stream)
+    }
+}
+
+fn refusal(value: &Value) -> String {
+    let mut text = value
+        .get("error")
+        .and_then(Value::as_str)
+        .unwrap_or(
+            "The dashboard refused, without giving a reason. The server log below may show it.",
+        )
+        .to_owned();
+    if let Some(log) = value.get("log").and_then(Value::as_array) {
+        for line in log
+            .iter()
+            .skip(log.len().saturating_sub(6))
+            .filter_map(Value::as_str)
+        {
+            text.push('\n');
+            text.push_str(line);
+        }
+    }
+    text
+}
+
+pub async fn sleep(ms: i32) {
+    let promise = js_sys::Promise::new(&mut |resolve, _| {
+        if let Some(w) = web_sys::window() {
+            let _ = w.set_timeout_with_callback_and_timeout_and_arguments_0(&resolve, ms);
+        }
+    });
+    let _: Result<JsValue, JsValue> = wasm_bindgen_futures::JsFuture::from(promise).await;
+}
+
+pub fn hash_now() -> String {
+    web_sys::window()
+        .and_then(|w| w.location().hash().ok())
+        .unwrap_or_default()
+}
+
+/// The answer to a GET that follows its address: a new address, or a turn of `again`, asks again.
+/// The last good answer stays up meanwhile.
+pub struct Fetched<T: Send + Sync + 'static> {
+    pub data: RwSignal<Option<T>>,
+    pub error: RwSignal<Option<String>>,
+    pub loading: RwSignal<bool>,
+}
+
+// By hand: a derive would ask that the answer itself can be copied.
+impl<T: Send + Sync + 'static> Clone for Fetched<T> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<T: Send + Sync + 'static> Copy for Fetched<T> {}
+
+pub fn fetched<T>(
+    path: impl Fn() -> Option<String> + Send + Sync + 'static,
+    again: impl Fn() -> u64 + Send + Sync + 'static,
+) -> Fetched<T>
+where
+    T: serde::de::DeserializeOwned + Send + Sync + 'static,
+{
+    let out = Fetched {
+        data: RwSignal::new(None),
+        error: RwSignal::new(None),
+        loading: RwSignal::new(false),
+    };
+    let latest = StoredValue::new(0_u64);
+    let path = Memo::new(move |_| path());
+    Effect::new(move |_| {
+        again();
+        let Some(path) = path.get() else { return };
+        latest.update_value(|n| *n += 1);
+        let mine = latest.get_value();
+        out.loading.set(true);
+        spawn_local(async move {
+            let answer = net::get::<T>(&path, 20_000).await;
+            // The view may have closed, or a newer question may be out.
+            if latest.try_get_value() != Some(mine) {
+                return;
+            }
+            out.loading.try_set(false);
+            match answer {
+                Ok(v) => {
+                    out.data.try_set(Some(v));
+                    out.error.try_set(None);
+                }
+                Err(e) => {
+                    out.error.try_set(Some(e));
+                }
+            }
+        });
+    });
+    out
+}

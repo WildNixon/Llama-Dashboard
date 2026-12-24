@@ -1,0 +1,13 @@
+server start
+spawn b 43855 at 0.0
+spawn a 54455 at 0.4
+call a 54455 task 0 slot Some(1) at 1.6 Ok new 12 in 187.78 ms, reused 0, out 10 in 765.25 ms, draft None/None, -
+call a 54455 task 2 slot Some(0) at 1.9 Ok new 13 in 147.59 ms, reused 0, out 11 in 905.37 ms, draft None/None, -
+call a 54455 task 3 slot Some(1) at 3.0 Ok new 13 in 222.77 ms, reused 1, out 12 in 1162.56 ms, draft None/None, -
+call a 54455 task 15 slot Some(1) at 3.0 Rejected new 0 in 0 ms, reused 0, out 0 in 0 ms, draft None/None, request (902 tokens) exceeds the available context size (512 tokens), try increasing it
+call a 54455 task 4 slot Some(0) at 3.2 Ok new 14 in 290.11 ms, reused 1, out 13 in 1037.45 ms, draft None/None, -
+call a 54455 task 18 slot Some(1) at 3.7 Ok new 1 in 74.6 ms, reused 11, out 10 in 585.09 ms, draft None/None, -
+call b 43855 task 4 slot Some(0) at 9.6 Error new 0 in 0 ms, reused 0, out 0 in 0 ms, draft None/None, Context size has been exceeded.
+call b 43855 task 2 slot Some(1) at 9.6 Error new 0 in 0 ms, reused 0, out 0 in 0 ms, draft None/None, Context size has been exceeded.
+call b 43855 task 0 slot Some(2) at 9.6 Error new 0 in 0 ms, reused 0, out 0 in 0 ms, draft None/None, Context size has been exceeded.
+call b 43855 task 1 slot Some(3) at 9.6 Error new 0 in 0 ms, reused 0, out 0 in 0 ms, draft None/None, Context size has been exceeded.

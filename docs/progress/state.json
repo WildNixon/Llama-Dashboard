@@ -1,5 +1,5 @@
 {
- "updated": "2026-12-24T04:04:49+00:00",
+ "updated": "2026-12-24T04:12:22+00:00",
  "now": {
   "headline": "Llama Dashboard: no shift planned yet.",
   "position": "The state was just started; the manager writes the first shift plan.",
@@ -158,7 +158,16 @@
    "note": ""
   }
  ],
- "lanes": {},
+ "lanes": {
+  "G1": "M1",
+  "G2": "M2",
+  "G3": "M3",
+  "G4": "M4",
+  "G5": "M5",
+  "G6": "M6",
+  "G7": "M7",
+  "G8": "M8"
+ },
  "rota": {
   "slots": [
    {
@@ -179,7 +188,80 @@
   ],
   "days": []
  },
- "checkpoints": [],
+ "checkpoints": [
+  {
+   "lane": "G1",
+   "milestone": "M1",
+   "shift": "start",
+   "builder": "TMP-02",
+   "grader": "",
+   "set_at": "2026-12-24 04:12",
+   "note": "graded by the independent session"
+  },
+  {
+   "lane": "G2",
+   "milestone": "M2",
+   "shift": "start",
+   "builder": "TMP-02",
+   "grader": "",
+   "set_at": "2026-12-24 04:12",
+   "note": "graded by the independent session"
+  },
+  {
+   "lane": "G3",
+   "milestone": "M3",
+   "shift": "start",
+   "builder": "TMP-02",
+   "grader": "",
+   "set_at": "2026-12-24 04:12",
+   "note": "graded by the independent session"
+  },
+  {
+   "lane": "G4",
+   "milestone": "M4",
+   "shift": "start",
+   "builder": "TMP-02",
+   "grader": "",
+   "set_at": "2026-12-24 04:12",
+   "note": "graded by the independent session"
+  },
+  {
+   "lane": "G5",
+   "milestone": "M5",
+   "shift": "start",
+   "builder": "TMP-02",
+   "grader": "",
+   "set_at": "2026-12-24 04:12",
+   "note": "graded by the independent session"
+  },
+  {
+   "lane": "G6",
+   "milestone": "M6",
+   "shift": "start",
+   "builder": "TMP-02",
+   "grader": "",
+   "set_at": "2026-12-24 04:12",
+   "note": "graded by the independent session"
+  },
+  {
+   "lane": "G7",
+   "milestone": "M7",
+   "shift": "start",
+   "builder": "TMP-02",
+   "grader": "",
+   "set_at": "2026-12-24 04:12",
+   "note": "graded by the independent session"
+  },
+  {
+   "lane": "G8",
+   "milestone": "M8",
+   "shift": "start",
+   "builder": "TMP-02",
+   "grader": "",
+   "set_at": "2026-12-24 04:12",
+   "note": "graded by the independent session"
+  }
+ ],
  "failures": [
   {
    "id": "F001",
