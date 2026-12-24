@@ -17,7 +17,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dash_rig as R  # noqa: E402
 from dash_rig import MIB, together, toml_project, wait  # noqa: E402
 
-LANE, TITLE, GRADER_VERSION = "G4", "Projects, leases and fit", "g4-v3"
+LANE, TITLE, GRADER_VERSION = "G4", "Projects, leases and fit", "g4-v4"
 OVER = ("released", "expired", "failed", "refused")
 m = lambda i, ctx=1024, slots=1, **k: dict({"id": i, "ctx": ctx, "slots": slots}, **k)  # noqa: E731
 FREE = {"allow_unattended": True}
@@ -279,8 +279,12 @@ def stop_and_queue(run):
         w.ok("/api/lease/release", {"id": d["id"]})
         w.ok("/api/lease/allow", {"id": b["id"]})
         w.wait_lease(b["id"], "active")
-        run.check("an Allow lets one through", "eq", [2048], w.slots("alpha"))
+        run.check("an Allow lets that one through, and the other keeps waiting for its own", "eq", [[2048], "needs_allow"], [w.slots("alpha"), w.lease(c["id"])["status"]])
+        w.ok("/api/lease/release", {"id": b["id"]})
+        time.sleep(3)
+        run.check("also when the allowed one has ended and the card is free", "eq", [None, "needs_allow", "unloaded"], [w.state()["lease"]["holder"], w.lease(c["id"])["status"], w.model("beta")["status"]])
         w.ok("/api/lease/deny", {"id": c["id"]})
+        b = w.hold("two", "main")
         q = w.ask("three", "main")
         run.check("waiting again behind two", "eq", "queued", w.lease(q["id"])["status"])
         w.ok("/api/server/stop", {"confirm": True})
@@ -293,6 +297,26 @@ def stop_and_queue(run):
         run.check("ttl_s above 86400 is an error", "eq", [False, True], [r["ok"], bool(r.get("error"))])
         x = w.ask("one", "main", ttl_s=86400)
         run.check("ttl_s of 86400 is not", "eq", 86400, x["ttl_s"])
+
+
+def leaver(run):
+    pr = {"bad": one(1024, "beta"), "good": one(2048), "slow": one(3072)}
+    w = run.world("leaver", projects=pr, fake={"load_ms": 1200, "fail_load": ["beta"]})
+    hdr = {"X-Llama-Dash": "1"}
+    with run.unit("G4-LEAVER"):
+        for after in (0.05, 0.8):  # leaves at once, and in the middle of the set-up
+            R.leave(w.url + "/api/profile/apply", {"name": "bad/main", "confirm": True}, hdr, after)
+            x = w.ask("good", "main")
+            y = w.wait_lease(x["id"], "active", timeout=20)
+            run.check("client gone after %g s, set-up fails: the next project gets the card" % after, "eq", ["good", [2048]], [w.state()["lease"]["holder"]["project"], w.slots("alpha")])
+            w.ok("/api/lease/release", {"id": y["id"]})
+            w.ok("/api/server/stop", {"confirm": True})
+        R.leave(w.url + "/api/profile/apply", {"name": "slow/main", "confirm": True}, hdr)
+        wait(lambda: w.state()["profile"]["active"] == "main" and w.slots("alpha") == [3072], 15, "client gone, set-up good: the profile comes up all the same")
+        h = wait(lambda: (lambda h: h if h and h["status"] == "active" else None)(w.state()["lease"]["holder"]), 8, "and its lease is active")
+        run.check("holder", "eq", ["slow", True], [h["project"], h["implicit"]])
+        R.leave(w.url + "/api/server/stop", {"confirm": True}, hdr)
+        wait(lambda: not w.pids(), 6, "a Stop whose client left stops the server")
 
 
 def confirm(run):
@@ -401,7 +425,7 @@ def ready(run):
 
 def drive(run):
     u = lambda s: ["G4-" + x for x in s.split()]  # noqa: E731
-    return [(projects, u("FILES BROKEN NAMES IMPORT EDIT")), (leases, u("LEASE QUEUE BLOCKED EXPIRY")), (race, u("RACE")), (allow, u("ALLOW DENY")), (stop_and_queue, u("STOP-QUEUE")), (confirm, u("CONFIRM IMPLICIT")), (fit, u("FIT SPILL-LEASE")), (ready, u("READY"))]
+    return [(projects, u("FILES BROKEN NAMES IMPORT EDIT")), (leases, u("LEASE QUEUE BLOCKED EXPIRY")), (race, u("RACE")), (allow, u("ALLOW DENY")), (stop_and_queue, u("STOP-QUEUE")), (leaver, u("LEAVER")), (confirm, u("CONFIRM IMPLICIT")), (fit, u("FIT SPILL-LEASE")), (ready, u("READY"))]
 
 
 def collect(run_dir, root, mode):
@@ -417,7 +441,7 @@ def honest_grade(result, run_dir):
 
 
 def selftest():
-    return R.selftest(LANE, drive, [("two_active", "G4-RACE"), ("no_expiry", "G4-EXPIRY"), ("no_confirm", "G4-CONFIRM"), ("ready_without_test", "G4-READY"), ("fit_ignores_margin", "G4-FIT"), ("allow_blocks", "G4-ALLOW"), ("stop_forgets", "G4-STOP-QUEUE")])
+    return R.selftest(LANE, drive, [("two_active", "G4-RACE"), ("no_expiry", "G4-EXPIRY"), ("no_confirm", "G4-CONFIRM"), ("ready_without_test", "G4-READY"), ("fit_ignores_margin", "G4-FIT"), ("allow_blocks", "G4-ALLOW"), ("stop_forgets", "G4-STOP-QUEUE"), ("leaver_stuck", "G4-LEAVER")])
 
 
 if __name__ == "__main__":
