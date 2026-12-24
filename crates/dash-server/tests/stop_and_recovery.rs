@@ -378,3 +378,13 @@ async fn a_project_file_that_is_broken_at_the_wrong_moment_changes_nothing() {
     kill(d.pid().await);
     d.lease_is(&id, "failed").await;
 }
+
+/// As when the graphics libraries are loaded for the first time.
+#[tokio::test]
+async fn a_model_that_opens_its_port_late_is_not_dead() {
+    let d = Dash::new(json!({})).await;
+    d.fake(json!({"late_port_ms": 7000}));
+    d.act("/api/profile/apply", json!({"name": "small"})).await;
+    let log = d.read("logs/launcher.log");
+    assert!(!log.contains("died while loading"), "{log}");
+}

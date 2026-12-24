@@ -1,5 +1,5 @@
 //! The router's model list, and each loaded model's slots and counters.
-use crate::{app::App, live::Reading, util};
+use crate::{app::App, live::Reading, server::children, util};
 use dash_engine::client::{Client, RouterModel};
 use dash_types::{Model, Phase};
 use std::{sync::Arc, time::Duration};
@@ -47,6 +47,13 @@ fn entry(m: &RouterModel) -> Option<Model> {
         memory: m.memory.clone(),
         ..Model::default()
     })
+}
+
+/// How many models should have a process of their own.
+pub(crate) fn up<'a>(statuses: impl Iterator<Item = &'a str>) -> usize {
+    statuses
+        .filter(|s| ["loaded", "loading"].contains(s))
+        .count()
 }
 
 impl App {
@@ -208,8 +215,10 @@ impl App {
     }
 
     /// b9524 can leave a model on `loading` for ever after its process died. A loading model whose own port stays
-    /// closed for 3 s has no process behind it: clear it with an unload and show it as failed.
+    /// closed for 3 s, while there are fewer processes than models, has none behind it: clear it with an unload and
+    /// show it as failed.
     async fn reap_dead_loaders(&self, models: &mut [Model], now: f64) {
+        let up = up(models.iter().map(|m| m.status.as_str()));
         for m in models {
             if m.status != "loading" {
                 let mut l = self.live();
@@ -226,7 +235,7 @@ impl App {
                 continue;
             }
             let first = *self.live().closed_since.entry(key).or_insert(now);
-            if now - first >= 3.0 {
+            if now - first >= 3.0 && self.a_process_is_missing(up).await {
                 let _ =
                     tokio::time::timeout(Duration::from_secs(5), self.router.unload(&m.id)).await;
                 self.live().died_loading.insert(m.id.clone());
@@ -234,6 +243,16 @@ impl App {
                 self.log(&format!("model {} died while loading; cleared", m.id));
             }
         }
+    }
+
+    /// Whether fewer models have a process than the router says. A port that stays closed alone proves nothing: a process
+    /// can take long before it opens one. False when the system does not say.
+    pub(crate) async fn a_process_is_missing(&self, up: usize) -> bool {
+        let Some(server) = self.live().server() else {
+            return false;
+        };
+        let count = self.os(move |s| Some(children(s, &s.processes()?, server).len()));
+        count.await.flatten().is_some_and(|n| n < up)
     }
 
     /// Slots and counters of one server or one model behind the router.
