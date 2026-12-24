@@ -56,3 +56,11 @@ Three environment variables with absolute paths, set for the counted run:
 - Processor only. The lane loads the model with a context of 2048 and one slot, and has 90 s for it.
 - Random weights are fine. The lane sends 6 calls and one prompt that is too long, and compares the rows with the server's own `timings`.
 - These two units are optional: without the files they are reported as not driven and decide nothing. This part has only been tried on the fake server.
+
+# Dry round 3, on `e126712`
+
+G2 to G8 say PASS here (G8 without the real builds). **G1 said FAIL once**, for one of the project's own tests:
+
+- `a_queue_forms_and_shows_in_metrics` (`crates/fake-llama/tests/server.rs`, line 168) fails by chance: `ledger[0]["task"] < ledger[3]["task"]` does not always hold. Run alone on a quiet machine it failed 6 times in 15. So G1-TESTS passes or fails by luck.
+- Seen from outside: when several calls arrive at once, the call that ends first need not have the lowest task number. Either the test expects an order nobody promises, or the fake server gives a free slot to a call that came later. `docs/FAKE_LLAMA.md` says only that requests queue. The lanes do not depend on the order.
+- The lane is right to fail on it, and is not changed. Please fix it before the counted run of G1.
