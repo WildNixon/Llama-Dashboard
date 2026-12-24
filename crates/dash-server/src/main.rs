@@ -17,8 +17,14 @@ struct Args {
 
 /// None when there is nothing left to do, with the exit code.
 fn args() -> Result<Args, ExitCode> {
-    let own = std::env::current_exe().ok().and_then(|p| p.parent().map(PathBuf::from));
-    let mut out = Args { dir: own.unwrap_or_else(|| ".".into()), open: false, import: false };
+    let own = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(PathBuf::from));
+    let mut out = Args {
+        dir: own.unwrap_or_else(|| ".".into()),
+        open: false,
+        import: false,
+    };
     let mut left = std::env::args_os().skip(1);
     while let Some(a) = left.next() {
         match a.to_str() {
@@ -58,7 +64,10 @@ fn main() -> ExitCode {
     if args.import {
         return match Registry::new(&args.dir).import() {
             Ok((file, n)) => {
-                println!("Wrote {n} profiles to {}. profiles.json is unchanged.", file.display());
+                println!(
+                    "Wrote {n} profiles to {}. profiles.json is unchanged.",
+                    file.display()
+                );
                 ExitCode::SUCCESS
             }
             Err(e) => {
@@ -67,7 +76,10 @@ fn main() -> ExitCode {
             }
         };
     }
-    let runtime = match tokio::runtime::Builder::new_multi_thread().enable_all().build() {
+    let runtime = match tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+    {
         Ok(r) => r,
         Err(e) => {
             eprintln!("The program could not start its threads: {e}");
@@ -85,7 +97,10 @@ fn main() -> ExitCode {
 
 async fn run(args: Args) -> anyhow::Result<ExitCode> {
     if !args.dir.is_dir() {
-        anyhow::bail!("the folder {} does not exist. Give another one with --dir.", args.dir.display());
+        anyhow::bail!(
+            "the folder {} does not exist. Give another one with --dir.",
+            args.dir.display()
+        );
     }
     let (cfg, problems) = Config::load(&args.dir.join("config.json"));
     let port = cfg.dashboard_port;
@@ -102,7 +117,9 @@ async fn run(args: Args) -> anyhow::Result<ExitCode> {
                 }
                 return Ok(ExitCode::SUCCESS);
             }
-            println!("Port {port} is in use by another program. Change dashboard_port in config.json.");
+            println!(
+                "Port {port} is in use by another program. Change dashboard_port in config.json."
+            );
             return Ok(ExitCode::from(2));
         }
         Err(e) => {
@@ -111,7 +128,11 @@ async fn run(args: Args) -> anyhow::Result<ExitCode> {
         }
     };
     let app = App::boot(Options::new(&args.dir), cfg, problems, sys.clone()).await?;
-    app.log(&format!("dashboard {} at {url} (data dir {})", env!("CARGO_PKG_VERSION"), args.dir.display()));
+    app.log(&format!(
+        "dashboard {} at {url} (data dir {})",
+        env!("CARGO_PKG_VERSION"),
+        args.dir.display()
+    ));
     if args.open {
         sys.open_browser(&url);
     }
@@ -126,8 +147,19 @@ async fn run(args: Args) -> anyhow::Result<ExitCode> {
 async fn is_dashboard(url: &str) -> bool {
     let ask = async {
         // A first dashboard may still be reading its log.
-        let http = reqwest::Client::builder().no_proxy().timeout(Duration::from_secs(5)).build().ok()?;
-        let v: serde_json::Value = http.get(format!("{url}api/ping")).send().await.ok()?.json().await.ok()?;
+        let http = reqwest::Client::builder()
+            .no_proxy()
+            .timeout(Duration::from_secs(5))
+            .build()
+            .ok()?;
+        let v: serde_json::Value = http
+            .get(format!("{url}api/ping"))
+            .send()
+            .await
+            .ok()?
+            .json()
+            .await
+            .ok()?;
         Some(v.get("app")?.as_str()? == "llama-dashboard")
     };
     ask.await == Some(true)

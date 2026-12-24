@@ -62,19 +62,28 @@ impl LogReader {
     }
 
     fn place(&self) -> String {
-        let p = Place { file: self.file.clone(), number: self.number, parser: self.parser.save() };
+        let p = Place {
+            file: self.file.clone(),
+            number: self.number,
+            parser: self.parser.save(),
+        };
         serde_json::to_string(&p).unwrap_or_default()
     }
 
     fn key(&self, offset: u64) -> LogKey {
-        LogKey { file: format!("{}:{}", self.file, self.number), offset }
+        LogKey {
+            file: format!("{}:{}", self.file, self.number),
+            offset,
+        }
     }
 }
 
 /// The first line with anything in it, hashed. None while the file has no whole line.
 fn first_line(path: &Path) -> std::io::Result<Option<String>> {
     let mut head = vec![];
-    std::fs::File::open(path)?.take(8192).read_to_end(&mut head)?;
+    std::fs::File::open(path)?
+        .take(8192)
+        .read_to_end(&mut head)?;
     let mut lines: Vec<&[u8]> = head.split(|b| *b == b'\n').collect();
     let last = lines.pop();
     let line = lines.into_iter().find(|l| !l.trim_ascii().is_empty());
@@ -103,13 +112,19 @@ impl App {
             }
         };
         let place = place.and_then(|t| serde_json::from_str::<Place>(&t).ok());
-        let place = place.and_then(|p| LogParser::restore(&p.parser).ok().map(|q| (p.file, p.number, q)));
+        let place = place.and_then(|p| {
+            LogParser::restore(&p.parser)
+                .ok()
+                .map(|q| (p.file, p.number, q))
+        });
         if let Some((file, number, parser)) = place {
             r.pos = parser.resume_offset();
             (r.file, r.number, r.parser) = (file, number, parser);
             let now_first = first_line(&r.path).ok().flatten();
             let old = r.path.with_extension("log.old");
-            if now_first.as_ref() != Some(&r.file) && first_line(&old).ok().flatten().as_ref() == Some(&r.file) {
+            if now_first.as_ref() != Some(&r.file)
+                && first_line(&old).ok().flatten().as_ref() == Some(&r.file)
+            {
                 // Another dashboard rotated the log while we were away. Finish the old file first.
                 let current = std::mem::replace(&mut r.path, old);
                 self.read_on(&mut r).await;
@@ -142,7 +157,11 @@ impl App {
             _ => None,
         };
         let mut l = self.live();
-        l.log_problem = if l.foreign && l.phase == Phase::Running { Some(NOT_OUR_LOG.into()) } else { problem };
+        l.log_problem = if l.foreign && l.phase == Phase::Running {
+            Some(NOT_OUR_LOG.into())
+        } else {
+            problem
+        };
         drop(l);
         self.match_gateway();
     }
@@ -152,7 +171,9 @@ impl App {
             Ok(Some(f)) => f,
             Ok(None) => return Ok(()),
             // No server was ever started here.
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound && r.file.is_empty() => return Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound && r.file.is_empty() => {
+                return Ok(());
+            }
             Err(e) => return Err(e),
         };
         let size = std::fs::metadata(&r.path)?.len();
@@ -184,7 +205,11 @@ impl App {
                             rows.push((call, key));
                         }
                     }
-                    LogEvent::Progress { model, task, progress } => {
+                    LogEvent::Progress {
+                        model,
+                        task,
+                        progress,
+                    } => {
                         let mut l = self.live();
                         if l.progress.len() > 1000 {
                             l.progress.clear();
@@ -197,11 +222,19 @@ impl App {
             if !rows.is_empty() {
                 let place = r.place();
                 let sent = rows.clone();
-                let stored = self.db.run(move |s| s.commit_calls(&sent, PLACE, &place)).await;
+                let stored = self
+                    .db
+                    .run(move |s| s.commit_calls(&sent, PLACE, &place))
+                    .await;
                 match stored {
                     Ok(ids) => {
                         (r.saved_at, r.saved_pos) = (now, r.pos);
-                        self.take_calls(rows.into_iter().zip(ids).map(|((c, _), id)| Call { id, ..c }).collect());
+                        self.take_calls(
+                            rows.into_iter()
+                                .zip(ids)
+                                .map(|((c, _), id)| Call { id, ..c })
+                                .collect(),
+                        );
                     }
                     Err(e) => {
                         // Read the same piece again next time, so nothing is lost while the disk is full.
@@ -233,7 +266,10 @@ impl App {
         let (prompt_s, gen_s) = (c.prompt_ms / 1000.0, c.gen_ms / 1000.0);
         let l = self.live();
         let model = if c.model.is_empty() {
-            let known = l.models.iter().find(|m| m.port.is_some() && m.port == c.port);
+            let known = l
+                .models
+                .iter()
+                .find(|m| m.port.is_some() && m.port == c.port);
             known.map(|m| m.id.clone()).unwrap_or_default()
         } else {
             c.model
@@ -247,7 +283,8 @@ impl App {
             out_tokens: c.out_tokens,
             gen_s: util::round(gen_s, 3),
             total_s: util::round(prompt_s + gen_s, 3),
-            gen_tps: (gen_s > 0.0 && c.out_tokens > 0).then(|| util::round(c.out_tokens as f64 / gen_s, 1)),
+            gen_tps: (gen_s > 0.0 && c.out_tokens > 0)
+                .then(|| util::round(c.out_tokens as f64 / gen_s, 1)),
             task: Some(c.task),
             status: c.status,
             reason: c.reason,
@@ -268,7 +305,11 @@ impl App {
         let l = self.live();
         c.ts = util::round(ts, 3);
         c.time = util::stamp(ts);
-        c.engine = if l.engine.is_empty() { "default".into() } else { l.engine.clone() };
+        c.engine = if l.engine.is_empty() {
+            "default".into()
+        } else {
+            l.engine.clone()
+        };
         match l.window_at(ts) {
             Some(w) => {
                 c.run_id = Some(w.run);
@@ -302,22 +343,47 @@ impl App {
                 Err(e) => self.log(&format!("llama-server.log could not be rotated: {e}")),
             }
         }
-        let mut f = std::fs::OpenOptions::new().create(true).append(true).open(&r.path)?;
-        f.write_all(format!("\n===== dashboard start {} =====\n", util::stamp_spaced(util::now())).as_bytes())
+        let mut f = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&r.path)?;
+        f.write_all(
+            format!(
+                "\n===== dashboard start {} =====\n",
+                util::stamp_spaced(util::now())
+            )
+            .as_bytes(),
+        )
     }
 
     /// Finished calls worked out from the server's counters, when its log cannot be read. Close calls are merged.
-    pub(crate) fn counters(&self, key: &str, port: Option<u16>, new: &dash_engine::client::Metrics) {
+    pub(crate) fn counters(
+        &self,
+        key: &str,
+        port: Option<u16>,
+        new: &dash_engine::client::Metrics,
+    ) {
         let call = {
             let l = self.live();
             if l.log_problem.is_none() || key.starts_with(crate::live::WATCH_KEY) {
                 return;
             }
-            let Some(old) = l.readings.get(key).filter(|r| r.port == port).and_then(|r| r.counters.as_ref()) else {
+            let Some(old) = l
+                .readings
+                .get(key)
+                .filter(|r| r.port == port)
+                .and_then(|r| r.counters.as_ref())
+            else {
                 return;
             };
-            let (p, ps) = (new.prompt_tokens - old.prompt_tokens, new.prompt_seconds - old.prompt_seconds);
-            let (o, os) = (new.out_tokens - old.out_tokens, new.out_seconds - old.out_seconds);
+            let (p, ps) = (
+                new.prompt_tokens - old.prompt_tokens,
+                new.prompt_seconds - old.prompt_seconds,
+            );
+            let (o, os) = (
+                new.out_tokens - old.out_tokens,
+                new.out_seconds - old.out_seconds,
+            );
             if o <= 0.0 || p < 0.0 || ps < 0.0 || os < 0.0 {
                 return;
             }
@@ -356,7 +422,10 @@ impl App {
             }
         }
         let n = crate::live::CALLS_KEPT as u32;
-        let filter = dash_data::store::CallFilter { n, ..Default::default() };
+        let filter = dash_data::store::CallFilter {
+            n,
+            ..Default::default()
+        };
         match self.db.run(move |s| s.calls(&filter)).await {
             Ok(calls) => {
                 let mut l = self.live();

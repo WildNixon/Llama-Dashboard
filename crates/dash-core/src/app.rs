@@ -32,7 +32,10 @@ pub struct Options {
 
 impl Options {
     pub fn new(dir: impl Into<PathBuf>) -> Self {
-        Self { dir: dir.into(), restart_waits_s: vec![2.0, 10.0, 30.0] }
+        Self {
+            dir: dir.into(),
+            restart_waits_s: vec![2.0, 10.0, 30.0],
+        }
     }
 }
 
@@ -47,7 +50,10 @@ pub struct Fail {
 
 impl<S: Into<String>> From<S> for Fail {
     fn from(s: S) -> Self {
-        Self { error: s.into(), ..Self::default() }
+        Self {
+            error: s.into(),
+            ..Self::default()
+        }
     }
 }
 
@@ -104,7 +110,12 @@ pub(crate) fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 impl App {
     /// Reads the files, finds a running server, catches up on the log and starts the readers.
     /// The config is passed in because the caller needed its port first.
-    pub async fn boot(options: Options, cfg: Config, problems: Vec<String>, sys: Arc<dyn Platform>) -> anyhow::Result<Arc<Self>> {
+    pub async fn boot(
+        options: Options,
+        cfg: Config,
+        problems: Vec<String>,
+        sys: Arc<dyn Platform>,
+    ) -> anyhow::Result<Arc<Self>> {
         let dir = options.dir.clone();
         let logs = dir.join("logs");
         std::fs::create_dir_all(&logs)?;
@@ -141,7 +152,11 @@ impl App {
                 awake: AtomicBool::new(false),
                 in_gateway: AtomicUsize::new(0),
                 publishing: Mutex::default(),
-                tx: watch::channel(Arc::new(State { ok: true, ..State::default() })).0,
+                tx: watch::channel(Arc::new(State {
+                    ok: true,
+                    ..State::default()
+                }))
+                .0,
                 me: me.clone(),
             }
         });
@@ -168,7 +183,9 @@ impl App {
 
     /// For the pieces that spawn work which outlives the call.
     pub(crate) fn arc(&self) -> Arc<App> {
-        self.me.upgrade().expect("the app is alive while its methods run")
+        self.me
+            .upgrade()
+            .expect("the app is alive while its methods run")
     }
 
     pub(crate) fn live(&self) -> MutexGuard<'_, Live> {
@@ -180,7 +197,10 @@ impl App {
     }
 
     /// Runs a blocking call on the operating system away from the async threads.
-    pub(crate) async fn os<T: Send + 'static>(&self, f: impl FnOnce(&dyn Platform) -> T + Send + 'static) -> Option<T> {
+    pub(crate) async fn os<T: Send + 'static>(
+        &self,
+        f: impl FnOnce(&dyn Platform) -> T + Send + 'static,
+    ) -> Option<T> {
         let sys = self.sys.clone();
         tokio::task::spawn_blocking(move || f(&*sys)).await.ok()
     }
@@ -273,8 +293,12 @@ impl App {
         if path.exists() {
             return Ok(());
         }
-        let made = Ini::create(Path::new(&self.cfg.models_dir), self.cfg.default_ctx, self.cfg.default_gpu_layers)
-            .and_then(|ini| ini.write(&path));
+        let made = Ini::create(
+            Path::new(&self.cfg.models_dir),
+            self.cfg.default_ctx,
+            self.cfg.default_gpu_layers,
+        )
+        .and_then(|ini| ini.write(&path));
         made.map_err(|e| format!("{e:#}"))
     }
 
@@ -282,7 +306,10 @@ impl App {
     pub fn log(&self, msg: &str) {
         use std::io::Write;
         let line = format!("{} {msg}\n", util::stamp_spaced(util::now()));
-        let file = std::fs::OpenOptions::new().create(true).append(true).open(self.logs.join("launcher.log"));
+        let file = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(self.logs.join("launcher.log"));
         if let Ok(mut f) = file {
             let _ = f.write_all(line.as_bytes());
         }
@@ -298,7 +325,10 @@ impl App {
     }
 
     /// A write nobody waits for.
-    pub(crate) fn store(&self, f: impl FnOnce(&mut dash_data::store::Store) -> anyhow::Result<()> + Send + 'static) {
+    pub(crate) fn store(
+        &self,
+        f: impl FnOnce(&mut dash_data::store::Store) -> anyhow::Result<()> + Send + 'static,
+    ) {
         let me = self.me.clone();
         self.db.send(f, move |e| {
             if let Some(app) = me.upgrade() {
@@ -309,13 +339,18 @@ impl App {
 
     pub(crate) fn store_failed(&self, e: &str) {
         self.log(&format!("dash.db: {e}"));
-        self.live().notice("db", format!("dash.db could not be written ({e}). Check the disk. Some history is lost."));
+        self.live().notice(
+            "db",
+            format!("dash.db could not be written ({e}). Check the disk. Some history is lost."),
+        );
     }
 
     pub(crate) fn set_active(&self, active: Option<Active>) {
         let path = self.logs.join("active_profile.json");
         let done = match &active {
-            Some(a) => serde_json::to_string(a).map_err(Into::into).and_then(|t| util::write_whole(&path, &t)),
+            Some(a) => serde_json::to_string(a)
+                .map_err(Into::into)
+                .and_then(|t| util::write_whole(&path, &t)),
             None => match std::fs::remove_file(&path) {
                 Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
                 _ => Ok(()),
@@ -339,18 +374,40 @@ impl App {
 
     /// Every reader is a task of its own, so one that is slow or fails holds up nobody else.
     fn start_readers(self: &Arc<Self>) {
-        self.every(Duration::from_secs(1), |a| async move { a.models_pass().await });
-        self.every(Duration::from_secs(1), |a| async move { a.process_pass().await });
-        self.every(Duration::from_secs(1), |a| async move { a.hardware_pass().await });
-        self.every(Duration::from_secs(1), |a| async move { a.watched_pass().await });
-        self.every(Duration::from_millis(250), |a| async move { a.log_pass().await });
+        self.every(
+            Duration::from_secs(1),
+            |a| async move { a.models_pass().await },
+        );
+        self.every(
+            Duration::from_secs(1),
+            |a| async move { a.process_pass().await },
+        );
+        self.every(Duration::from_secs(1), |a| async move {
+            a.hardware_pass().await
+        });
+        self.every(
+            Duration::from_secs(1),
+            |a| async move { a.watched_pass().await },
+        );
+        self.every(
+            Duration::from_millis(250),
+            |a| async move { a.log_pass().await },
+        );
         self.every(Duration::from_secs(1), |a| async move { a.beat().await });
-        self.every(Duration::from_secs(5), |a| async move { a.diagnose().await });
-        self.every(Duration::from_secs(6 * 3600), |a| async move { a.clean_up().await });
+        self.every(
+            Duration::from_secs(5),
+            |a| async move { a.diagnose().await },
+        );
+        self.every(Duration::from_secs(6 * 3600), |a| async move {
+            a.clean_up().await
+        });
     }
 
-    fn every<Fut>(self: &Arc<Self>, period: Duration, pass: impl Fn(Arc<App>) -> Fut + Send + 'static)
-    where
+    fn every<Fut>(
+        self: &Arc<Self>,
+        period: Duration,
+        pass: impl Fn(Arc<App>) -> Fut + Send + 'static,
+    ) where
         Fut: Future<Output = ()> + Send + 'static,
     {
         let me = Arc::downgrade(self);
@@ -388,11 +445,14 @@ impl App {
 pub(crate) fn settle<T>(r: Result<Act<T>, Cut>) -> Act<T> {
     match r {
         Ok(r) => r,
-        Err(Cut::Cancelled) => {
-            Err(Fail { error: "This was stopped before it finished.".into(), log: vec![], cancelled: true })
-        }
-        Err(Cut::Broke) => {
-            Err("Internal error: the action failed unexpectedly. See logs/launcher.log and try again.".into())
-        }
+        Err(Cut::Cancelled) => Err(Fail {
+            error: "This was stopped before it finished.".into(),
+            log: vec![],
+            cancelled: true,
+        }),
+        Err(Cut::Broke) => Err(
+            "Internal error: the action failed unexpectedly. See logs/launcher.log and try again."
+                .into(),
+        ),
     }
 }

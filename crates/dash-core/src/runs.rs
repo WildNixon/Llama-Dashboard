@@ -16,16 +16,30 @@ const SPILL_MIB: f64 = 300.0;
 fn settings(t: &Target) -> BTreeMap<String, String> {
     let mut out = BTreeMap::new();
     let p = &t.profile;
-    p.flags.iter().for_each(|(k, v)| _ = out.insert(k.clone(), v.clone()));
+    p.flags
+        .iter()
+        .for_each(|(k, v)| _ = out.insert(k.clone(), v.clone()));
     if let Some(n) = p.models_max {
         out.insert("models_max".into(), n.to_string());
     }
     for (i, m) in p.models.iter().enumerate() {
-        let who = if m.role.is_empty() { format!("model {}", i + 1) } else { m.role.clone() };
+        let who = if m.role.is_empty() {
+            format!("model {}", i + 1)
+        } else {
+            m.role.clone()
+        };
         out.insert(format!("{who}.model"), m.id.clone());
-        out.insert(format!("{who}.ctx"), m.ctx.map_or("default".into(), |n| n.to_string()));
-        out.insert(format!("{who}.slots"), m.slots.map_or("auto".into(), |n| n.to_string()));
-        m.flags.iter().for_each(|(k, v)| _ = out.insert(format!("{who}.{k}"), v.clone()));
+        out.insert(
+            format!("{who}.ctx"),
+            m.ctx.map_or("default".into(), |n| n.to_string()),
+        );
+        out.insert(
+            format!("{who}.slots"),
+            m.slots.map_or("auto".into(), |n| n.to_string()),
+        );
+        m.flags
+            .iter()
+            .for_each(|(k, v)| _ = out.insert(format!("{who}.{k}"), v.clone()));
     }
     out
 }
@@ -39,7 +53,10 @@ impl App {
             profile: t.profile.name.clone(),
             name: name.into(),
             started,
-            engine: t.engine.clone().unwrap_or_else(|| crate::config::DEFAULT_ENGINE.into()),
+            engine: t
+                .engine
+                .clone()
+                .unwrap_or_else(|| crate::config::DEFAULT_ENGINE.into()),
             settings: settings(t),
             ..Run::default()
         };
@@ -50,7 +67,13 @@ impl App {
         };
         {
             let mut l = self.live();
-            l.windows.push(Window { run: id, project: run.project.clone(), profile: run.profile.clone(), from: started, to: None });
+            l.windows.push(Window {
+                run: id,
+                project: run.project.clone(),
+                profile: run.profile.clone(),
+                from: started,
+                to: None,
+            });
             l.restarts = 0;
             l.run = Some(Run { id, ..run });
             for key in ["watched", "spill", "restart", "lease"] {
@@ -60,7 +83,10 @@ impl App {
         let gone = {
             let mut book = self.book();
             book.set_run(&lease.id, id);
-            book.holder().is_none_or(|h| h.id != lease.id).then(|| book.find(&lease.id)).flatten()
+            book.holder()
+                .is_none_or(|h| h.id != lease.id)
+                .then(|| book.find(&lease.id))
+                .flatten()
         };
         match gone {
             // It was released before the run was even written down.
@@ -79,7 +105,11 @@ impl App {
             }
         }
         if !why.is_empty() {
-            let severity = if status == RunStatus::Finished { Severity::Info } else { Severity::Problem };
+            let severity = if status == RunStatus::Finished {
+                Severity::Info
+            } else {
+                Severity::Problem
+            };
             self.run_event(id, severity, "end", why);
         }
         let app = self.arc();
@@ -101,14 +131,20 @@ impl App {
 
     fn keep_report(&self, id: i64, html: &str) {
         let dir = self.logs.join("runs");
-        let done = std::fs::create_dir_all(&dir).and_then(|()| util::write_whole(&dir.join(format!("run-{id}.html")), html));
+        let done = std::fs::create_dir_all(&dir)
+            .and_then(|()| util::write_whole(&dir.join(format!("run-{id}.html")), html));
         if let Err(e) = done {
             self.log(&format!("the report of run {id} could not be written: {e}"));
         }
     }
 
     pub(crate) fn run_event(&self, run: i64, severity: Severity, kind: &str, text: &str) {
-        let e = RunEvent { ts: util::now(), severity, kind: kind.into(), text: text.into() };
+        let e = RunEvent {
+            ts: util::now(),
+            severity,
+            kind: kind.into(),
+            text: text.into(),
+        };
         self.log(&format!("run {run}: {text}"));
         self.store(move |s| s.add_event(run, &e));
     }
@@ -120,12 +156,19 @@ impl App {
             self.run_event(run, severity, kind, text);
         }
         let when = util::stamp(util::now());
-        self.live().notice(kind, format!("{} {text}", when.get(11..16).unwrap_or_default()));
+        self.live().notice(
+            kind,
+            format!("{} {text}", when.get(11..16).unwrap_or_default()),
+        );
     }
 
     pub(crate) fn watched_started(&self, w: &Watched) {
         if self.book().holder().is_some() {
-            let name = if w.name.is_empty() { String::new() } else { format!(" ({})", w.name) };
+            let name = if w.name.is_empty() {
+                String::new()
+            } else {
+                format!(" ({})", w.name)
+            };
             self.event(
                 Severity::Warning,
                 "watched",
@@ -138,7 +181,11 @@ impl App {
     pub(crate) async fn watch_the_run(&self, now: f64) {
         let state = self.state();
         let run = state.lease.holder.as_ref().and_then(|h| h.run_id);
-        let loaded: Vec<&Model> = state.models.iter().filter(|m| m.status == "loaded").collect();
+        let loaded: Vec<&Model> = state
+            .models
+            .iter()
+            .filter(|m| m.status == "loaded")
+            .collect();
         if state.server.phase == Phase::Running {
             let card = state.gpu.as_ref().and_then(|g| g.first());
             let sample = dash_data::store::Sample {
@@ -185,7 +232,13 @@ impl App {
         let runs = self.db.run(|s| s.runs(None, 100)).await.unwrap_or_default();
         let mut windows: Vec<Window> = runs
             .into_iter()
-            .map(|r| Window { run: r.id, project: r.project, profile: r.profile, from: r.started, to: r.ended })
+            .map(|r| Window {
+                run: r.id,
+                project: r.project,
+                profile: r.profile,
+                from: r.started,
+                to: r.ended,
+            })
             .collect();
         windows.sort_by(|a, b| a.from.total_cmp(&b.from));
         self.live().windows = windows;
@@ -199,13 +252,21 @@ impl App {
                 l.restarts = r.summary.restarts;
                 l.run = Some(r);
             } else {
-                self.close_run(r.id, RunStatus::Abandoned, "The dashboard closed during this run.");
+                self.close_run(
+                    r.id,
+                    RunStatus::Abandoned,
+                    "The dashboard closed during this run.",
+                );
             }
         }
     }
 
     pub async fn run_by_id(&self, id: i64) -> Result<Run, No> {
-        let run = self.db.run(move |s| s.run(id)).await.map_err(|e| format!("{e:#}"))?;
+        let run = self
+            .db
+            .run(move |s| s.run(id))
+            .await
+            .map_err(|e| format!("{e:#}"))?;
         run.ok_or_else(|| No::NotFound(format!("There is no run {id}.")))
     }
 
@@ -219,13 +280,21 @@ impl App {
             points: 300,
             ..HistoryQuery::default()
         };
-        let speed = self.db.run(move |s| s.history(&q)).await.map_err(|e| format!("{e:#}"))?;
+        let speed = self
+            .db
+            .run(move |s| s.history(&q))
+            .await
+            .map_err(|e| format!("{e:#}"))?;
         Ok(dash_data::report::html(&run, &speed))
     }
 }
 
 pub(crate) fn run_end(s: LeaseStatus) -> RunStatus {
-    if s == LeaseStatus::Failed { RunStatus::Failed } else { RunStatus::Finished }
+    if s == LeaseStatus::Failed {
+        RunStatus::Failed
+    } else {
+        RunStatus::Finished
+    }
 }
 
 fn sample(m: &Model) -> dash_data::store::ModelSample {
@@ -233,7 +302,9 @@ fn sample(m: &Model) -> dash_data::store::ModelSample {
     let generating = m.activity == Some(Activity::Generating);
     dash_data::store::ModelSample {
         model: m.id.clone(),
-        tps: stats.filter(|s| generating && s.tps_live > 0.0).map(|s| s.tps_live),
+        tps: stats
+            .filter(|s| generating && s.tps_live > 0.0)
+            .map(|s| s.tps_live),
         ctx_used: stats.and_then(|s| s.slots.iter().map(|x| x.ctx_used).max()),
         n_ctx: stats.and_then(|s| s.slots.first()).map(|x| x.n_ctx),
         spill_mib: m.vram_shared_mib,

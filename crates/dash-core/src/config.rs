@@ -52,7 +52,13 @@ pub struct WatchedPort {
 
 impl Default for Config {
     fn default() -> Self {
-        let names = [("8090", "phi"), ("8091", "magmell"), ("8092", "gemma"), ("8093", "qwen4b"), ("8094", "llama8b")];
+        let names = [
+            ("8090", "phi"),
+            ("8091", "magmell"),
+            ("8092", "gemma"),
+            ("8093", "qwen4b"),
+            ("8094", "llama8b"),
+        ];
         Self {
             server_exe: r"D:\Shiro\llm\llamacpp-cuda\llama-server.exe".into(),
             models_dir: r"D:\Shiro\llm\models".into(),
@@ -64,7 +70,10 @@ impl Default for Config {
             default_gpu_layers: 99,
             extra_args: vec![],
             watch_ports: vec![8090, 8091, 8092, 8093, 8094],
-            watch_names: names.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect(),
+            watch_names: names
+                .iter()
+                .map(|(a, b)| (a.to_string(), b.to_string()))
+                .collect(),
             engines: BTreeMap::new(),
             fit_exe: None,
             watch_groups: BTreeMap::new(),
@@ -76,8 +85,15 @@ impl Default for Config {
     }
 }
 
-const NEW_KEYS: [&str; 7] =
-    ["engines", "fit_exe", "watch_groups", "bandwidth_gbs", "fit_margin_mib", "log_max_mb", "keep_days"];
+const NEW_KEYS: [&str; 7] = [
+    "engines",
+    "fit_exe",
+    "watch_groups",
+    "bandwidth_gbs",
+    "fit_margin_mib",
+    "log_max_mb",
+    "keep_days",
+];
 
 impl Config {
     /// The config and what was wrong with it. A bad value falls back to its default and is named; the rest is kept.
@@ -94,11 +110,20 @@ impl Config {
                 let text = serde_json::to_string_pretty(&merged).unwrap_or_default();
                 let problems = match std::fs::write(path, text) {
                     Ok(()) => vec![],
-                    Err(e) => vec![format!("config.json could not be created ({e}). Using the defaults.")],
+                    Err(e) => vec![format!(
+                        "config.json could not be created ({e}). Using the defaults."
+                    )],
                 };
                 return (defaults, problems);
             }
-            Err(e) => return (defaults, vec![format!("config.json could not be read ({e}). Using the defaults.")]),
+            Err(e) => {
+                return (
+                    defaults,
+                    vec![format!(
+                        "config.json could not be read ({e}). Using the defaults."
+                    )],
+                );
+            }
         };
         let asked: Map<String, Value> = match serde_json::from_str(&text) {
             Ok(m) => m,
@@ -115,14 +140,19 @@ impl Config {
         for (k, v) in asked {
             let old = merged.insert(k.clone(), v);
             if let Err(e) = serde_json::from_value::<Self>(Value::Object(merged.clone())) {
-                problems.push(format!("config.json: {k} is not usable ({e}). Using its default."));
+                problems.push(format!(
+                    "config.json: {k} is not usable ({e}). Using its default."
+                ));
                 match old {
                     Some(o) => merged.insert(k, o),
                     None => merged.remove(&k),
                 };
             }
         }
-        (serde_json::from_value(Value::Object(merged)).unwrap_or(defaults), problems)
+        (
+            serde_json::from_value(Value::Object(merged)).unwrap_or(defaults),
+            problems,
+        )
     }
 
     pub fn router_url(&self) -> String {
@@ -149,21 +179,37 @@ impl Config {
     }
 
     pub fn extra_args(&self) -> Vec<String> {
-        self.extra_args.iter().map(|v| v.as_str().map(str::to_string).unwrap_or_else(|| v.to_string())).collect()
+        self.extra_args
+            .iter()
+            .map(|v| {
+                v.as_str()
+                    .map(str::to_string)
+                    .unwrap_or_else(|| v.to_string())
+            })
+            .collect()
     }
 
     /// Every watched port once, in config's order: `watch_ports` first, then ports only a group names.
     pub fn watched(&self) -> Vec<WatchedPort> {
         let mut ports = self.watch_ports.clone();
-        ports.extend(self.watch_groups.values().flat_map(|g| g.ports.iter().copied()));
+        ports.extend(
+            self.watch_groups
+                .values()
+                .flat_map(|g| g.ports.iter().copied()),
+        );
         let mut out: Vec<WatchedPort> = vec![];
         for port in ports {
             if out.iter().any(|w| w.port == port) {
                 continue;
             }
-            let group = self.watch_groups.iter().find(|(_, g)| g.ports.contains(&port));
+            let group = self
+                .watch_groups
+                .iter()
+                .find(|(_, g)| g.ports.contains(&port));
             let key = port.to_string();
-            let name = group.and_then(|(_, g)| g.names.get(&key)).or_else(|| self.watch_names.get(&key));
+            let name = group
+                .and_then(|(_, g)| g.names.get(&key))
+                .or_else(|| self.watch_names.get(&key));
             out.push(WatchedPort {
                 port,
                 name: name.cloned().unwrap_or_default(),
@@ -191,9 +237,15 @@ mod tests {
         let p = d.path().join("config.json");
         let (c, problems) = Config::load(&p);
         assert!(problems.is_empty());
-        assert_eq!((c.router_port, c.dashboard_port, c.models_max), (8080, 8780, 2));
+        assert_eq!(
+            (c.router_port, c.dashboard_port, c.models_max),
+            (8080, 8780, 2)
+        );
         let v: Value = serde_json::from_str(&std::fs::read_to_string(&p).unwrap()).unwrap();
-        assert_eq!(v["watch_ports"], serde_json::json!([8090, 8091, 8092, 8093, 8094]));
+        assert_eq!(
+            v["watch_ports"],
+            serde_json::json!([8090, 8091, 8092, 8093, 8094])
+        );
         assert!(v.get("keep_days").is_none());
     }
 
@@ -219,7 +271,11 @@ mod tests {
             r#"{"watch_ports": [1, 2], "watch_names": {"1": "one", "2": "old"},
                 "watch_groups": {"g": {"ports": [2, 3], "names": {"2": "two"}}}}"#,
         );
-        let w: Vec<_> = c.watched().into_iter().map(|w| (w.port, w.name, w.group)).collect();
+        let w: Vec<_> = c
+            .watched()
+            .into_iter()
+            .map(|w| (w.port, w.name, w.group))
+            .collect();
         let want = [(1, "one", "watched"), (2, "two", "g"), (3, "", "g")];
         assert_eq!(w, want.map(|(p, n, g)| (p, n.to_string(), g.to_string())));
     }
@@ -229,7 +285,11 @@ mod tests {
         let (c, problems) = load(include_str!("../../../config.json"));
         assert_eq!(problems, Vec::<String>::new());
         assert!(!c.watched().is_empty());
-        assert!(c.watched().iter().all(|w| w.group == "shiro" && !w.name.is_empty()));
+        assert!(
+            c.watched()
+                .iter()
+                .all(|w| w.group == "shiro" && !w.name.is_empty())
+        );
     }
 
     #[test]
@@ -237,6 +297,10 @@ mod tests {
         let (c, _) = load(r#"{"server_exe": "a", "engines": {"new": "b"}}"#);
         assert_eq!(c.engine_exe(None).unwrap().1, PathBuf::from("a"));
         assert_eq!(c.engine_exe(Some("new")).unwrap().1, PathBuf::from("b"));
-        assert!(c.engine_exe(Some("x")).unwrap_err().contains("default, new"));
+        assert!(
+            c.engine_exe(Some("x"))
+                .unwrap_err()
+                .contains("default, new")
+        );
     }
 }

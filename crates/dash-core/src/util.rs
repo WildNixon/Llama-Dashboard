@@ -4,11 +4,16 @@ use std::{
     path::Path,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
-use time::{OffsetDateTime, UtcOffset, format_description::BorrowedFormatItem, macros::format_description};
+use time::{
+    OffsetDateTime, UtcOffset, format_description::BorrowedFormatItem, macros::format_description,
+};
 
-const DAY_TIME: &[BorrowedFormatItem] = format_description!("[year]-[month]-[day]T[hour]:[minute]:[second]");
-const SPACED: &[BorrowedFormatItem] = format_description!("[year]-[month]-[day] [hour]:[minute]:[second]");
-const FILE: &[BorrowedFormatItem] = format_description!("[year][month][day]-[hour][minute][second]");
+const DAY_TIME: &[BorrowedFormatItem] =
+    format_description!("[year]-[month]-[day]T[hour]:[minute]:[second]");
+const SPACED: &[BorrowedFormatItem] =
+    format_description!("[year]-[month]-[day] [hour]:[minute]:[second]");
+const FILE: &[BorrowedFormatItem] =
+    format_description!("[year][month][day]-[hour][minute][second]");
 
 /// The offset at launch. On Linux the `time` crate refuses to read it once there are several threads.
 static OFFSET: std::sync::OnceLock<UtcOffset> = std::sync::OnceLock::new();
@@ -21,12 +26,18 @@ pub fn remember_time_zone() {
 }
 
 pub fn now() -> f64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs_f64()
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs_f64()
 }
 
 fn local(ts: f64) -> OffsetDateTime {
     let t = OffsetDateTime::from_unix_timestamp(ts as i64).unwrap_or(OffsetDateTime::UNIX_EPOCH);
-    let offset = UtcOffset::local_offset_at(t).ok().or_else(|| OFFSET.get().copied()).unwrap_or(UtcOffset::UTC);
+    let offset = UtcOffset::local_offset_at(t)
+        .ok()
+        .or_else(|| OFFSET.get().copied())
+        .unwrap_or(UtcOffset::UTC);
     t.to_offset(offset)
 }
 
@@ -63,13 +74,21 @@ pub fn tail(path: &Path, max_lines: usize, max_bytes: u64) -> Vec<String> {
         f.take(max_bytes).read_to_end(&mut buf)?;
         Ok(buf)
     };
-    let text = read().map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
+    let text = read()
+        .map(|b| String::from_utf8_lossy(&b).into_owned())
+        .unwrap_or_default();
     let lines: Vec<&str> = text.lines().collect();
-    lines[lines.len().saturating_sub(max_lines)..].iter().map(|s| s.to_string()).collect()
+    lines[lines.len().saturating_sub(max_lines)..]
+        .iter()
+        .map(|s| s.to_string())
+        .collect()
 }
 
 pub async fn port_open(host: &str, port: u16, timeout: Duration) -> bool {
-    matches!(tokio::time::timeout(timeout, tokio::net::TcpStream::connect((host, port))).await, Ok(Ok(_)))
+    matches!(
+        tokio::time::timeout(timeout, tokio::net::TcpStream::connect((host, port))).await,
+        Ok(Ok(_))
+    )
 }
 
 /// The last part of a path written on either system.
@@ -78,7 +97,15 @@ pub fn base_name(path: &str) -> &str {
 }
 
 pub fn safe_name(name: &str) -> String {
-    name.chars().map(|c| if c.is_ascii_alphanumeric() || "_.-".contains(c) { c } else { '_' }).collect()
+    name.chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || "_.-".contains(c) {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect()
 }
 
 /// Writes beside the file, then renames over it, so a crash never leaves half a file.
@@ -92,7 +119,10 @@ pub fn write_whole(path: &Path, text: &str) -> std::io::Result<()> {
 /// Text of a file written by hand, without the mark some Windows editors put at its start.
 pub fn read_text(path: &Path) -> std::io::Result<String> {
     let text = std::fs::read_to_string(path)?;
-    Ok(text.strip_prefix('\u{feff}').map(str::to_string).unwrap_or(text))
+    Ok(text
+        .strip_prefix('\u{feff}')
+        .map(str::to_string)
+        .unwrap_or(text))
 }
 
 pub fn round(v: f64, places: i32) -> f64 {

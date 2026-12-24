@@ -10,7 +10,10 @@ fn add(dir: &Path, under: &str, out: &mut String) -> io::Result<()> {
         if e.path().is_dir() {
             add(&e.path(), &format!("{name}/"), out)?;
         } else {
-            out.push_str(&format!("    ({name:?}, include_bytes!({:?})),\n", e.path()));
+            out.push_str(&format!(
+                "    ({name:?}, include_bytes!({:?})),\n",
+                e.path()
+            ));
         }
     }
     Ok(())
@@ -21,12 +24,18 @@ fn main() -> io::Result<()> {
     let ui = Path::new(&here).join("../dash-ui");
     let dist = ui.join("dist");
     // The folder above is watched too, so a page that appears later is noticed.
-    println!("cargo:rerun-if-changed={}", if dist.is_dir() { &dist } else { &ui }.display());
+    println!(
+        "cargo:rerun-if-changed={}",
+        if dist.is_dir() { &dist } else { &ui }.display()
+    );
     println!("cargo:rerun-if-changed=build.rs");
     let mut files = String::new();
     if dist.is_dir() {
         add(&dist.canonicalize()?, "", &mut files)?;
     }
     let out = env::var("OUT_DIR").map_err(io::Error::other)?;
-    fs::write(Path::new(&out).join("page.rs"), format!("pub static FILES: &[(&str, &[u8])] = &[\n{files}];\n"))
+    fs::write(
+        Path::new(&out).join("page.rs"),
+        format!("pub static FILES: &[(&str, &[u8])] = &[\n{files}];\n"),
+    )
 }

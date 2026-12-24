@@ -34,13 +34,20 @@ const NOT_PASSED: [HeaderName; 9] = [
 ];
 
 fn passed(h: &HeaderMap) -> HeaderMap {
-    h.iter().filter(|(k, _)| !NOT_PASSED.contains(k)).map(|(k, v)| (k.clone(), v.clone())).collect()
+    h.iter()
+        .filter(|(k, _)| !NOT_PASSED.contains(k))
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect()
 }
 
 /// The body to send on and the model it names. Only a role makes a change to the body.
 fn with_model(app: &App, project: &str, body: Bytes) -> (Bytes, String) {
-    let Ok(mut v) = serde_json::from_slice::<Value>(&body) else { return (body, String::new()) };
-    let Some(asked) = v.get("model").and_then(Value::as_str).map(str::to_string) else { return (body, String::new()) };
+    let Ok(mut v) = serde_json::from_slice::<Value>(&body) else {
+        return (body, String::new());
+    };
+    let Some(asked) = v.get("model").and_then(Value::as_str).map(str::to_string) else {
+        return (body, String::new());
+    };
     let model = app.model_of_role(project, &asked);
     if model == asked {
         return (body, model);
@@ -68,14 +75,25 @@ pub async fn forward(
     // A prompt with pictures can be large; this only keeps a runaway client from using all memory.
     const MOST: usize = 512 << 20;
     let Ok(body) = axum::body::to_bytes(body, MOST).await else {
-        return answer::error(400, "The request body could not be read, or is larger than 512 MB.");
+        return answer::error(
+            400,
+            "The request body could not be read, or is larger than 512 MB.",
+        );
     };
     let (body, model) = with_model(&s.app, &project, body);
     let path = uri.path_and_query().map_or("", |p| p.as_str());
-    let rest = path.strip_prefix("/gw/").and_then(|p| p.split_once('/')).map_or("", |(_, rest)| rest);
+    let rest = path
+        .strip_prefix("/gw/")
+        .and_then(|p| p.split_once('/'))
+        .map_or("", |(_, rest)| rest);
     let is_call = method == Method::POST && !model.is_empty();
     let begun = Instant::now();
-    let call = GatewayCall { project, model, started: util::now(), ..GatewayCall::default() };
+    let call = GatewayCall {
+        project,
+        model,
+        started: util::now(),
+        ..GatewayCall::default()
+    };
     let sent = s
         .http
         .request(method, format!("{}/{rest}", s.app.cfg.router_url()))
@@ -86,7 +104,10 @@ pub async fn forward(
     let answer = match sent {
         Ok(a) => a,
         Err(e) => {
-            return answer::error(502, format!("llama-server did not answer ({e}). The call was not repeated."));
+            return answer::error(
+                502,
+                format!("llama-server did not answer ({e}). The call was not repeated."),
+            );
         }
     };
     let streamed = answer
@@ -95,8 +116,19 @@ pub async fn forward(
         .and_then(|v| v.to_str().ok())
         .is_some_and(|t| t.starts_with("text/event-stream"));
     let (status, headers) = (answer.status(), passed(answer.headers()));
-    let watch = Watch { app: s.app.clone(), call, begun, streamed, text: Vec::new(), record: is_call, _pass: pass };
-    let mut out = Response::new(Body::from_stream(Through { inner: answer.bytes_stream().boxed(), watch }));
+    let watch = Watch {
+        app: s.app.clone(),
+        call,
+        begun,
+        streamed,
+        text: Vec::new(),
+        record: is_call,
+        _pass: pass,
+    };
+    let mut out = Response::new(Body::from_stream(Through {
+        inner: answer.bytes_stream().boxed(),
+        watch,
+    }));
     *out.status_mut() = StatusCode::from_u16(status.as_u16()).unwrap_or(StatusCode::BAD_GATEWAY);
     *out.headers_mut() = headers;
     out
@@ -151,8 +183,12 @@ impl Watch {
     }
 
     fn line(&mut self, line: &[u8]) {
-        let Some(data) = line.strip_prefix(b"data:") else { return };
-        let Ok(v) = serde_json::from_slice::<Value>(data) else { return };
+        let Some(data) = line.strip_prefix(b"data:") else {
+            return;
+        };
+        let Ok(v) = serde_json::from_slice::<Value>(data) else {
+            return;
+        };
         if self.call.ttft_ms.is_none() && has_output(&v) {
             self.call.ttft_ms = Some(self.begun.elapsed().as_secs_f64() * 1000.0);
         }
@@ -161,7 +197,11 @@ impl Watch {
 
     /// llama-server adds its own `timings`, which count what the log counts.
     fn counts(&mut self, v: &Value) {
-        let n = |k: &str| v.get("timings").and_then(|t| t.get(k)).and_then(Value::as_u64);
+        let n = |k: &str| {
+            v.get("timings")
+                .and_then(|t| t.get(k))
+                .and_then(Value::as_u64)
+        };
         self.call.out_tokens = n("predicted_n").or(self.call.out_tokens);
         self.call.prompt_tokens = n("prompt_n").or(self.call.prompt_tokens);
     }
@@ -172,7 +212,9 @@ impl Drop for Watch {
         if !self.record {
             return;
         }
-        if !self.streamed && let Ok(v) = serde_json::from_slice::<Value>(&self.text) {
+        if !self.streamed
+            && let Ok(v) = serde_json::from_slice::<Value>(&self.text)
+        {
             self.counts(&v);
         }
         self.call.ended = util::now();
@@ -189,12 +231,24 @@ fn has_output(v: &Value) -> bool {
     };
     // The newer /v1/responses and /v1/messages streams put the text in `delta`.
     let delta = |d: &Value| {
-        some(Some(d)) || ["content", "reasoning_content", "tool_calls", "text", "thinking", "partial_json"].iter().any(|k| some(d.get(k)))
+        some(Some(d))
+            || [
+                "content",
+                "reasoning_content",
+                "tool_calls",
+                "text",
+                "thinking",
+                "partial_json",
+            ]
+            .iter()
+            .any(|k| some(d.get(k)))
     };
     let choice = |c: &Value| some(c.get("text")) || c.get("delta").is_some_and(delta);
     some(v.get("content"))
         || v.get("delta").is_some_and(delta)
-        || v.get("choices").and_then(Value::as_array).is_some_and(|c| c.iter().any(choice))
+        || v.get("choices")
+            .and_then(Value::as_array)
+            .is_some_and(|c| c.iter().any(choice))
 }
 
 #[cfg(test)]
@@ -205,12 +259,18 @@ mod tests {
     #[test]
     fn the_first_piece_with_output() {
         let chat = |d: Value| json!({"choices": [{"delta": d}]});
-        assert!(!has_output(&chat(json!({"role": "assistant", "content": null}))));
-        assert!(!has_output(&chat(json!({"role": "assistant", "content": ""}))));
+        assert!(!has_output(&chat(
+            json!({"role": "assistant", "content": null})
+        )));
+        assert!(!has_output(&chat(
+            json!({"role": "assistant", "content": ""})
+        )));
         assert!(has_output(&chat(json!({"content": "a"}))));
         assert!(has_output(&chat(json!({"reasoning_content": "a"}))));
         assert!(has_output(&json!({"choices": [{"text": "a"}]})));
         assert!(!has_output(&json!({"choices": [], "usage": {}})));
-        assert!(has_output(&json!({"type": "content_block_delta", "delta": {"text": "a"}})));
+        assert!(has_output(
+            &json!({"type": "content_block_delta", "delta": {"text": "a"}})
+        ));
     }
 }

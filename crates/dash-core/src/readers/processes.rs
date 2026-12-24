@@ -29,7 +29,10 @@ impl App {
                 Seen {
                     ours_alive,
                     exit: pid.filter(|_| !ours_alive).and_then(|p| s.exit_code(p)),
-                    children: pid.filter(|_| ours_alive).map(|p| server::children(s, p)).unwrap_or_default(),
+                    children: pid
+                        .filter(|_| ours_alive)
+                        .map(|p| server::children(s, p))
+                        .unwrap_or_default(),
                     owner: listeners.get(&port).copied().filter(|p| llama(*p)),
                     listeners,
                 }
@@ -45,7 +48,8 @@ impl App {
                 let left = self.live().children.clone();
                 let any = self.os(move |s| {
                     let procs = s.processes();
-                    left.iter().any(|p| procs.get(p).is_some_and(|x| s.is_llama(&x.name)))
+                    left.iter()
+                        .any(|p| procs.get(p).is_some_and(|x| s.is_llama(&x.name)))
                 });
                 if any.await == Some(false) {
                     self.forget_server();
@@ -99,7 +103,10 @@ impl App {
         };
         self.os(move |s| {
             let procs = s.processes();
-            for k in kids.into_iter().filter(|k| procs.get(k).is_some_and(|p| s.is_llama(&p.name))) {
+            for k in kids
+                .into_iter()
+                .filter(|k| procs.get(k).is_some_and(|p| s.is_llama(&p.name)))
+            {
                 s.kill(k, false);
             }
         })

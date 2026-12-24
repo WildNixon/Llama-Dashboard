@@ -59,7 +59,11 @@ impl Supervisor {
                 left.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
             }
         });
-        Self { current: Mutex::default(), tx, busy }
+        Self {
+            current: Mutex::default(),
+            tx,
+            busy,
+        }
     }
 
     /// Whether an action is running or waiting.
@@ -69,7 +73,10 @@ impl Supervisor {
 
     /// Cancelled by the next Stop. For work outside the queue, such as waiting before a restart.
     pub fn until_stop(&self) -> CancellationToken {
-        self.current.lock().unwrap_or_else(|e| e.into_inner()).child_token()
+        self.current
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .child_token()
     }
 
     /// Queues an action. It runs to its end even when nobody waits for the answer any more.
@@ -168,7 +175,11 @@ mod tests {
     #[tokio::test]
     async fn a_fault_does_not_stop_the_queue() {
         let (s, _) = counted();
-        let r = s.submit(CancellationToken::new(), async { panic!("expected by the test") as () }).await;
+        let r = s
+            .submit(CancellationToken::new(), async {
+                panic!("expected by the test") as ()
+            })
+            .await;
         assert_eq!(r, Err(Cut::Broke));
         assert_eq!(s.submit(CancellationToken::new(), async { 1 }).await, Ok(1));
     }

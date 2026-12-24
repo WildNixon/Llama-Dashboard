@@ -54,13 +54,22 @@ pub struct Registry {
 
 impl Registry {
     pub fn new(data_dir: &Path) -> Self {
-        Self { dir: data_dir.join("projects"), json: data_dir.join("profiles.json"), cache: Mutex::default() }
+        Self {
+            dir: data_dir.join("projects"),
+            json: data_dir.join("profiles.json"),
+            cache: Mutex::default(),
+        }
     }
 
     /// Everything as the files say now. Reads them each time; they are few and small.
     pub fn load(&self) -> Arc<Vec<Loaded>> {
         let mut files: Vec<PathBuf> = std::fs::read_dir(&self.dir)
-            .map(|d| d.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "toml")).collect())
+            .map(|d| {
+                d.flatten()
+                    .map(|e| e.path())
+                    .filter(|p| p.extension().is_some_and(|x| x == "toml"))
+                    .collect()
+            })
             .unwrap_or_default();
         files.sort();
         if self.json.exists() {
@@ -75,9 +84,20 @@ impl Registry {
             .collect();
         let mut cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
         if cache.seen != seen {
-            let loaded =
-                seen.iter().map(|(p, t)| if *p == self.json { from_json(t) } else { from_toml(p, t) }).collect();
-            *cache = Cache { seen, loaded: Arc::new(loaded) };
+            let loaded = seen
+                .iter()
+                .map(|(p, t)| {
+                    if *p == self.json {
+                        from_json(t)
+                    } else {
+                        from_toml(p, t)
+                    }
+                })
+                .collect();
+            *cache = Cache {
+                seen,
+                loaded: Arc::new(loaded),
+            };
         }
         cache.loaded.clone()
     }
@@ -86,15 +106,26 @@ impl Registry {
     pub fn old_profiles(&self) -> (Value, Option<String>) {
         let text = match util::read_text(&self.json) {
             Ok(t) => t,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return (serde_json::json!({}), None),
-            Err(e) => return (serde_json::json!({}), Some(format!("profiles.json could not be read: {e}"))),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                return (serde_json::json!({}), None);
+            }
+            Err(e) => {
+                return (
+                    serde_json::json!({}),
+                    Some(format!("profiles.json could not be read: {e}")),
+                );
+            }
         };
         match serde_json::from_str::<Value>(&text) {
             Ok(v) if v.is_object() => (v, None),
-            Ok(_) => {
-                (serde_json::json!({}), Some("profiles.json could not be read: top level must be an object".into()))
-            }
-            Err(e) => (serde_json::json!({}), Some(format!("profiles.json could not be read: {e}"))),
+            Ok(_) => (
+                serde_json::json!({}),
+                Some("profiles.json could not be read: top level must be an object".into()),
+            ),
+            Err(e) => (
+                serde_json::json!({}),
+                Some(format!("profiles.json could not be read: {e}")),
+            ),
         }
     }
 
@@ -121,7 +152,11 @@ impl Registry {
             return l.target(rest);
         }
         let has = |l: &&Loaded| l.project.profiles.iter().any(|p| p.name == name);
-        let mut found: Vec<&Loaded> = all.iter().filter(|l| l.file.is_some()).filter(has).collect();
+        let mut found: Vec<&Loaded> = all
+            .iter()
+            .filter(|l| l.file.is_some())
+            .filter(has)
+            .collect();
         if found.is_empty() {
             found = all.iter().filter(has).collect();
         }
@@ -129,9 +164,14 @@ impl Registry {
             [one] => one.target(name),
             [] => {
                 // A file that cannot be read may be the one that has it.
-                let broken: Vec<&str> = all.iter().filter_map(|l| l.project.error.as_deref()).collect();
-                let names: Vec<&str> =
-                    all.iter().flat_map(|l| l.project.profiles.iter().map(|p| p.name.as_str())).collect();
+                let broken: Vec<&str> = all
+                    .iter()
+                    .filter_map(|l| l.project.error.as_deref())
+                    .collect();
+                let names: Vec<&str> = all
+                    .iter()
+                    .flat_map(|l| l.project.profiles.iter().map(|p| p.name.as_str()))
+                    .collect();
                 Err(format!(
                     "There is no profile named '{name}' in profiles.json or the projects folder. Known: {}.{}{}",
                     list(&names),
@@ -140,20 +180,36 @@ impl Registry {
                 ))
             }
             many => {
-                let choices: Vec<String> = many.iter().map(|l| format!("{}/{name}", l.project.id)).collect();
+                let choices: Vec<String> = many
+                    .iter()
+                    .map(|l| format!("{}/{name}", l.project.id))
+                    .collect();
                 let choices: Vec<&str> = choices.iter().map(String::as_str).collect();
-                Err(format!("Several projects have a profile named '{name}'. Use one of: {}.", list(&choices)))
+                Err(format!(
+                    "Several projects have a profile named '{name}'. Use one of: {}.",
+                    list(&choices)
+                ))
             }
         }
     }
 
     /// Writes a model's new context and slots into the profile's own file. False when the profile does not name it.
-    pub fn save_settings(&self, t: &Target, model: &str, ctx: u64, slots: Option<u32>) -> Result<bool, String> {
+    pub fn save_settings(
+        &self,
+        t: &Target,
+        model: &str,
+        ctx: u64,
+        slots: Option<u32>,
+    ) -> Result<bool, String> {
         if !t.profile.models.iter().any(|m| m.id == model) {
             return Ok(false);
         }
         let path = t.file.as_ref().unwrap_or(&self.json);
-        let shown = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        let shown = path
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned();
         let text = util::read_text(path).map_err(|e| format!("{shown} could not be read: {e}"))?;
         let new = match t.file {
             Some(_) => edit_toml(&text, &t.profile.name, model, ctx, slots),
@@ -167,18 +223,25 @@ impl Registry {
     /// Copies every profile of profiles.json into `projects/imported.toml`. Returns the file and the number of profiles.
     pub fn import(&self) -> Result<(PathBuf, usize), String> {
         let out = self.dir.join("imported.toml");
-        let text = util::read_text(&self.json).map_err(|e| format!("profiles.json could not be read: {e}"))?;
+        let text = util::read_text(&self.json)
+            .map_err(|e| format!("profiles.json could not be read: {e}"))?;
         let loaded = from_json(&text);
         if let Some(e) = loaded.project.error {
             return Err(e);
         }
         if let Some((name, e)) = loaded.errors.first_key_value() {
-            return Err(format!("Profile '{name}' in profiles.json: {e}. Correct it, then import again."));
+            return Err(format!(
+                "Profile '{name}' in profiles.json: {e}. Correct it, then import again."
+            ));
         }
         let toml = to_toml(&loaded);
-        std::fs::create_dir_all(&self.dir).map_err(|e| format!("The projects folder could not be made: {e}"))?;
+        std::fs::create_dir_all(&self.dir)
+            .map_err(|e| format!("The projects folder could not be made: {e}"))?;
         use std::io::Write;
-        let made = std::fs::OpenOptions::new().write(true).create_new(true).open(&out);
+        let made = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&out);
         match made.and_then(|mut f| f.write_all(toml.as_bytes())) {
             Ok(()) => Ok((out, loaded.project.profiles.len())),
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Err(
@@ -198,8 +261,15 @@ impl Loaded {
         let Some(profile) = p.profiles.iter().find(|x| x.name == name) else {
             let names: Vec<&str> = p.profiles.iter().map(|x| x.name.as_str()).collect();
             return Err(match &p.error {
-                Some(e) => format!("There is no profile named '{name}' in project {}: {e}", p.id),
-                None => format!("There is no profile named '{name}' in project {}. It has: {}.", p.id, list(&names)),
+                Some(e) => format!(
+                    "There is no profile named '{name}' in project {}: {e}",
+                    p.id
+                ),
+                None => format!(
+                    "There is no profile named '{name}' in project {}. It has: {}.",
+                    p.id,
+                    list(&names)
+                ),
             });
         };
         let mut blocked_by = p.blocked_by.clone();
@@ -218,7 +288,11 @@ impl Loaded {
 }
 
 fn list(names: &[&str]) -> String {
-    if names.is_empty() { "none".into() } else { names.join(", ") }
+    if names.is_empty() {
+        "none".into()
+    } else {
+        names.join(", ")
+    }
 }
 
 fn flag_text(v: &Value) -> Option<String> {
@@ -230,12 +304,19 @@ fn flag_text(v: &Value) -> Option<String> {
 }
 
 fn flags(v: Option<&Value>, whose: &str) -> Result<BTreeMap<String, String>, String> {
-    let Some(v) = v.filter(|v| !v.is_null()) else { return Ok(BTreeMap::new()) };
-    let Some(m) = v.as_object() else { return Err(format!("flags for {whose} must be a table of names and values")) };
+    let Some(v) = v.filter(|v| !v.is_null()) else {
+        return Ok(BTreeMap::new());
+    };
+    let Some(m) = v.as_object() else {
+        return Err(format!(
+            "flags for {whose} must be a table of names and values"
+        ));
+    };
     m.iter()
         .map(|(k, v)| {
-            let text =
-                flag_text(v).ok_or_else(|| format!("flag {k} for {whose} must be a number, a text or true/false"))?;
+            let text = flag_text(v).ok_or_else(|| {
+                format!("flag {k} for {whose} must be a number, a text or true/false")
+            })?;
             Ok((k.clone(), text))
         })
         .collect()
@@ -253,15 +334,27 @@ fn whole(v: Option<&Value>, what: &str) -> Result<Option<u64>, String> {
 
 /// Both file kinds have the same shape once read, so one reader serves both.
 fn read_model(v: &Value) -> Result<ProfileModel, String> {
-    let id = v.get("id").and_then(Value::as_str).ok_or("each profile model needs an \"id\"")?;
+    let id = v
+        .get("id")
+        .and_then(Value::as_str)
+        .ok_or("each profile model needs an \"id\"")?;
     let slots = whole(v.get("slots"), &format!("slots for {id}"))?;
     Ok(ProfileModel {
         id: id.into(),
-        role: v.get("role").and_then(Value::as_str).unwrap_or_default().into(),
+        role: v
+            .get("role")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .into(),
         ctx: whole(v.get("ctx"), &format!("ctx for {id}"))?,
-        slots: slots.map(|n| u32::try_from(n).map_err(|_| format!("slots for {id} is too large"))).transpose()?,
+        slots: slots
+            .map(|n| u32::try_from(n).map_err(|_| format!("slots for {id} is too large")))
+            .transpose()?,
         flags: flags(v.get("flags"), id)?,
-        min_tps: v.get("min_tps").and_then(Value::as_f64).filter(|t| *t > 0.0),
+        min_tps: v
+            .get("min_tps")
+            .and_then(Value::as_f64)
+            .filter(|t| *t > 0.0),
     })
 }
 
@@ -269,7 +362,11 @@ fn add_profile(l: &mut Loaded, name: &str, v: &Value) {
     let mut problem = None;
     let mut profile = Profile {
         name: name.into(),
-        description: v.get("description").and_then(Value::as_str).unwrap_or_default().into(),
+        description: v
+            .get("description")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .into(),
         load_timeout_s: v
             .get("load_timeout_s")
             .and_then(Value::as_f64)
@@ -285,7 +382,12 @@ fn add_profile(l: &mut Loaded, name: &str, v: &Value) {
         Ok(f) => profile.flags = f,
         Err(e) => problem = Some(e),
     }
-    for m in v.get("models").and_then(Value::as_array).into_iter().flatten() {
+    for m in v
+        .get("models")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
         match read_model(m) {
             Ok(m) if profile.models.iter().any(|x| x.id == m.id) => {
                 problem = Some(format!("model {} is listed twice", m.id));
@@ -298,7 +400,9 @@ fn add_profile(l: &mut Loaded, name: &str, v: &Value) {
         problem = Some("the profile lists no models".into());
     }
     let mut blocked = strings(v.get("blocked_by"));
-    if v.get("refuse_if_shiro_running").is_some_and(|x| x.as_bool() == Some(true)) {
+    if v.get("refuse_if_shiro_running")
+        .is_some_and(|x| x.as_bool() == Some(true))
+    {
         blocked.push(ANY_WATCHED.into());
     }
     if !blocked.is_empty() {
@@ -311,45 +415,79 @@ fn add_profile(l: &mut Loaded, name: &str, v: &Value) {
 }
 
 fn strings(v: Option<&Value>) -> Vec<String> {
-    v.and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect()
+    v.and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(str::to_string)
+        .collect()
 }
 
 fn from_json(text: &str) -> Loaded {
     let mut l = Loaded {
-        project: Project { id: DEFAULT_PROJECT.into(), name: "profiles.json".into(), ..Project::default() },
+        project: Project {
+            id: DEFAULT_PROJECT.into(),
+            name: "profiles.json".into(),
+            ..Project::default()
+        },
         ..Loaded::default()
     };
     match serde_json::from_str::<Value>(text) {
-        Ok(Value::Object(m)) => m.iter().filter(|(_, v)| v.is_object()).for_each(|(k, v)| add_profile(&mut l, k, v)),
-        Ok(_) => l.project.error = Some("profiles.json could not be read: top level must be an object".into()),
+        Ok(Value::Object(m)) => m
+            .iter()
+            .filter(|(_, v)| v.is_object())
+            .for_each(|(k, v)| add_profile(&mut l, k, v)),
+        Ok(_) => {
+            l.project.error =
+                Some("profiles.json could not be read: top level must be an object".into())
+        }
         Err(e) => l.project.error = Some(format!("profiles.json could not be read: {e}")),
     }
     l
 }
 
 fn from_toml(path: &Path, text: &str) -> Loaded {
-    let id = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+    let id = path
+        .file_stem()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into_owned();
     let shown = format!("projects/{id}.toml");
     let mut l = Loaded {
-        project: Project { id: id.clone(), name: id.clone(), ..Project::default() },
+        project: Project {
+            id: id.clone(),
+            name: id.clone(),
+            ..Project::default()
+        },
         file: Some(path.into()),
         ..Loaded::default()
     };
     let table = match toml::from_str::<toml::Table>(text) {
         Ok(t) => t,
         Err(e) => {
-            let why = if let Some(io) = text.strip_prefix('\0') { io.to_string() } else { e.to_string() };
+            let why = if let Some(io) = text.strip_prefix('\0') {
+                io.to_string()
+            } else {
+                e.to_string()
+            };
             l.project.error = Some(format!("{shown} could not be read: {}", why.trim()));
             return l;
         }
     };
-    if id.is_empty() || !id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-') {
-        l.project.error = Some(format!("{shown}: the file name may only have a-z, 0-9 and '-'. Rename it."));
+    if id.is_empty()
+        || !id
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+    {
+        l.project.error = Some(format!(
+            "{shown}: the file name may only have a-z, 0-9 and '-'. Rename it."
+        ));
         return l;
     }
     if id == DEFAULT_PROJECT {
-        l.project.error =
-            Some(format!("{shown}: the name 'default' belongs to profiles.json. Rename the file to use it."));
+        l.project.error = Some(format!(
+            "{shown}: the name 'default' belongs to profiles.json. Rename the file to use it."
+        ));
         return l;
     }
     let v = serde_json::to_value(&table).unwrap_or_default();
@@ -369,19 +507,37 @@ fn from_toml(path: &Path, text: &str) -> Loaded {
     }
     l.project.engine = v.get("engine").and_then(Value::as_str).map(str::to_string);
     l.project.blocked_by = strings(v.get("blocked_by"));
-    for (name, p) in v.get("profile").and_then(Value::as_object).into_iter().flatten() {
+    for (name, p) in v
+        .get("profile")
+        .and_then(Value::as_object)
+        .into_iter()
+        .flatten()
+    {
         add_profile(&mut l, name, p);
     }
-    problems.extend(l.errors.iter().map(|(n, e)| format!("{shown}: profile {n}: {e}.")));
+    problems.extend(
+        l.errors
+            .iter()
+            .map(|(n, e)| format!("{shown}: profile {n}: {e}.")),
+    );
     if !problems.is_empty() {
         l.project.error = Some(problems.join(" "));
     }
     l
 }
 
-fn edit_json(text: &str, profile: &str, model: &str, ctx: u64, slots: Option<u32>) -> Result<String, String> {
+fn edit_json(
+    text: &str,
+    profile: &str,
+    model: &str,
+    ctx: u64,
+    slots: Option<u32>,
+) -> Result<String, String> {
     let mut all: Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
-    let models = all.get_mut(profile).and_then(|p| p.get_mut("models")).and_then(Value::as_array_mut);
+    let models = all
+        .get_mut(profile)
+        .and_then(|p| p.get_mut("models"))
+        .and_then(Value::as_array_mut);
     for m in models.into_iter().flatten() {
         if m.get("id").and_then(Value::as_str) != Some(model) {
             continue;
@@ -396,8 +552,16 @@ fn edit_json(text: &str, profile: &str, model: &str, ctx: u64, slots: Option<u32
     serde_json::to_string_pretty(&all).map_err(|e| e.to_string())
 }
 
-fn edit_toml(text: &str, profile: &str, model: &str, ctx: u64, slots: Option<u32>) -> Result<String, String> {
-    let mut doc: DocumentMut = text.parse().map_err(|e: toml_edit::TomlError| e.to_string())?;
+fn edit_toml(
+    text: &str,
+    profile: &str,
+    model: &str,
+    ctx: u64,
+    slots: Option<u32>,
+) -> Result<String, String> {
+    let mut doc: DocumentMut = text
+        .parse()
+        .map_err(|e: toml_edit::TomlError| e.to_string())?;
     let models = doc
         .get_mut("profile")
         .and_then(|p| p.get_mut(profile))
@@ -414,7 +578,10 @@ fn edit_toml(text: &str, profile: &str, model: &str, ctx: u64, slots: Option<u32
     };
     let is_it = |t: &dyn toml_edit::TableLike| t.get("id").and_then(Item::as_str) == Some(model);
     if let Some(a) = models.as_array_mut() {
-        a.iter_mut().filter_map(|v| v.as_inline_table_mut()).filter(|t| is_it(*t)).for_each(|t| set(t));
+        a.iter_mut()
+            .filter_map(|v| v.as_inline_table_mut())
+            .filter(|t| is_it(*t))
+            .for_each(|t| set(t));
     } else if let Some(a) = models.as_array_of_tables_mut() {
         a.iter_mut().filter(|t| is_it(*t)).for_each(|t| set(t));
     }
@@ -431,13 +598,18 @@ fn put(t: &mut dyn toml_edit::TableLike, key: &str, n: i64) {
 
 fn to_toml(l: &Loaded) -> String {
     let mut doc = DocumentMut::new();
-    doc.decor_mut().set_prefix("# Made from profiles.json, which is unchanged. Edit this file from now on.\n");
+    doc.decor_mut()
+        .set_prefix("# Made from profiles.json, which is unchanged. Edit this file from now on.\n");
     doc["name"] = value("Imported profiles");
     doc["auto_restart"] = value(false);
     doc["allow_unattended"] = value(false);
     let mut profiles = Table::new();
     profiles.set_implicit(true);
-    let table = |m: &BTreeMap<String, String>| m.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect::<InlineTable>();
+    let table = |m: &BTreeMap<String, String>| {
+        m.iter()
+            .map(|(k, v)| (k.as_str(), v.as_str()))
+            .collect::<InlineTable>()
+    };
     for p in &l.project.profiles {
         let mut t = Table::new();
         t["description"] = value(&p.description);
@@ -506,7 +678,9 @@ ctx = 7 # small
     fn registry(files: &[(&str, &str)]) -> (tempfile::TempDir, Registry) {
         let d = tempfile::tempdir().unwrap();
         std::fs::create_dir(d.path().join("projects")).unwrap();
-        files.iter().for_each(|(n, t)| std::fs::write(d.path().join(n), t).unwrap());
+        files
+            .iter()
+            .for_each(|(n, t)| std::fs::write(d.path().join(n), t).unwrap());
         let r = Registry::new(d.path());
         (d, r)
     }
@@ -517,10 +691,21 @@ ctx = 7 # small
         assert_eq!(r.resolve("both", None).unwrap().project, "one");
         assert_eq!(r.resolve("default/both", None).unwrap().project, "default");
         assert_eq!(r.resolve("only-old", None).unwrap().project, "default");
-        assert_eq!(r.resolve("one/both", None).unwrap().profile.models[0].min_tps, Some(20.0));
+        assert_eq!(
+            r.resolve("one/both", None).unwrap().profile.models[0].min_tps,
+            Some(20.0)
+        );
         assert!(r.resolve("none", None).unwrap_err().contains("no profile"));
-        assert!(r.resolve("both", Some("zz")).unwrap_err().contains("no project"));
-        assert!(r.resolve("bad", None).unwrap_err().contains("positive whole number"));
+        assert!(
+            r.resolve("both", Some("zz"))
+                .unwrap_err()
+                .contains("no project")
+        );
+        assert!(
+            r.resolve("bad", None)
+                .unwrap_err()
+                .contains("positive whole number")
+        );
         // A second project with the same profile name makes the bare name unclear, without a restart.
         std::fs::write(d.path().join("projects/two.toml"), NEW).unwrap();
         let e = r.resolve("both", None).unwrap_err();
@@ -531,16 +716,29 @@ ctx = 7 # small
     fn what_blocks_a_profile() {
         let (_d, r) = registry(&[("profiles.json", OLD), ("projects/one.toml", NEW)]);
         assert_eq!(r.resolve("one/both", None).unwrap().blocked_by, ["g"]);
-        assert_eq!(r.resolve("default/both", None).unwrap().blocked_by, [ANY_WATCHED]);
+        assert_eq!(
+            r.resolve("default/both", None).unwrap().blocked_by,
+            [ANY_WATCHED]
+        );
         assert!(r.resolve("only-old", None).unwrap().blocked_by.is_empty());
     }
 
     #[test]
     fn a_broken_file_disturbs_nothing_else() {
-        let (_d, r) =
-            registry(&[("projects/one.toml", NEW), ("projects/bad.toml", "name = "), ("projects/A B.toml", NEW)]);
+        let (_d, r) = registry(&[
+            ("projects/one.toml", NEW),
+            ("projects/bad.toml", "name = "),
+            ("projects/A B.toml", NEW),
+        ]);
         let all = r.load();
-        let error = |id: &str| all.iter().find(|l| l.project.id == id).unwrap().project.error.clone();
+        let error = |id: &str| {
+            all.iter()
+                .find(|l| l.project.id == id)
+                .unwrap()
+                .project
+                .error
+                .clone()
+        };
         assert!(error("bad").unwrap().contains("could not be read"));
         assert!(error("A B").unwrap().contains("Rename"));
         assert_eq!(error("one"), None);
@@ -554,7 +752,10 @@ ctx = 7 # small
         assert!(r.save_settings(&t, "A", 8192, None).unwrap());
         assert!(!r.save_settings(&t, "Z", 8192, None).unwrap());
         let text = std::fs::read_to_string(d.path().join("projects/one.toml")).unwrap();
-        assert!(text.contains("id = \"A\", ctx = 8192, min_tps = 20 }, # first"), "{text}");
+        assert!(
+            text.contains("id = \"A\", ctx = 8192, min_tps = 20 }, # first"),
+            "{text}"
+        );
         assert!(text.contains("# keep") && text.starts_with("# mine"));
         let t = r.resolve("long", None).unwrap();
         r.save_settings(&t, "A", 9, Some(2)).unwrap();
@@ -567,9 +768,17 @@ ctx = 7 # small
         let (d, r) = registry(&[("profiles.json", OLD)]);
         let t = r.resolve("both", None).unwrap();
         r.save_settings(&t, "A", 512, None).unwrap();
-        let v: Value = serde_json::from_str(&std::fs::read_to_string(d.path().join("profiles.json")).unwrap()).unwrap();
-        assert_eq!(v["both"]["models"][0], serde_json::json!({"id": "A", "role": "w", "ctx": 512}));
-        assert_eq!(v.as_object().unwrap().keys().collect::<Vec<_>>(), ["both", "only-old", "bad"]);
+        let v: Value =
+            serde_json::from_str(&std::fs::read_to_string(d.path().join("profiles.json")).unwrap())
+                .unwrap();
+        assert_eq!(
+            v["both"]["models"][0],
+            serde_json::json!({"id": "A", "role": "w", "ctx": 512})
+        );
+        assert_eq!(
+            v.as_object().unwrap().keys().collect::<Vec<_>>(),
+            ["both", "only-old", "bad"]
+        );
     }
 
     #[test]
@@ -585,20 +794,32 @@ ctx = 7 # small
             assert_eq!(a.blocked_by, b.blocked_by);
         }
         assert!(r.import().unwrap_err().contains("already exists"));
-        assert_eq!(std::fs::read_to_string(d.path().join("profiles.json")).unwrap(), good);
+        assert_eq!(
+            std::fs::read_to_string(d.path().join("profiles.json")).unwrap(),
+            good
+        );
     }
 
     #[test]
     fn the_files_in_this_repository_load() {
         let (_d, r) = registry(&[
             ("profiles.json", include_str!("../../../profiles.json")),
-            ("projects/novel-foundry.toml", include_str!("../../../projects/novel-foundry.toml")),
+            (
+                "projects/novel-foundry.toml",
+                include_str!("../../../projects/novel-foundry.toml"),
+            ),
         ]);
         let t = r.resolve("foundry-e2b", None).unwrap();
-        assert_eq!((t.project.as_str(), t.auto_restart, t.allow_unattended), ("novel-foundry", true, false));
+        assert_eq!(
+            (t.project.as_str(), t.auto_restart, t.allow_unattended),
+            ("novel-foundry", true, false)
+        );
         assert_eq!(t.blocked_by, ["shiro"]);
         assert_eq!(t.profile.flags["cache-ram"], "2048");
-        assert_eq!(r.resolve("foundry-volume", None).unwrap().profile.models[0].ctx, Some(81920));
+        assert_eq!(
+            r.resolve("foundry-volume", None).unwrap().profile.models[0].ctx,
+            Some(81920)
+        );
         assert!(!r.resolve("default/foundry-e2b", None).unwrap().auto_restart);
         assert!(r.load().iter().all(|l| l.project.error.is_none()));
     }

@@ -37,19 +37,37 @@ impl App {
 
     pub(crate) async fn restore_leases(&self) {
         let text = self.db.run(|s| s.get(LEASES)).await.ok().flatten();
-        let mut book: crate::leases::Book = text.and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+        let mut book: crate::leases::Book = text
+            .and_then(|t| serde_json::from_str(&t).ok())
+            .unwrap_or_default();
         let now = util::now();
         let (running, last_call) = {
             let l = self.live();
             let run = book.holder().and_then(|h| h.run_id);
-            let last = l.calls.iter().filter(|c| run.is_some() && c.run_id == run).map(|c| c.ts).fold(0.0, f64::max);
-            (l.active().map(|a| (a.project.clone(), a.name.clone())), last)
+            let last = l
+                .calls
+                .iter()
+                .filter(|c| run.is_some() && c.run_id == run)
+                .map(|c| c.ts)
+                .fold(0.0, f64::max);
+            (
+                l.active().map(|a| (a.project.clone(), a.name.clone())),
+                last,
+            )
         };
         book.heard(last_call);
-        let ours = book.holder().map(|h| (h.project.clone(), h.profile.clone()));
-        let was_active = book.holder().is_some_and(|h| h.status == LeaseStatus::Active);
+        let ours = book
+            .holder()
+            .map(|h| (h.project.clone(), h.profile.clone()));
+        let was_active = book
+            .holder()
+            .is_some_and(|h| h.status == LeaseStatus::Active);
         if was_active && ours != running {
-            book.end(LeaseStatus::Failed, "The server was gone when the dashboard came back.", now);
+            book.end(
+                LeaseStatus::Failed,
+                "The server was gone when the dashboard came back.",
+                now,
+            );
         }
         book.resume(now, GRACE_S);
         if let Some(h) = book.holder() {
@@ -92,7 +110,10 @@ impl App {
         if let Some(run) = l.run_id {
             self.close_run(run, run_end(l.status), &l.message);
         }
-        self.log(&format!("lease {} of {}/{} is over: {:?}. {}", l.id, l.project, l.profile, l.status, l.message));
+        self.log(&format!(
+            "lease {} of {}/{} is over: {:?}. {}",
+            l.id, l.project, l.profile, l.status, l.message
+        ));
         self.save_leases();
     }
 
@@ -124,7 +145,9 @@ impl App {
         let id = g.lease.id.clone();
         let done = self.prepare_inner(&g, token).await;
         if let Err(f) = done {
-            let ended = self.book().end_if(&id, LeaseStatus::Failed, &f.error, util::now());
+            let ended = self
+                .book()
+                .end_if(&id, LeaseStatus::Failed, &f.error, util::now());
             if let Some(l) = ended {
                 self.lease_ended(&l);
             }
@@ -135,7 +158,9 @@ impl App {
     }
 
     async fn prepare_inner(&self, g: &Grant, token: CancellationToken) -> Act {
-        let t = self.projects.resolve(&g.lease.profile, Some(&g.lease.project))?;
+        let t = self
+            .projects
+            .resolve(&g.lease.profile, Some(&g.lease.project))?;
         self.open_run(&g.lease, &g.name, &t).await;
         let plan = self.plan(&t)?;
         let (app, id) = (self.arc(), g.lease.id.clone());
@@ -159,8 +184,18 @@ impl App {
         let t = self.projects.resolve(&a.profile, Some(&a.project))?;
         let profile = t.profile.name.clone();
         self.plan(&t)?;
-        let ask = Ask { project: &a.project, profile: &profile, ttl_s, wait: a.wait, name: &a.name, unattended: t.allow_unattended };
-        let held = self.book().holder().is_some_and(|h| h.project == a.project && h.profile == profile);
+        let ask = Ask {
+            project: &a.project,
+            profile: &profile,
+            ttl_s,
+            wait: a.wait,
+            name: &a.name,
+            unattended: t.allow_unattended,
+        };
+        let held = self
+            .book()
+            .holder()
+            .is_some_and(|h| h.project == a.project && h.profile == profile);
         if !held && let Err(why) = self.blocked(&t).await {
             let l = self.book().refuse(&ask, &why, util::now());
             self.save_leases();
@@ -182,10 +217,21 @@ impl App {
     }
 
     pub fn renew(&self, id: &str) -> Result<Lease, No> {
-        let r = self.book().renew(id, util::now()).ok_or_else(|| unknown(id))?;
+        let r = self
+            .book()
+            .renew(id, util::now())
+            .ok_or_else(|| unknown(id))?;
         self.save_leases();
         self.publish();
-        r.map_err(|l| format!("This lease is over ({}). Ask for a new one. {}", word(l.status), l.message).trim().into())
+        r.map_err(|l| {
+            format!(
+                "This lease is over ({}). Ask for a new one. {}",
+                word(l.status),
+                l.message
+            )
+            .trim()
+            .into()
+        })
     }
 
     pub fn release(&self, id: &str) -> Result<Lease, No> {
@@ -214,7 +260,9 @@ impl App {
     }
 
     pub fn deny(&self, id: &str) -> Result<Lease, No> {
-        self.book().deny(id, util::now()).ok_or_else(|| unknown(id))??;
+        self.book()
+            .deny(id, util::now())
+            .ok_or_else(|| unknown(id))??;
         self.save_leases();
         self.publish();
         self.lease_by_id(id)
@@ -228,7 +276,10 @@ impl App {
     }
 
     fn need_confirm(h: &Lease, what: &str) -> No {
-        No::Confirm(format!("Project {} is using the card with profile {}. {what} Do it anyway?", h.project, h.profile))
+        No::Confirm(format!(
+            "Project {} is using the card with profile {}. {what} Do it anyway?",
+            h.project, h.profile
+        ))
     }
 
     fn not_during_a_speed_test(&self) -> Act {
@@ -244,16 +295,25 @@ impl App {
         let running = self.live().phase == Phase::Running;
         if !running && let Some(h) = self.asked_for() {
             if !confirm {
-                return Err(Self::need_confirm(&h, "A plain start would replace its setup."));
+                return Err(Self::need_confirm(
+                    &h,
+                    "A plain start would replace its setup.",
+                ));
             }
-            self.end_lease(LeaseStatus::Failed, "The user started the server without this profile.");
+            self.end_lease(
+                LeaseStatus::Failed,
+                "The user started the server without this profile.",
+            );
         }
         let app = self.arc();
         let r = self
             .act(CancellationToken::new(), async move {
                 let started = app.start_server(app.plain_start()).await?;
                 if !started.already {
-                    app.end_lease(LeaseStatus::Released, "The server was started without this profile.");
+                    app.end_lease(
+                        LeaseStatus::Released,
+                        "The server was started without this profile.",
+                    );
                 }
                 Ok(started)
             })
@@ -270,9 +330,15 @@ impl App {
         }
         let app = self.arc();
         // Cancelled first, so nothing it was doing can bring the lease or the server back.
-        let stopping = self.sup.stop_then(async move { app.stop_server(STOP_LIMIT).await });
+        let stopping = self
+            .sup
+            .stop_then(async move { app.stop_server(STOP_LIMIT).await });
         let asked = self.asked_for().is_some();
-        let status = if asked { LeaseStatus::Failed } else { LeaseStatus::Released };
+        let status = if asked {
+            LeaseStatus::Failed
+        } else {
+            LeaseStatus::Released
+        };
         self.end_lease(status, "Stop was pressed.");
         let r = settle(stopping.await);
         self.live().step.clear();
@@ -282,27 +348,58 @@ impl App {
 
     pub async fn load(&self, model: String, confirm: bool) -> Result<Value, No> {
         self.not_during_a_speed_test()?;
-        let up = self.live().model(&model).is_some_and(|m| m.status == "loaded");
-        if !up && !confirm && let Some(h) = self.asked_for() {
-            return Err(Self::need_confirm(&h, "Loading another model takes memory from it."));
+        let up = self
+            .live()
+            .model(&model)
+            .is_some_and(|m| m.status == "loaded");
+        if !up
+            && !confirm
+            && let Some(h) = self.asked_for()
+        {
+            return Err(Self::need_confirm(
+                &h,
+                "Loading another model takes memory from it.",
+            ));
         }
         let app = self.arc();
-        let already = self.act(CancellationToken::new(), async move { app.load_model(&model).await }).await?;
-        Ok(if already { json!({"ok": true, "already": true}) } else { json!({"ok": true}) })
+        let already = self
+            .act(CancellationToken::new(), async move {
+                app.load_model(&model).await
+            })
+            .await?;
+        Ok(if already {
+            json!({"ok": true, "already": true})
+        } else {
+            json!({"ok": true})
+        })
     }
 
     pub async fn unload(&self, model: String, confirm: bool) -> Result<Value, No> {
         self.not_during_a_speed_test()?;
         self.unloading(&[&model], confirm)?;
         let app = self.arc();
-        let already = self.act(CancellationToken::new(), async move { app.unload_model(&model).await }).await?;
-        Ok(if already { json!({"ok": true, "already": true}) } else { json!({"ok": true}) })
+        let already = self
+            .act(CancellationToken::new(), async move {
+                app.unload_model(&model).await
+            })
+            .await?;
+        Ok(if already {
+            json!({"ok": true, "already": true})
+        } else {
+            json!({"ok": true})
+        })
     }
 
     /// Unloading a model of the holder's profile ends its lease, once the user has confirmed.
     fn unloading(&self, models: &[&str], confirm: bool) -> Result<(), No> {
-        let in_use = |id: &&&str| self.live().model(id).is_some_and(|m| ["loaded", "loading"].contains(&m.status.as_str()));
-        let Some(h) = self.asked_for() else { return Ok(()) };
+        let in_use = |id: &&&str| {
+            self.live()
+                .model(id)
+                .is_some_and(|m| ["loaded", "loading"].contains(&m.status.as_str()))
+        };
+        let Some(h) = self.asked_for() else {
+            return Ok(());
+        };
         let used: Vec<&&str> = models.iter().filter(in_use).collect();
         if used.is_empty() {
             return Ok(());
@@ -310,8 +407,15 @@ impl App {
         if !confirm {
             return Err(Self::need_confirm(&h, "Unloading may break its next call."));
         }
-        let profile = self.projects.resolve(&h.profile, Some(&h.project)).map(|t| t.profile).unwrap_or_default();
-        if used.iter().any(|id| profile.models.iter().any(|m| m.id == ***id)) {
+        let profile = self
+            .projects
+            .resolve(&h.profile, Some(&h.project))
+            .map(|t| t.profile)
+            .unwrap_or_default();
+        if used
+            .iter()
+            .any(|id| profile.models.iter().any(|m| m.id == ***id))
+        {
             self.end_lease(LeaseStatus::Failed, "The user unloaded its model.");
         }
         Ok(())
@@ -326,20 +430,25 @@ impl App {
         let n = self
             .act(CancellationToken::new(), async move {
                 app.require_running()?;
-                let all = app
-                    .router
-                    .models()
-                    .await
-                    .map_err(|_| Fail::from("Could not read the model list. Try again, or stop the server."))?;
+                let all = app.router.models().await.map_err(|_| {
+                    Fail::from("Could not read the model list. Try again, or stop the server.")
+                })?;
                 let mut errors = vec![];
                 let mut n = 0;
-                for m in all.iter().filter(|m| ["loaded", "loading"].contains(&m.status.as_str())) {
+                for m in all
+                    .iter()
+                    .filter(|m| ["loaded", "loading"].contains(&m.status.as_str()))
+                {
                     n += 1;
                     if let Err(f) = app.unload_model(&m.id).await {
                         errors.push(format!("{}: {}", m.id, f.error));
                     }
                 }
-                if errors.is_empty() { Ok(n) } else { Err(errors.join("; ").into()) }
+                if errors.is_empty() {
+                    Ok(n)
+                } else {
+                    Err(errors.join("; ").into())
+                }
             })
             .await?;
         Ok(json!({"ok": true, "count": n}))
@@ -357,14 +466,19 @@ impl App {
             if let Some(h) = holder.as_ref().filter(|h| h.project != t.project)
                 && !confirm
             {
-                return Err(Self::need_confirm(h, "Setting up another project's profile ends that."));
+                return Err(Self::need_confirm(
+                    h,
+                    "Setting up another project's profile ends that.",
+                ));
             }
             // The holder setting up its own profile again keeps its lease, and so does a second press of the button.
             let same = |h: &Lease| h.project == t.project && h.profile == t.profile.name;
-            match holder.filter(|h| same(h) && (!h.implicit || h.status == LeaseStatus::Preparing)) {
+            match holder.filter(|h| same(h) && (!h.implicit || h.status == LeaseStatus::Preparing))
+            {
                 Some(_) => (None, lock(&self.lease_token).1.child_token()),
                 None => {
-                    let (lease, pushed) = book.take(&t.project, &t.profile.name, IMPLICIT_TTL_S, util::now());
+                    let (lease, pushed) =
+                        book.take(&t.project, &t.profile.name, IMPLICIT_TTL_S, util::now());
                     drop(book);
                     if let Some(old) = pushed {
                         self.lease_ended(&old);
@@ -399,7 +513,9 @@ impl App {
             Err(f) => Some(f.clone()),
         };
         if let (Some(f), Some(id)) = (&why, &id) {
-            let ended = self.book().end_if(id, LeaseStatus::Failed, &f.error, util::now());
+            let ended = self
+                .book()
+                .end_if(id, LeaseStatus::Failed, &f.error, util::now());
             if let Some(l) = ended {
                 self.lease_ended(&l);
             }
@@ -423,7 +539,10 @@ impl App {
         let l = self.live();
         let used = |m: &&Model| m.status == "loaded" && (model == "*" || m.id == model);
         l.models.iter().find(used)?;
-        Some(Self::need_confirm(&h, "Changing the settings reloads its model."))
+        Some(Self::need_confirm(
+            &h,
+            "Changing the settings reloads its model.",
+        ))
     }
 
     /// The card for a speed test: any holder has to be confirmed away, implicit or not.
@@ -431,7 +550,10 @@ impl App {
         let holder = self.book().holder().cloned();
         if let Some(h) = holder {
             if !confirm {
-                return Err(Self::need_confirm(&h, "A speed test takes the card from it."));
+                return Err(Self::need_confirm(
+                    &h,
+                    "A speed test takes the card from it.",
+                ));
             }
             self.end_lease(LeaseStatus::Failed, "The user started a speed test.");
         }
@@ -450,5 +572,7 @@ fn word(s: LeaseStatus) -> String {
 }
 
 fn unknown(id: &str) -> No {
-    No::NotFound(format!("There is no lease {id}. Ask for one with POST /api/lease."))
+    No::NotFound(format!(
+        "There is no lease {id}. Ask for one with POST /api/lease."
+    ))
 }

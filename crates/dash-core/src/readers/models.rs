@@ -13,7 +13,9 @@ struct Busy(Arc<App>, String);
 
 impl Busy {
     fn take(app: &App, key: &str) -> Option<Self> {
-        crate::app::lock(&app.being_read).insert(key.into()).then(|| Self(app.arc(), key.into()))
+        crate::app::lock(&app.being_read)
+            .insert(key.into())
+            .then(|| Self(app.arc(), key.into()))
     }
 }
 
@@ -30,7 +32,11 @@ fn entry(m: &RouterModel) -> Option<Model> {
         id: m.id.clone(),
         path,
         size,
-        status: if m.failed { "failed".into() } else { m.status.clone() },
+        status: if m.failed {
+            "failed".into()
+        } else {
+            m.status.clone()
+        },
         exit_code: m.exit_code,
         missing: size.is_none(),
         ctx: m.ctx_per_slot,
@@ -63,8 +69,12 @@ impl App {
                     let mut l = self.live();
                     l.responsive = false;
                     let now = util::now();
-                    let loaded: Vec<String> =
-                        l.models.iter().filter(|m| m.status == "loaded").map(|m| m.id.clone()).collect();
+                    let loaded: Vec<String> = l
+                        .models
+                        .iter()
+                        .filter(|m| m.status == "loaded")
+                        .map(|m| m.id.clone())
+                        .collect();
                     for id in loaded {
                         l.readings.entry(id).or_default().failed(now);
                     }
@@ -92,7 +102,11 @@ impl App {
             .map(|m| {
                 let size = std::fs::metadata(&m.path).ok().map(|f| f.len());
                 Model {
-                    status: if died.contains(&m.id) { "failed".into() } else { "unloaded".into() },
+                    status: if died.contains(&m.id) {
+                        "failed".into()
+                    } else {
+                        "unloaded".into()
+                    },
                     id: m.id,
                     path: m.path,
                     size,
@@ -112,7 +126,11 @@ impl App {
         let mut models: Vec<Model> = raw.iter().filter_map(entry).collect();
         self.reap_dead_loaders(&mut models, now).await;
         let need_build = self.live().build.is_none();
-        let build = if need_build { self.build_name().await } else { None };
+        let build = if need_build {
+            self.build_name().await
+        } else {
+            None
+        };
         let reads: Vec<_> = {
             let mut l = self.live();
             if l.pid != pid || l.phase != Phase::Running {
@@ -123,7 +141,9 @@ impl App {
                 l.build = build;
             }
             for m in &mut models {
-                let Some(until) = l.unloading.get(&m.id).copied() else { continue };
+                let Some(until) = l.unloading.get(&m.id).copied() else {
+                    continue;
+                };
                 if ["loaded", "loading"].contains(&m.status.as_str()) && now < until {
                     m.status = "unloading".into();
                 } else {
@@ -131,18 +151,32 @@ impl App {
                 }
             }
             l.args = raw.into_iter().map(|m| (m.id, m.args)).collect();
-            let ports: Vec<_> = models.iter().filter(|m| m.status == "loaded").map(|m| (m.id.clone(), m.port)).collect();
+            let ports: Vec<_> = models
+                .iter()
+                .filter(|m| m.status == "loaded")
+                .map(|m| (m.id.clone(), m.port))
+                .collect();
             // A reload gives a model a new port, and old figures would be wrong for it.
             l.readings.retain(|k, r| {
-                k.starts_with(crate::live::WATCH_KEY) || ports.iter().any(|(id, p)| id == k && *p == r.port)
+                k.starts_with(crate::live::WATCH_KEY)
+                    || ports.iter().any(|(id, p)| id == k && *p == r.port)
             });
-            ports.into_iter().map(|(id, port)| (l.readings.contains_key(&id), id, port)).collect()
+            ports
+                .into_iter()
+                .map(|(id, port)| (l.readings.contains_key(&id), id, port))
+                .collect()
         };
         let mut first = vec![];
         for (seen, id, port) in reads {
             let app = self.arc();
             let task = tokio::spawn(async move {
-                app.read_server(&id.clone(), Client::new(app.cfg.router_url()), Some(id), port).await;
+                app.read_server(
+                    &id.clone(),
+                    Client::new(app.cfg.router_url()),
+                    Some(id),
+                    port,
+                )
+                .await;
             });
             if !seen {
                 first.push(task);
@@ -160,7 +194,10 @@ impl App {
     }
 
     async fn build_name(&self) -> Option<String> {
-        let props = tokio::time::timeout(Duration::from_secs(1), self.router.props(None)).await.ok()?.ok()?;
+        let props = tokio::time::timeout(Duration::from_secs(1), self.router.props(None))
+            .await
+            .ok()?
+            .ok()?;
         props.get("build_info")?.as_str().map(str::to_string)
     }
 
@@ -184,7 +221,8 @@ impl App {
             }
             let first = *self.live().closed_since.entry(key).or_insert(now);
             if now - first >= 3.0 {
-                let _ = tokio::time::timeout(Duration::from_secs(5), self.router.unload(&m.id)).await;
+                let _ =
+                    tokio::time::timeout(Duration::from_secs(5), self.router.unload(&m.id)).await;
                 self.live().died_loading.insert(m.id.clone());
                 m.status = "failed".into();
                 self.log(&format!("model {} died while loading; cleared", m.id));
@@ -193,8 +231,16 @@ impl App {
     }
 
     /// Slots and counters of one server or one model behind the router.
-    pub(crate) async fn read_server(&self, key: &str, client: Client, model: Option<String>, port: Option<u16>) {
-        let Some(_busy) = Busy::take(self, key) else { return };
+    pub(crate) async fn read_server(
+        &self,
+        key: &str,
+        client: Client,
+        model: Option<String>,
+        port: Option<u16>,
+    ) {
+        let Some(_busy) = Busy::take(self, key) else {
+            return;
+        };
         let model = model.as_deref();
         let slots = async {
             let read = client.slots(model, LONGEST);
@@ -240,7 +286,11 @@ impl App {
 
     fn reading_of(&self, key: &str, port: Option<u16>) -> Reading {
         let l = self.live();
-        l.readings.get(key).filter(|r| r.port == port).cloned().unwrap_or_default()
+        l.readings
+            .get(key)
+            .filter(|r| r.port == port)
+            .cloned()
+            .unwrap_or_default()
     }
 
     fn reading(&self, key: &str, port: Option<u16>, change: impl FnOnce(&mut Reading)) {

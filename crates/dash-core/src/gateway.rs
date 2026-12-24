@@ -67,9 +67,9 @@ impl App {
                 self.book().heard(util::now());
                 Ok(Pass(self.arc()))
             }
-            Some(h) if h.project == project => {
-                Err(Closed::NotHolder(format!("Project {project}'s lease is not ready yet. Wait until it is active.")))
-            }
+            Some(h) if h.project == project => Err(Closed::NotHolder(format!(
+                "Project {project}'s lease is not ready yet. Wait until it is active."
+            ))),
             Some(h) => Err(Closed::NotHolder(format!(
                 "Project {} holds the card. Ask for a lease with POST /api/lease and wait until it is active.",
                 h.project
@@ -82,14 +82,21 @@ impl App {
 
     /// The model id behind a role of the project's active profile; anything else is a model id already.
     pub fn model_of_role(&self, project: &str, model: &str) -> String {
-        let holder = self.book().holder().filter(|h| h.project == project).cloned();
+        let holder = self
+            .book()
+            .holder()
+            .filter(|h| h.project == project)
+            .cloned();
         let target = holder.and_then(|h| self.projects.resolve(&h.profile, Some(project)).ok());
         let models = target.map(|t| t.profile.models).unwrap_or_default();
         // A model's own id wins over a role of the same name.
         if models.iter().any(|m| m.id == model) {
             return model.into();
         }
-        models.into_iter().find(|m| !m.role.is_empty() && m.role == model).map_or(model.into(), |m| m.id)
+        models
+            .into_iter()
+            .find(|m| !m.role.is_empty() && m.role == model)
+            .map_or(model.into(), |m| m.id)
     }
 
     pub fn gateway_done(&self, c: GatewayCall) {
@@ -141,7 +148,11 @@ fn find_row(rows: &[Call], g: &GatewayCall, taken: &HashSet<i64>) -> Option<usiz
             && g.prompt_tokens.is_none_or(|n| n == c.prompt_tokens)
     };
     let near = |c: &Call| (c.ts - g.ended).abs();
-    rows.iter().enumerate().filter(|(_, c)| fits(c)).min_by(|a, b| near(a.1).total_cmp(&near(b.1))).map(|(i, _)| i)
+    rows.iter()
+        .enumerate()
+        .filter(|(_, c)| fits(c))
+        .min_by(|a, b| near(a.1).total_cmp(&near(b.1)))
+        .map(|(i, _)| i)
 }
 
 #[cfg(test)]
@@ -149,20 +160,51 @@ mod tests {
     use super::*;
 
     fn row(id: i64, ts: f64, out: u64) -> Call {
-        Call { id, ts, model: "m".into(), out_tokens: out, prompt_tokens: 5, ..Call::default() }
+        Call {
+            id,
+            ts,
+            model: "m".into(),
+            out_tokens: out,
+            prompt_tokens: 5,
+            ..Call::default()
+        }
     }
 
     #[test]
     fn a_call_finds_its_own_row() {
-        let rows = [row(1, 10.0, 30), row(2, 10.1, 40), row(3, 10.2, 40), row(4, 50.0, 40)];
-        let g =
-            GatewayCall { model: "m".into(), started: 9.0, ended: 10.25, out_tokens: Some(40), ..Default::default() };
+        let rows = [
+            row(1, 10.0, 30),
+            row(2, 10.1, 40),
+            row(3, 10.2, 40),
+            row(4, 50.0, 40),
+        ];
+        let g = GatewayCall {
+            model: "m".into(),
+            started: 9.0,
+            ended: 10.25,
+            out_tokens: Some(40),
+            ..Default::default()
+        };
         let mut taken = HashSet::new();
         assert_eq!(find_row(&rows, &g, &taken), Some(2));
         taken.insert(3);
         assert_eq!(find_row(&rows, &g, &taken), Some(1));
         taken.insert(2);
-        assert_eq!(find_row(&rows, &g, &taken), None, "a different count or time is another call");
-        assert_eq!(find_row(&rows, &GatewayCall { model: "x".into(), ..g }, &HashSet::new()), None);
+        assert_eq!(
+            find_row(&rows, &g, &taken),
+            None,
+            "a different count or time is another call"
+        );
+        assert_eq!(
+            find_row(
+                &rows,
+                &GatewayCall {
+                    model: "x".into(),
+                    ..g
+                },
+                &HashSet::new()
+            ),
+            None
+        );
     }
 }

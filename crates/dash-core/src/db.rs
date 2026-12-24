@@ -13,12 +13,15 @@ impl Db {
     pub fn open(path: &Path) -> anyhow::Result<Self> {
         let mut store = Store::open(path)?;
         let (tx, rx) = mpsc::channel::<Work>();
-        std::thread::Builder::new().name("store".into()).spawn(move || {
-            for work in rx {
-                // A fault in one piece of work must not end storage for the night.
-                let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work(&mut store)));
-            }
-        })?;
+        std::thread::Builder::new()
+            .name("store".into())
+            .spawn(move || {
+                for work in rx {
+                    // A fault in one piece of work must not end storage for the night.
+                    let _ =
+                        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work(&mut store)));
+                }
+            })?;
         Ok(Self { tx })
     }
 
@@ -28,8 +31,12 @@ impl Db {
     ) -> anyhow::Result<T> {
         let (tx, rx) = tokio::sync::oneshot::channel();
         let work: Work = Box::new(move |s| _ = tx.send(f(s)));
-        self.tx.send(work).map_err(|_| anyhow::anyhow!("The database thread has ended. Restart the dashboard."))?;
-        rx.await.map_err(|_| anyhow::anyhow!("The database could not finish this. See logs/launcher.log."))?
+        self.tx.send(work).map_err(|_| {
+            anyhow::anyhow!("The database thread has ended. Restart the dashboard.")
+        })?;
+        rx.await.map_err(|_| {
+            anyhow::anyhow!("The database could not finish this. See logs/launcher.log.")
+        })?
     }
 
     /// For writes nobody waits for. A failure goes to `failed`.

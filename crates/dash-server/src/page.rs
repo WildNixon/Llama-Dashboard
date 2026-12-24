@@ -49,7 +49,10 @@ pub async fn classic() -> Response {
 
 /// A file of the page by its path without the leading slash.
 pub fn find(name: &str) -> Option<Response> {
-    FILES.iter().find(|(n, _)| *n == name).map(|(n, bytes)| send(n, *bytes))
+    FILES
+        .iter()
+        .find(|(n, _)| *n == name)
+        .map(|(n, bytes)| send(n, *bytes))
 }
 
 pub fn html(text: String) -> Response {

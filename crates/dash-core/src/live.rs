@@ -116,7 +116,9 @@ impl Live {
     }
 
     pub fn benching(&self) -> bool {
-        self.bench.as_ref().is_some_and(|b| b.status == BenchStatus::Running)
+        self.bench
+            .as_ref()
+            .is_some_and(|b| b.status == BenchStatus::Running)
     }
 
     pub fn notice(&mut self, key: &str, text: impl Into<String>) {
@@ -177,19 +179,24 @@ impl Live {
 
     /// The run that had the card at a moment.
     pub fn window_at(&self, ts: f64) -> Option<&Window> {
-        self.windows.iter().rev().find(|w| w.from <= ts && w.to.is_none_or(|t| ts <= t))
+        self.windows
+            .iter()
+            .rev()
+            .find(|w| w.from <= ts && w.to.is_none_or(|t| ts <= t))
     }
 
     /// Whether some call is in progress, as far as the readings tell.
     pub fn call_in_progress(&self, now: f64) -> bool {
         // A server that has answered nothing for this long is stuck, not busy.
         const STUCK_S: f64 = 900.0;
-        self.models.iter().filter(|m| m.status == "loaded").filter_map(|m| self.readings.get(&m.id)).any(|r| {
-            match r.failing_since {
+        self.models
+            .iter()
+            .filter(|m| m.status == "loaded")
+            .filter_map(|m| self.readings.get(&m.id))
+            .any(|r| match r.failing_since {
                 Some(t) => now - t < STUCK_S,
                 None => r.stats.busy > 0,
-            }
-        })
+            })
     }
 
     fn model_state(&self, m: &Model, bandwidth: Option<f64>) -> Model {
@@ -201,8 +208,14 @@ impl Live {
         if let Some(r) = self.readings.get(&m.id) {
             let mut s = r.stats.clone();
             s.tps_avg = last.unwrap_or(0.0);
-            for slot in s.slots.iter_mut().filter(|s| s.activity == Activity::Reading) {
-                let logged = slot.task.and_then(|t| self.progress.get(&(m.id.clone(), t)));
+            for slot in s
+                .slots
+                .iter_mut()
+                .filter(|s| s.activity == Activity::Reading)
+            {
+                let logged = slot
+                    .task
+                    .and_then(|t| self.progress.get(&(m.id.clone(), t)));
                 slot.prompt_progress = slot.prompt_progress.or(logged.copied());
             }
             m.activity = Some(r.activity);
@@ -213,8 +226,9 @@ impl Live {
             m.vram_dedicated_mib = Some(own.round());
             m.vram_shared_mib = Some(shared.round());
         }
-        m.speed =
-            last.filter(|t| *t > 0.0).and_then(|t| dash_data::findings::speed_limit(bandwidth, &m.path, m.size, t));
+        m.speed = last
+            .filter(|t| *t > 0.0)
+            .and_then(|t| dash_data::findings::speed_limit(bandwidth, &m.path, m.size, t));
         m
     }
 
@@ -225,8 +239,16 @@ impl Live {
             }
             g
         });
-        let bandwidth = gpu.as_ref().and_then(|g| g.first()).and_then(|g| g.bandwidth_gbs).or(cfg.bandwidth_gbs);
-        let mut models: Vec<Model> = self.models.iter().map(|m| self.model_state(m, bandwidth)).collect();
+        let bandwidth = gpu
+            .as_ref()
+            .and_then(|g| g.first())
+            .and_then(|g| g.bandwidth_gbs)
+            .or(cfg.bandwidth_gbs);
+        let mut models: Vec<Model> = self
+            .models
+            .iter()
+            .map(|m| self.model_state(m, bandwidth))
+            .collect();
         models.sort_by_key(|m| m.id.to_lowercase());
         let running = self.phase == Phase::Running;
         let names = projects.iter().flat_map(|l| {
@@ -247,13 +269,28 @@ impl Live {
                 pid: self.pid,
                 port: cfg.router_port,
                 responsive: running.then_some(self.responsive),
-                uptime: self.started_at.filter(|_| running).map(|t| (now - t).max(0.0) as i64),
+                uptime: self
+                    .started_at
+                    .filter(|_| running)
+                    .map(|t| (now - t).max(0.0) as i64),
                 message: self.message.clone(),
-                models_max: self.active().map(|a| a.nmax).filter(|n| *n > 0).unwrap_or(cfg.models_max),
-                exe: if self.exe.is_empty() { cfg.server_exe.clone() } else { self.exe.clone() },
+                models_max: self
+                    .active()
+                    .map(|a| a.nmax)
+                    .filter(|n| *n > 0)
+                    .unwrap_or(cfg.models_max),
+                exe: if self.exe.is_empty() {
+                    cfg.server_exe.clone()
+                } else {
+                    self.exe.clone()
+                },
                 url: cfg.router_url(),
                 children: self.children.len(),
-                engine: if self.engine.is_empty() { "default".into() } else { self.engine.clone() },
+                engine: if self.engine.is_empty() {
+                    "default".into()
+                } else {
+                    self.engine.clone()
+                },
                 build: self.build.clone(),
                 step: self.step.clone(),
                 restarts: self.restarts,
@@ -268,7 +305,12 @@ impl Live {
                 applying: self.applying.clone(),
                 check: self.last_check.clone(),
             },
-            calls: self.calls.iter().skip(self.calls.len().saturating_sub(15)).cloned().collect(),
+            calls: self
+                .calls
+                .iter()
+                .skip(self.calls.len().saturating_sub(15))
+                .cloned()
+                .collect(),
             defaults: self.defaults.clone(),
             projects: projects.iter().map(|l| l.project.clone()).collect(),
             lease,
@@ -276,7 +318,12 @@ impl Live {
             findings: self.findings.clone(),
             bench: self.bench.clone(),
             calls_exact: self.log_problem.is_none(),
-            notices: self.notices.iter().map(|(_, t)| t.clone()).chain(self.log_problem.clone()).collect(),
+            notices: self
+                .notices
+                .iter()
+                .map(|(_, t)| t.clone())
+                .chain(self.log_problem.clone())
+                .collect(),
         }
     }
 }
@@ -330,7 +377,8 @@ impl Reading {
                 activity,
                 prompt_total: s.prompt_total,
                 prompt_done: done,
-                prompt_progress: (reading && s.prompt_total > 0).then(|| done as f64 / s.prompt_total as f64),
+                prompt_progress: (reading && s.prompt_total > 0)
+                    .then(|| done as f64 / s.prompt_total as f64),
             });
         }
         self.decoded = kept;
@@ -390,7 +438,10 @@ mod tests {
     fn a_prompt_being_read_is_not_generating_and_does_not_slow_the_first_speed() {
         let mut r = Reading::default();
         assert!(!r.slots(&[slot(true, 0)], 0.0));
-        assert_eq!((r.activity, r.stats.slots[0].prompt_progress), (Activity::Reading, Some(0.5)));
+        assert_eq!(
+            (r.activity, r.stats.slots[0].prompt_progress),
+            (Activity::Reading, Some(0.5))
+        );
         // The first output after 9 s of reading says nothing about speed yet.
         assert!(r.slots(&[slot(true, 30)], 9.0));
         assert!(!r.slots(&[slot(true, 45)], 9.3));
@@ -399,7 +450,10 @@ mod tests {
         r.slots(&[slot(true, 45)], 9.35);
         assert_eq!(r.stats.tps_live, 50.0);
         r.slots(&[slot(false, 0)], 11.0);
-        assert_eq!((r.activity, r.stats.busy, r.stats.tps_live), (Activity::Idle, 0, 0.0));
+        assert_eq!(
+            (r.activity, r.stats.busy, r.stats.tps_live),
+            (Activity::Idle, 0, 0.0)
+        );
     }
 
     #[test]
@@ -408,16 +462,31 @@ mod tests {
         r.slots(&[slot(true, 0)], 1.0);
         r.failed(2.5);
         r.failed(4.0);
-        assert_eq!((r.activity, r.stats.busy, r.stats.read_at), (Activity::NotAnswering, 1, 1.0));
+        assert_eq!(
+            (r.activity, r.stats.busy, r.stats.read_at),
+            (Activity::NotAnswering, 1, 1.0)
+        );
         assert!(!r.stats.slots_ok);
         assert_eq!(r.failing_since, Some(2.5));
     }
 
     #[test]
     fn calls_find_their_run_by_time() {
-        let w = |run, from, to| Window { run, project: "p".into(), profile: "q".into(), from, to };
-        let l = Live { windows: vec![w(1, 10.0, Some(20.0)), w(2, 21.0, None)], ..Live::default() };
+        let w = |run, from, to| Window {
+            run,
+            project: "p".into(),
+            profile: "q".into(),
+            from,
+            to,
+        };
+        let l = Live {
+            windows: vec![w(1, 10.0, Some(20.0)), w(2, 21.0, None)],
+            ..Live::default()
+        };
         let run = |ts| l.window_at(ts).map(|w| w.run);
-        assert_eq!([run(5.0), run(20.0), run(20.5), run(99.0)], [None, Some(1), None, Some(2)]);
+        assert_eq!(
+            [run(5.0), run(20.0), run(20.5), run(99.0)],
+            [None, Some(1), None, Some(2)]
+        );
     }
 }

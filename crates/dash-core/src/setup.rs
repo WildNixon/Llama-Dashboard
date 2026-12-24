@@ -42,19 +42,39 @@ impl App {
                 return Err(whose(format!("model {} is not in models.ini", m.id)));
             };
             if !std::path::Path::new(&k.path).is_file() {
-                return Err(whose(format!("the file for {} is missing: {}", m.id, k.path)));
+                return Err(whose(format!(
+                    "the file for {} is missing: {}",
+                    m.id, k.path
+                )));
             }
             paths.insert(m.id.clone(), k.path.clone());
         }
-        let text = ini.preset(&t.profile.models, &t.profile.flags).map_err(|e| whose(format!("{e:#}")))?;
+        let text = ini
+            .preset(&t.profile.models, &t.profile.flags)
+            .map_err(|e| whose(format!("{e:#}")))?;
         let nmax = (t.profile.models.len() as u32).max(t.profile.models_max.unwrap_or(0));
         let (engine, exe) = self.cfg.engine_exe(t.engine.as_deref()).map_err(whose)?;
         let sig = self.sig(&text, nmax, &exe);
-        Ok(Plan { target: t.clone(), paths, text, nmax, engine, exe, sig })
+        Ok(Plan {
+            target: t.clone(),
+            paths,
+            text,
+            nmax,
+            engine,
+            exe,
+            sig,
+        })
     }
 
     pub(crate) fn sig(&self, text: &str, nmax: u32, exe: &std::path::Path) -> String {
-        util::hash(format!("{text}|{nmax}|{:?}|{}", self.cfg.extra_args(), exe.display()).as_bytes())
+        util::hash(
+            format!(
+                "{text}|{nmax}|{:?}|{}",
+                self.cfg.extra_args(),
+                exe.display()
+            )
+            .as_bytes(),
+        )
     }
 
     /// Why the profile may not have the card now, if a watched server is up.
@@ -74,13 +94,23 @@ impl App {
     pub(crate) async fn set_up(&self, plan: &Plan) -> Act<Done> {
         let begun = util::now();
         let name = &plan.target.profile.name;
-        let ids: Vec<&str> = plan.target.profile.models.iter().map(|m| m.id.as_str()).collect();
+        let ids: Vec<&str> = plan
+            .target
+            .profile
+            .models
+            .iter()
+            .map(|m| m.id.as_str())
+            .collect();
         self.live().applying = Some(name.clone());
         let r = self.set_up_inner(plan, &ids).await;
         self.live().applying = None;
         let (check, restarted) = r?;
         let record = self.run_record(plan, &check, restarted, util::now() - begun);
-        Ok(Done { check, restarted, record })
+        Ok(Done {
+            check,
+            restarted,
+            record,
+        })
     }
 
     async fn set_up_inner(&self, plan: &Plan, ids: &[&str]) -> Act<(Readiness, bool)> {
@@ -91,16 +121,26 @@ impl App {
         };
         let reuse = same && self.router_alive(Duration::from_millis(1500)).await;
         if reuse {
-            let renamed = self.live().active().filter(|a| a.name != t.profile.name || a.project != t.project).cloned();
+            let renamed = self
+                .live()
+                .active()
+                .filter(|a| a.name != t.profile.name || a.project != t.project)
+                .cloned();
             if let Some(a) = renamed {
-                self.set_active(Some(Active { name: t.profile.name.clone(), project: t.project.clone(), ..a }));
+                self.set_active(Some(Active {
+                    name: t.profile.name.clone(),
+                    project: t.project.clone(),
+                    ..a
+                }));
             }
             self.unload_others(ids).await?;
         } else {
             self.stop_server(CHANGE_LIMIT).await?;
             // Profiles of two projects may share a name, so the project is part of the file's.
             let file = match t.project.as_str() {
-                crate::projects::DEFAULT_PROJECT => format!("profile-{}.ini", util::safe_name(&t.profile.name)),
+                crate::projects::DEFAULT_PROJECT => {
+                    format!("profile-{}.ini", util::safe_name(&t.profile.name))
+                }
                 p => format!("profile-{p}-{}.ini", util::safe_name(&t.profile.name)),
             };
             let preset = self.logs.join(file);
@@ -143,8 +183,17 @@ impl App {
     async fn unload_others(&self, ids: &[&str]) -> Act {
         let up = |s: &str| s == "loaded" || s == "loading";
         let mut others: Vec<String> = match self.router.models().await {
-            Ok(all) => all.into_iter().filter(|m| up(&m.status) && !ids.contains(&m.id.as_str())).map(|m| m.id).collect(),
-            Err(_) => return Err("Could not read the model list. Try again, or stop and start the server.".into()),
+            Ok(all) => all
+                .into_iter()
+                .filter(|m| up(&m.status) && !ids.contains(&m.id.as_str()))
+                .map(|m| m.id)
+                .collect(),
+            Err(_) => {
+                return Err(
+                    "Could not read the model list. Try again, or stop and start the server."
+                        .into(),
+                );
+            }
         };
         for id in &others {
             self.step(format!("Unloading {id}"));
@@ -160,12 +209,23 @@ impl App {
         if others.is_empty() {
             return Ok(());
         }
-        Err(format!("Could not unload: {}. Stop the server, then set up again.", others.join(", ")).into())
+        Err(format!(
+            "Could not unload: {}. Stop the server, then set up again.",
+            others.join(", ")
+        )
+        .into())
     }
 
     /// MiB the model's process holds right now: on the card, and what did not fit there.
     pub(crate) async fn model_memory(&self, id: &str) -> Option<(f64, f64)> {
-        let port = self.router.models().await.ok()?.into_iter().find(|m| m.id == id)?.port?;
+        let port = self
+            .router
+            .models()
+            .await
+            .ok()?
+            .into_iter()
+            .find(|m| m.id == id)?
+            .port?;
         self.os(move |s| {
             let pid = *s.listeners().get(&port)?;
             s.gpu_memory().get(&pid).map(|m| (m.0.round(), m.1.round()))
@@ -177,9 +237,15 @@ impl App {
     /// One short generation, so "ready" means the model has really produced text.
     pub(crate) async fn test(&self, m: &ProfileModel) -> TestGen {
         self.step(format!("Testing {}", m.id));
-        let run = self.router.generate(&m.id, TEST_PROMPT, TEST_TOKENS, 0, true);
+        let run = self
+            .router
+            .generate(&m.id, TEST_PROMPT, TEST_TOKENS, 0, true);
         let answer = tokio::time::timeout(TEST_LIMIT, run).await;
-        let mut t = TestGen { min_tps: m.min_tps, time: util::stamp_spaced(util::now()), ..TestGen::default() };
+        let mut t = TestGen {
+            min_tps: m.min_tps,
+            time: util::stamp_spaced(util::now()),
+            ..TestGen::default()
+        };
         match answer {
             Ok(Ok(g)) => {
                 t.tokens = g.out_tokens;
@@ -190,16 +256,30 @@ impl App {
                     Some("gave no output in the test.".into())
                 } else {
                     m.min_tps.filter(|min| t.tps < *min).map(|min| {
-                        format!("gave {} tokens per second in the test, less than the {min} asked for.", t.tps)
+                        format!(
+                            "gave {} tokens per second in the test, less than the {min} asked for.",
+                            t.tps
+                        )
                     })
                 };
             }
             Ok(Err(e)) => {
-                let code = if e.code == 0 { "no answer".to_string() } else { format!("answer {}", e.code) };
-                t.error = Some(format!("failed the test generation ({code}). {}", e.text).trim().to_string());
+                let code = if e.code == 0 {
+                    "no answer".to_string()
+                } else {
+                    format!("answer {}", e.code)
+                };
+                t.error = Some(
+                    format!("failed the test generation ({code}). {}", e.text)
+                        .trim()
+                        .to_string(),
+                );
             }
             Err(_) => {
-                t.error = Some(format!("gave no complete answer to the test within {} s.", TEST_LIMIT.as_secs()));
+                t.error = Some(format!(
+                    "gave no complete answer to the test within {} s.",
+                    TEST_LIMIT.as_secs()
+                ));
             }
         }
         t.ok = t.error.is_none();
@@ -209,9 +289,14 @@ impl App {
 
     /// Read-only check that a profile is loaded as asked. Changes nothing and generates nothing.
     pub async fn readiness(&self, name: Option<&str>) -> Readiness {
-        let active = self.live().active().map(|a| (a.name.clone(), a.project.clone()));
+        let active = self
+            .live()
+            .active()
+            .map(|a| (a.name.clone(), a.project.clone()));
         let target = match (name, active) {
-            (Some(n), Some((active, project))) if n == active => self.projects.resolve(n, Some(&project)),
+            (Some(n), Some((active, project))) if n == active => {
+                self.projects.resolve(n, Some(&project))
+            }
             (Some(n), _) => self.projects.resolve(n, None),
             (None, Some((n, project))) => self.projects.resolve(&n, Some(&project)),
             (None, None) => {
@@ -222,7 +307,11 @@ impl App {
                 };
             }
         };
-        self.readiness_of(target.map_err(|e| (name.map(str::to_string), e)), &BTreeMap::new()).await
+        self.readiness_of(
+            target.map_err(|e| (name.map(str::to_string), e)),
+            &BTreeMap::new(),
+        )
+        .await
     }
 
     async fn readiness_of(
@@ -230,7 +319,10 @@ impl App {
         target: Result<Target, (Option<String>, String)>,
         at_load: &BTreeMap<String, f64>,
     ) -> Readiness {
-        let mut r = Readiness { time: util::stamp_spaced(util::now()), ..Readiness::default() };
+        let mut r = Readiness {
+            time: util::stamp_spaced(util::now()),
+            ..Readiness::default()
+        };
         let t = match target {
             Ok(t) => t,
             Err((name, e)) => {
@@ -248,29 +340,49 @@ impl App {
             }
         };
         let port = self.cfg.router_port;
-        let looked = self.os(move |s| (s.listeners(), s.gpu_memory(), s.gpus())).await;
+        let looked = self
+            .os(move |s| (s.listeners(), s.gpu_memory(), s.gpus()))
+            .await;
         let (listeners, memory, gpus) = looked.unwrap_or_default();
         let (phase, pid, active, tests) = {
             let l = self.live();
             (l.phase, l.pid, l.active().cloned(), l.tests.clone())
         };
         let pid_is_listener = pid.is_some() && listeners.get(&port).copied() == pid;
-        r.server = Some(ReadyServer { url: self.cfg.router_url(), pid, phase, pid_is_listener });
+        r.server = Some(ReadyServer {
+            url: self.cfg.router_url(),
+            pid,
+            phase,
+            pid_is_listener,
+        });
         if phase != Phase::Running || !self.router_alive(Duration::from_millis(1500)).await {
             r.problems.push("The server is not running.".into());
             return r;
         }
         if !pid_is_listener {
-            r.problems.push("The recorded server pid does not own the server port.".into());
+            r.problems
+                .push("The recorded server pid does not own the server port.".into());
         }
         let name = &t.profile.name;
-        if active.as_ref().is_none_or(|a| a.name != *name || a.project != t.project) {
-            r.problems.push(format!("Profile '{name}' is not the one set up. Press Set up."));
+        if active
+            .as_ref()
+            .is_none_or(|a| a.name != *name || a.project != t.project)
+        {
+            r.problems.push(format!(
+                "Profile '{name}' is not the one set up. Press Set up."
+            ));
         }
         let limit = Duration::from_secs(3);
-        let current = tokio::time::timeout(limit, self.router.models()).await.ok().and_then(Result::ok).unwrap_or_default();
-        let listed =
-            tokio::time::timeout(limit, self.router.v1_models()).await.ok().and_then(Result::ok).unwrap_or_default();
+        let current = tokio::time::timeout(limit, self.router.models())
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .unwrap_or_default();
+        let listed = tokio::time::timeout(limit, self.router.v1_models())
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .unwrap_or_default();
         for w in &t.profile.models {
             let found = current.iter().find(|m| m.id == w.id);
             let path = plan.paths.get(&w.id).cloned().unwrap_or_default();
@@ -289,13 +401,16 @@ impl App {
             };
             if row.status == "loaded" {
                 self.check_loaded(w, &mut row, &mut r.problems, limit).await;
-                row.pid = found.and_then(|m| m.port).and_then(|p| listeners.get(&p).copied());
+                row.pid = found
+                    .and_then(|m| m.port)
+                    .and_then(|p| listeners.get(&p).copied());
                 if let Some((own, shared)) = row.pid.and_then(|p| memory.get(&p)) {
                     let (own, shared) = (own.round(), shared.round());
                     row.vram_dedicated_mib = Some(own);
                     row.vram_shared_mib = Some(shared);
                     row.vram_dedicated_at_load_mib = at_load.get(&w.id).copied();
-                    if let Some(before) = row.vram_dedicated_at_load_mib.filter(|b| b - own > 300.0) {
+                    if let Some(before) = row.vram_dedicated_at_load_mib.filter(|b| b - own > 300.0)
+                    {
                         r.warnings.push(format!(
                             "{}: {} MiB was pushed off the card when the next model loaded. The card is over-full; calls \
                              can be slower when the models take turns.",
@@ -312,38 +427,60 @@ impl App {
                     }
                 }
             } else {
-                r.problems.push(format!("{} is not loaded ({}).", w.id, row.status));
+                r.problems
+                    .push(format!("{} is not loaded ({}).", w.id, row.status));
             }
             r.models.push(row);
         }
         let extra: Vec<&str> = current
             .iter()
-            .filter(|m| ["loaded", "loading"].contains(&m.status.as_str()) && !plan.paths.contains_key(&m.id))
+            .filter(|m| {
+                ["loaded", "loading"].contains(&m.status.as_str())
+                    && !plan.paths.contains_key(&m.id)
+            })
             .map(|m| m.id.as_str())
             .collect();
         if !extra.is_empty() {
-            r.warnings.push(format!("Also loaded, not part of this profile: {}.", extra.join(", ")));
+            r.warnings.push(format!(
+                "Also loaded, not part of this profile: {}.",
+                extra.join(", ")
+            ));
         }
         let busy = self.blockers(&[crate::projects::ANY_WATCHED.into()]).await;
         if !busy.is_empty() {
             let ports: Vec<String> = busy.iter().map(u16::to_string).collect();
-            r.warnings.push(format!("Another llama-server is sharing the GPU on port(s) {}.", ports.join(", ")));
+            r.warnings.push(format!(
+                "Another llama-server is sharing the GPU on port(s) {}.",
+                ports.join(", ")
+            ));
         }
         if let Some(g) = gpus.and_then(|g| g.into_iter().next())
             && let (Some(total), Some(used)) = (g.total_mib, g.used_mib)
         {
             let free = total - used;
             if free < 300.0 {
-                r.warnings.push(format!("Only {free:.0} MiB of VRAM is free."));
+                r.warnings
+                    .push(format!("Only {free:.0} MiB of VRAM is free."));
             }
-            r.gpu = Some(ReadyGpu { name: g.name, total_mib: total, used_mib: used, free_mib: free });
+            r.gpu = Some(ReadyGpu {
+                name: g.name,
+                total_mib: total,
+                used_mib: used,
+                free_mib: free,
+            });
         }
         r.ready = r.problems.is_empty();
         self.live().last_check = Some(r.clone());
         r
     }
 
-    async fn check_loaded(&self, w: &ProfileModel, row: &mut ReadyModel, problems: &mut Vec<String>, limit: Duration) {
+    async fn check_loaded(
+        &self,
+        w: &ProfileModel,
+        row: &mut ReadyModel,
+        problems: &mut Vec<String>,
+        limit: Duration,
+    ) {
         if !row.listed_in_v1_models {
             problems.push(format!("{} is not listed by /v1/models.", w.id));
         }
@@ -352,10 +489,17 @@ impl App {
                 row.slots = Some(slots.len() as u32);
                 row.ctx = Some(slots[0].n_ctx);
                 if let Some(asked) = w.ctx.filter(|c| slots[0].n_ctx < *c) {
-                    problems.push(format!("{} has context {}, less than the {asked} asked for.", w.id, slots[0].n_ctx));
+                    problems.push(format!(
+                        "{} has context {}, less than the {asked} asked for.",
+                        w.id, slots[0].n_ctx
+                    ));
                 }
                 if let Some(asked) = w.slots.filter(|n| slots.len() != *n as usize) {
-                    problems.push(format!("{} has {} slots, not the {asked} asked for.", w.id, slots.len()));
+                    problems.push(format!(
+                        "{} has {} slots, not the {asked} asked for.",
+                        w.id,
+                        slots.len()
+                    ));
                 }
             }
             _ => problems.push(format!("Could not read the slots of {}.", w.id)),
@@ -381,7 +525,11 @@ impl App {
             s.insert("restarted".into(), restarted.into());
         }
         let name = &plan.target.profile.name;
-        let file = self.logs.join("runs").join(format!("{}-{}.json", util::stamp_file(now), util::safe_name(name)));
+        let file = self.logs.join("runs").join(format!(
+            "{}-{}.json",
+            util::stamp_file(now),
+            util::safe_name(name)
+        ));
         let rec = json!({
             "time": util::stamp(now), "profile": name, "project": plan.target.project,
             "description": plan.target.profile.description, "ready": check.ready,
@@ -405,5 +553,8 @@ pub(crate) fn must_be_ready(d: &Done) -> Act {
     if d.check.ready {
         return Ok(());
     }
-    Err(Fail::from(format!("Profile loaded but is not ready: {}", d.check.problems.join(" "))))
+    Err(Fail::from(format!(
+        "Profile loaded but is not ready: {}",
+        d.check.problems.join(" ")
+    )))
 }

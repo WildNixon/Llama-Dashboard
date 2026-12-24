@@ -33,7 +33,13 @@ pub struct Started {
 impl App {
     /// The router answers and says it is one.
     pub(crate) async fn router_alive(&self, limit: Duration) -> bool {
-        if !util::port_open(&self.cfg.host, self.cfg.router_port, Duration::from_millis(300)).await {
+        if !util::port_open(
+            &self.cfg.host,
+            self.cfg.router_port,
+            Duration::from_millis(300),
+        )
+        .await
+        {
             return false;
         }
         match tokio::time::timeout(limit, self.router.props(None)).await {
@@ -46,7 +52,10 @@ impl App {
     pub(crate) async fn owner(&self, port: u16) -> Option<(u32, String, bool)> {
         self.os(move |s| {
             let pid = *s.listeners().get(&port)?;
-            let name = s.processes().get(&pid).map_or_else(|| "another program".to_string(), |p| p.name.clone());
+            let name = s
+                .processes()
+                .get(&pid)
+                .map_or_else(|| "another program".to_string(), |p| p.name.clone());
             let llama = s.is_llama(&name);
             Some((pid, name, llama))
         })
@@ -75,9 +84,14 @@ impl App {
 
     /// Finds the server a former dashboard left running, and what was set up on it.
     pub(crate) async fn adopt_at_boot(&self) {
-        let ours: Option<u32> = std::fs::read_to_string(self.pid_path()).ok().and_then(|t| t.trim().parse().ok());
+        let ours: Option<u32> = std::fs::read_to_string(self.pid_path())
+            .ok()
+            .and_then(|t| t.trim().parse().ok());
         let owner = if self.router_alive(Duration::from_millis(1500)).await {
-            self.owner(self.cfg.router_port).await.filter(|o| o.2).map(|o| o.0)
+            self.owner(self.cfg.router_port)
+                .await
+                .filter(|o| o.2)
+                .map(|o| o.0)
         } else {
             None
         };
@@ -104,7 +118,13 @@ impl App {
 
     /// Model processes whose router died while no dashboard was looking still hold the card.
     async fn sweep_orphans(&self) {
-        let known = self.db.run(|s| s.get("children")).await.ok().flatten().unwrap_or_default();
+        let known = self
+            .db
+            .run(|s| s.get("children"))
+            .await
+            .ok()
+            .flatten()
+            .unwrap_or_default();
         let known: Vec<u32> = serde_json::from_str(&known).unwrap_or_default();
         if known.is_empty() {
             return;
@@ -113,10 +133,14 @@ impl App {
         let killed = self
             .os(move |s| {
                 let (procs, listeners) = (s.processes(), s.listeners());
-                let keep: Vec<u32> = watched.iter().filter_map(|p| listeners.get(p).copied()).collect();
+                let keep: Vec<u32> = watched
+                    .iter()
+                    .filter_map(|p| listeners.get(p).copied())
+                    .collect();
                 let orphan = |pid: &u32| {
                     procs.get(pid).is_some_and(|p| {
-                        let parent_lives = procs.get(&p.parent).is_some_and(|q| s.is_llama(&q.name));
+                        let parent_lives =
+                            procs.get(&p.parent).is_some_and(|q| s.is_llama(&q.name));
                         s.is_llama(&p.name) && !parent_lives && !keep.contains(pid)
                     })
                 };
@@ -127,7 +151,9 @@ impl App {
             .await
             .unwrap_or_default();
         if !killed.is_empty() {
-            self.log(&format!("ended model processes left by a server that died: {killed:?}"));
+            self.log(&format!(
+                "ended model processes left by a server that died: {killed:?}"
+            ));
         }
         self.store(|s| s.set("children", None));
     }
@@ -167,16 +193,30 @@ impl App {
             )
             .into());
         }
-        self.ensure_models_ini().map_err(|e| format!("Could not write models.ini: {e}"))?;
+        self.ensure_models_ini()
+            .map_err(|e| format!("Could not write models.ini: {e}"))?;
         self.step("Starting llama-server");
-        let mut cmd: Vec<String> = ["--host", &self.cfg.host, "--port"].map(String::from).to_vec();
-        cmd.extend([port.to_string(), "--models-preset".into(), spec.preset.display().to_string()]);
-        cmd.extend(["--models-max".into(), spec.models_max.to_string(), "--metrics".into()]);
+        let mut cmd: Vec<String> = ["--host", &self.cfg.host, "--port"]
+            .map(String::from)
+            .to_vec();
+        cmd.extend([
+            port.to_string(),
+            "--models-preset".into(),
+            spec.preset.display().to_string(),
+        ]);
+        cmd.extend([
+            "--models-max".into(),
+            spec.models_max.to_string(),
+            "--metrics".into(),
+        ]);
         cmd.extend(self.cfg.extra_args());
 
         self.set_active(None);
         self.begin_log().await.map_err(|e| {
-            format!("Could not write {}: {e}. Check the disk and the folder's rights.", self.server_log().display())
+            format!(
+                "Could not write {}: {e}. Check the disk and the folder's rights.",
+                self.server_log().display()
+            )
         })?;
         let this_start = {
             let mut l = self.live();
@@ -194,7 +234,12 @@ impl App {
         let spawned = self
             .os(move |s| {
                 let cwd = exe.parent().map(PathBuf::from).unwrap_or_default();
-                let r = s.spawn(&dash_platform::Spawn { exe: &exe, args: &args, cwd: &cwd, log: &log });
+                let r = s.spawn(&dash_platform::Spawn {
+                    exe: &exe,
+                    args: &args,
+                    cwd: &cwd,
+                    log: &log,
+                });
                 if let Ok(pid) = &r {
                     let mut l = app.live();
                     // Stop may have come while the program was being started.
@@ -214,9 +259,14 @@ impl App {
         let pid = match spawned {
             Some(Ok(pid)) => pid,
             other => {
-                let why = other.and_then(Result::err).map_or("no answer".to_string(), |e| format!("{e:#}"));
+                let why = other
+                    .and_then(Result::err)
+                    .map_or("no answer".to_string(), |e| format!("{e:#}"));
                 self.live().server_gone(Phase::Stopped, "");
-                return Err(format!("Could not start llama-server: {why}. Check server_exe in config.json.").into());
+                return Err(format!(
+                    "Could not start llama-server: {why}. Check server_exe in config.json."
+                )
+                .into());
             }
         };
         cmd.insert(0, spec.exe.display().to_string());
@@ -226,25 +276,35 @@ impl App {
         let begun = Instant::now();
         while begun.elapsed() < START_LIMIT {
             if let Some(code) = self.os(move |s| s.exit_code(pid)).await.flatten() {
-                return Err(self.start_failed(format!("llama-server exited during startup (code {code}).")));
+                return Err(
+                    self.start_failed(format!("llama-server exited during startup (code {code})."))
+                );
             }
             if self.router_alive(Duration::from_secs(1)).await {
                 let mut l = self.live();
                 l.phase = Phase::Running;
                 l.responsive = true;
-                return Ok(Started { pid, already: false });
+                return Ok(Started {
+                    pid,
+                    already: false,
+                });
             }
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
         self.os(move |s| s.kill(pid, true)).await;
-        Err(self.start_failed("llama-server did not answer within 45 seconds and was stopped.".into()))
+        Err(self
+            .start_failed("llama-server did not answer within 45 seconds and was stopped.".into()))
     }
 
     fn start_failed(&self, msg: String) -> Fail {
         self.live().server_gone(Phase::Crashed, msg.clone());
         self.clear_pid();
         self.log(&msg);
-        Fail { error: msg, log: self.log_end(), cancelled: false }
+        Fail {
+            error: msg,
+            log: self.log_end(),
+            cancelled: false,
+        }
     }
 
     /// Ends the server and its models. True when there was nothing to stop.
@@ -253,9 +313,11 @@ impl App {
         let begun = Instant::now();
         let known = self.live().pid;
         let mut pid = match known {
-            Some(p) => {
-                self.os(move |s| s.processes().get(&p).is_some_and(|x| s.is_llama(&x.name))).await.filter(|x| *x).and(known)
-            }
+            Some(p) => self
+                .os(move |s| s.processes().get(&p).is_some_and(|x| s.is_llama(&x.name)))
+                .await
+                .filter(|x| *x)
+                .and(known),
             None => None,
         };
         if pid.is_none() && self.router_alive(Duration::from_millis(800)).await {
@@ -282,11 +344,15 @@ impl App {
             let left = self
                 .os(move |s| {
                     let procs = s.processes();
-                    ids.into_iter().filter(|p| procs.get(p).is_some_and(|x| s.is_llama(&x.name))).collect::<Vec<_>>()
+                    ids.into_iter()
+                        .filter(|p| procs.get(p).is_some_and(|x| s.is_llama(&x.name)))
+                        .collect::<Vec<_>>()
                 })
                 .await
                 .unwrap_or_default();
-            if left.is_empty() && !util::port_open(&self.cfg.host, port, Duration::from_millis(100)).await {
+            if left.is_empty()
+                && !util::port_open(&self.cfg.host, port, Duration::from_millis(100)).await
+            {
                 break;
             }
             if begun.elapsed() > limit {
@@ -296,10 +362,13 @@ impl App {
                 l.message = msg.into();
                 return Err(msg.into());
             }
-            self.os(move |s| left.iter().for_each(|p| s.kill(*p, false))).await;
+            self.os(move |s| left.iter().for_each(|p| s.kill(*p, false)))
+                .await;
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
-        self.log(&format!("stopped llama-server pid {pid} (children {kids:?})"));
+        self.log(&format!(
+            "stopped llama-server pid {pid} (children {kids:?})"
+        ));
         self.forget_server();
         Ok(false)
     }
@@ -327,7 +396,9 @@ impl App {
                 self.live().unloading.remove(model);
                 Ok(false)
             }
-            Err(e) if e.text.contains("already running") || e.text.contains("already loaded") => Ok(true),
+            Err(e) if e.text.contains("already running") || e.text.contains("already loaded") => {
+                Ok(true)
+            }
             Err(e) => Err(self.router_said(model, e)),
         }
     }
@@ -337,7 +408,9 @@ impl App {
         self.require_running()?;
         match self.router.unload(model).await {
             Ok(()) => {
-                self.live().unloading.insert(model.into(), util::now() + 30.0);
+                self.live()
+                    .unloading
+                    .insert(model.into(), util::now() + 30.0);
                 Ok(false)
             }
             Err(e) if e.text.contains("not running") || e.text.contains("not loaded") => Ok(true),
@@ -357,21 +430,30 @@ impl App {
     /// Loads one model and waits until it can be used.
     pub(crate) async fn load_and_wait(&self, id: &str, limit: Duration) -> Act {
         self.step(format!("Loading {id}"));
-        self.load_model(id).await.map_err(|f| Fail { error: format!("{id}: {}", f.error), ..f })?;
+        self.load_model(id).await.map_err(|f| Fail {
+            error: format!("{id}: {}", f.error),
+            ..f
+        })?;
         let begun = Instant::now();
         let mut closed_since: Option<Instant> = None;
         loop {
-            let found = match tokio::time::timeout(Duration::from_secs(3), self.router.models()).await {
-                Ok(Ok(all)) => all.into_iter().find(|m| m.id == id),
-                _ => None,
-            };
+            let found =
+                match tokio::time::timeout(Duration::from_secs(3), self.router.models()).await {
+                    Ok(Ok(all)) => all.into_iter().find(|m| m.id == id),
+                    _ => None,
+                };
             let died = self.live().died_loading.contains(id);
-            let (status, failed) = found.as_ref().map_or(("", false), |m| (m.status.as_str(), m.failed));
+            let (status, failed) = found
+                .as_ref()
+                .map_or(("", false), |m| (m.status.as_str(), m.failed));
             if status == "loaded" {
                 return Ok(());
             }
             if failed || died {
-                let code = found.as_ref().and_then(|m| m.exit_code).map_or("?".to_string(), |c| c.to_string());
+                let code = found
+                    .as_ref()
+                    .and_then(|m| m.exit_code)
+                    .map_or("?".to_string(), |c| c.to_string());
                 return Err(self.with_log(format!(
                     "{id} failed to load (exit code {code}). It may not fit in memory: try a smaller context."
                 )));
@@ -386,7 +468,8 @@ impl App {
                 if open {
                     closed_since = None;
                 } else if since.elapsed() > Duration::from_secs(4) {
-                    let _ = tokio::time::timeout(Duration::from_secs(5), self.router.unload(id)).await;
+                    let _ =
+                        tokio::time::timeout(Duration::from_secs(5), self.router.unload(id)).await;
                     return Err(self.with_log(format!(
                         "{id} stopped while loading. It may not fit in memory: try a smaller context."
                     )));
@@ -396,7 +479,9 @@ impl App {
                     return Err(self.with_log(format!("The server stopped while loading {id}.")));
                 }
                 if status == "unloaded" && begun.elapsed() > Duration::from_secs(10) {
-                    return Err(self.with_log(format!("{id} was unloaded again right after loading started.")));
+                    return Err(self.with_log(format!(
+                        "{id} was unloaded again right after loading started."
+                    )));
                 }
             }
             if self.live().phase == Phase::Crashed {
@@ -413,7 +498,11 @@ impl App {
     }
 
     pub(crate) fn with_log(&self, error: String) -> Fail {
-        Fail { error, log: self.log_end(), cancelled: false }
+        Fail {
+            error,
+            log: self.log_end(),
+            cancelled: false,
+        }
     }
 }
 
@@ -425,7 +514,10 @@ pub fn children(s: &dyn dash_platform::Platform, pid: u32) -> Vec<u32> {
     let mut found: Vec<u32> = vec![];
     let mut look = vec![pid];
     while let Some(p) = look.pop() {
-        for q in procs.values().filter(|q| q.parent == p && q.pid != pid && s.is_llama(&q.name)) {
+        for q in procs
+            .values()
+            .filter(|q| q.parent == p && q.pid != pid && s.is_llama(&q.name))
+        {
             if !found.contains(&q.pid) {
                 found.push(q.pid);
                 look.push(q.pid);

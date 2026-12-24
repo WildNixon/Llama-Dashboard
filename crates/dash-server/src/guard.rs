@@ -7,8 +7,10 @@ use axum::{
     response::Response,
 };
 
-fn one<'a>(h: &'a HeaderMap, name: impl header::AsHeaderName) -> &'a str {
-    h.get(name).and_then(|v| v.to_str().ok()).unwrap_or_default()
+fn one(h: &HeaderMap, name: impl header::AsHeaderName) -> &str {
+    h.get(name)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default()
 }
 
 /// Why a request is refused, if it is. A web page elsewhere can make a browser send us requests, but cannot fake `Host`,
@@ -18,9 +20,11 @@ fn refuse(port: u16, method: &Method, path: &str, h: &HeaderMap) -> Option<&'sta
     if !names.iter().any(|n| n == one(h, header::HOST)) {
         return Some("bad host");
     }
-    let foreign = h
-        .get(header::ORIGIN)
-        .is_some_and(|o| !names.iter().any(|n| o.to_str().ok().and_then(|o| o.strip_prefix("http://")) == Some(n)));
+    let foreign = h.get(header::ORIGIN).is_some_and(|o| {
+        !names
+            .iter()
+            .any(|n| o.to_str().ok().and_then(|o| o.strip_prefix("http://")) == Some(n))
+    });
     let gateway = path.starts_with("/gw/");
     if gateway && foreign {
         return Some("forbidden: calls through the gateway may not come from another web page");
@@ -33,7 +37,12 @@ fn refuse(port: u16, method: &Method, path: &str, h: &HeaderMap) -> Option<&'sta
 }
 
 pub async fn guard(State(s): State<Shared>, req: Request, next: Next) -> Response {
-    match refuse(s.app.cfg.dashboard_port, req.method(), req.uri().path(), req.headers()) {
+    match refuse(
+        s.app.cfg.dashboard_port,
+        req.method(),
+        req.uri().path(),
+        req.headers(),
+    ) {
         Some(why) => answer::error(403, why),
         None => next.run(req).await,
     }
@@ -56,18 +65,49 @@ mod tests {
         let ok = ("host", "127.0.0.1:8780");
         let ours = ("x-llama-dash", "1");
         assert!(asked(Method::GET, "/api/state", &[ok]));
-        assert!(asked(Method::GET, "/api/state", &[("host", "localhost:8780")]));
-        for bad in ["evil.example", "127.0.0.1", "127.0.0.1:8781", "localhost:8780.evil.example"] {
+        assert!(asked(
+            Method::GET,
+            "/api/state",
+            &[("host", "localhost:8780")]
+        ));
+        for bad in [
+            "evil.example",
+            "127.0.0.1",
+            "127.0.0.1:8781",
+            "localhost:8780.evil.example",
+        ] {
             assert!(!asked(Method::GET, "/api/state", &[("host", bad)]), "{bad}");
-            assert!(!asked(Method::POST, "/gw/a/v1/completions", &[("host", bad)]), "{bad}");
+            assert!(
+                !asked(Method::POST, "/gw/a/v1/completions", &[("host", bad)]),
+                "{bad}"
+            );
         }
         assert!(!asked(Method::GET, "/api/state", &[]));
         assert!(!asked(Method::POST, "/api/server/stop", &[ok]));
         assert!(asked(Method::POST, "/api/server/stop", &[ok, ours]));
-        assert!(asked(Method::POST, "/api/server/stop", &[ok, ours, ("origin", "http://localhost:8780")]));
-        for bad in ["http://evil.example", "null", "https://127.0.0.1:8780", "http://127.0.0.1:87800"] {
-            assert!(!asked(Method::POST, "/api/server/stop", &[ok, ours, ("origin", bad)]), "{bad}");
-            assert!(!asked(Method::POST, "/gw/a/v1/completions", &[ok, ("origin", bad)]), "{bad}");
+        assert!(asked(
+            Method::POST,
+            "/api/server/stop",
+            &[ok, ours, ("origin", "http://localhost:8780")]
+        ));
+        for bad in [
+            "http://evil.example",
+            "null",
+            "https://127.0.0.1:8780",
+            "http://127.0.0.1:87800",
+        ] {
+            assert!(
+                !asked(
+                    Method::POST,
+                    "/api/server/stop",
+                    &[ok, ours, ("origin", bad)]
+                ),
+                "{bad}"
+            );
+            assert!(
+                !asked(Method::POST, "/gw/a/v1/completions", &[ok, ("origin", bad)]),
+                "{bad}"
+            );
         }
         assert!(asked(Method::POST, "/gw/a/v1/completions", &[ok]));
     }

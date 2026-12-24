@@ -56,7 +56,10 @@ pub enum Released {
 }
 
 pub fn over(s: LeaseStatus) -> bool {
-    matches!(s, LeaseStatus::Refused | LeaseStatus::Released | LeaseStatus::Expired | LeaseStatus::Failed)
+    matches!(
+        s,
+        LeaseStatus::Refused | LeaseStatus::Released | LeaseStatus::Expired | LeaseStatus::Failed
+    )
 }
 
 impl Book {
@@ -79,23 +82,38 @@ impl Book {
             ttl_s: a.ttl_s.max(MIN_TTL_S),
             ..Lease::default()
         };
-        Entry { lease, allowed: a.unattended, name: a.name.into(), heard: now }
+        Entry {
+            lease,
+            allowed: a.unattended,
+            name: a.name.into(),
+            heard: now,
+        }
     }
 
     /// Adds a request to the queue, or returns the lease the project already has for this profile.
     /// Call `next` afterwards. The second value is an implicit lease this one replaced.
     pub fn ask(&mut self, a: &Ask, now: f64) -> (Lease, Option<Lease>) {
         let same = |e: &Entry| e.lease.project == a.project && e.lease.profile == a.profile;
-        if let Some(e) = self.holder.as_mut().filter(|e| same(e)).or(self.queue.iter_mut().find(|e| same(e))) {
+        if let Some(e) = self
+            .holder
+            .as_mut()
+            .filter(|e| same(e))
+            .or(self.queue.iter_mut().find(|e| same(e)))
+        {
             // Asked for in earnest now, so it is protected like any other lease.
             e.lease.implicit = false;
             e.lease.ttl_s = a.ttl_s.max(MIN_TTL_S);
             e.hear(now);
             return (e.lease.clone(), None);
         }
-        let own_implicit = self.holder().is_some_and(|h| h.implicit && h.project == a.project);
-        let replaced =
-            if own_implicit { self.end(LeaseStatus::Released, "Replaced by a new lease.", now) } else { None };
+        let own_implicit = self
+            .holder()
+            .is_some_and(|h| h.implicit && h.project == a.project);
+        let replaced = if own_implicit {
+            self.end(LeaseStatus::Released, "Replaced by a new lease.", now)
+        } else {
+            None
+        };
         let mut e = self.new_entry(a, now);
         if !a.wait
             && let Some(why) = self.taken_by(a.project)
@@ -114,10 +132,20 @@ impl Book {
     /// Who is in the way of a request that will not wait.
     fn taken_by(&self, project: &str) -> Option<String> {
         if let Some(h) = self.holder() {
-            let whose = if h.project == project { " (your own earlier lease; release it first)" } else { "" };
-            return Some(format!("The card is held by project {} with profile {}{whose}.", h.project, h.profile));
+            let whose = if h.project == project {
+                " (your own earlier lease; release it first)"
+            } else {
+                ""
+            };
+            return Some(format!(
+                "The card is held by project {} with profile {}{whose}.",
+                h.project, h.profile
+            ));
         }
-        self.queue.iter().find(|e| e.allowed).map(|e| format!("Project {} is next for the card.", e.lease.project))
+        self.queue
+            .iter()
+            .find(|e| e.allowed)
+            .map(|e| format!("Project {} is next for the card.", e.lease.project))
     }
 
     /// Records a request that is refused before it could queue.
@@ -134,7 +162,11 @@ impl Book {
         if self.holder.is_some() {
             return None;
         }
-        for e in self.queue.iter_mut().filter(|e| !e.allowed && e.lease.status == LeaseStatus::Queued) {
+        for e in self
+            .queue
+            .iter_mut()
+            .filter(|e| !e.allowed && e.lease.status == LeaseStatus::Queued)
+        {
             e.lease.status = LeaseStatus::NeedsAllow;
             e.lease.since = now;
             e.lease.message = "Waiting for you to press Allow.".into();
@@ -146,20 +178,42 @@ impl Book {
         e.lease.place = None;
         e.lease.message = String::new();
         e.heard = now;
-        let grant = Grant { lease: e.lease.clone(), name: e.name.clone() };
+        let grant = Grant {
+            lease: e.lease.clone(),
+            name: e.name.clone(),
+        };
         self.holder = Some(e);
         self.number();
         Some(grant)
     }
 
     /// Takes the card at once for a profile set up by hand. Returns the new lease and the one it pushed out.
-    pub fn take(&mut self, project: &str, profile: &str, ttl_s: u64, now: f64) -> (Lease, Option<Lease>) {
+    pub fn take(
+        &mut self,
+        project: &str,
+        profile: &str,
+        ttl_s: u64,
+        now: f64,
+    ) -> (Lease, Option<Lease>) {
         let pushed = match self.holder() {
-            Some(h) if h.project == project => self.end(LeaseStatus::Released, "Replaced by a new setup.", now),
-            Some(_) => self.end(LeaseStatus::Failed, &format!("The user set up {project}/{profile} instead."), now),
+            Some(h) if h.project == project => {
+                self.end(LeaseStatus::Released, "Replaced by a new setup.", now)
+            }
+            Some(_) => self.end(
+                LeaseStatus::Failed,
+                &format!("The user set up {project}/{profile} instead."),
+                now,
+            ),
             None => None,
         };
-        let ask = Ask { project, profile, ttl_s, wait: true, name: "", unattended: true };
+        let ask = Ask {
+            project,
+            profile,
+            ttl_s,
+            wait: true,
+            name: "",
+            unattended: true,
+        };
         let mut e = self.new_entry(&ask, now);
         e.lease.status = LeaseStatus::Preparing;
         e.lease.implicit = true;
@@ -179,7 +233,11 @@ impl Book {
             return Some(Ok(()));
         }
         let l = self.find(id)?;
-        Some(if over(l.status) { Err(format!("This lease is already over: {}", said(&l))) } else { Ok(()) })
+        Some(if over(l.status) {
+            Err(format!("This lease is already over: {}", said(&l)))
+        } else {
+            Ok(())
+        })
     }
 
     pub fn deny(&mut self, id: &str, now: f64) -> Option<Result<(), String>> {
@@ -199,15 +257,23 @@ impl Book {
 
     pub fn release(&mut self, id: &str, now: f64) -> Released {
         if self.holder().is_some_and(|h| h.id == id) {
-            return self.end(LeaseStatus::Released, "", now).map_or(Released::Unknown, Released::Holder);
+            return self
+                .end(LeaseStatus::Released, "", now)
+                .map_or(Released::Unknown, Released::Holder);
         }
         if let Some(at) = self.queue.iter().position(|e| e.lease.id == id) {
             let e = self.queue.remove(at);
-            let l = self.close(e, LeaseStatus::Released, "Withdrawn before it started.", now);
+            let l = self.close(
+                e,
+                LeaseStatus::Released,
+                "Withdrawn before it started.",
+                now,
+            );
             self.number();
             return Released::Waiting(l);
         }
-        self.find(id).map_or(Released::Unknown, Released::AlreadyOver)
+        self.find(id)
+            .map_or(Released::Unknown, Released::AlreadyOver)
     }
 
     /// None for an unknown id.
@@ -228,7 +294,9 @@ impl Book {
 
     /// Preparing succeeded. False when the lease was taken away meanwhile.
     pub fn ready(&mut self, id: &str, now: f64) -> bool {
-        let Some(e) = self.holder.as_mut().filter(|e| e.lease.id == id) else { return false };
+        let Some(e) = self.holder.as_mut().filter(|e| e.lease.id == id) else {
+            return false;
+        };
         e.lease.status = LeaseStatus::Active;
         e.lease.since = now;
         e.hear(now);
@@ -255,27 +323,45 @@ impl Book {
 
     /// Ends the holder's lease when it is this one.
     pub fn end_if(&mut self, id: &str, status: LeaseStatus, why: &str, now: f64) -> Option<Lease> {
-        if self.holder().is_some_and(|h| h.id == id) { self.end(status, why, now) } else { None }
+        if self.holder().is_some_and(|h| h.id == id) {
+            self.end(status, why, now)
+        } else {
+            None
+        }
     }
 
     /// Ends an active lease that nobody has renewed or used.
     pub fn expire(&mut self, now: f64) -> Option<Lease> {
-        let due = self.holder().filter(|h| h.status == LeaseStatus::Active)?.expires?;
+        let due = self
+            .holder()
+            .filter(|h| h.status == LeaseStatus::Active)?
+            .expires?;
         if now < due {
             return None;
         }
         let ttl = self.holder()?.ttl_s;
-        self.end(LeaseStatus::Expired, &format!("Not renewed and no call for {ttl} s."), now)
+        self.end(
+            LeaseStatus::Expired,
+            &format!("Not renewed and no call for {ttl} s."),
+            now,
+        )
     }
 
     /// After a restart of the dashboard. Setting up cannot go on from the middle, so it starts again from the front of
     /// the queue. A holder gets a short while to renew, because it could not while the dashboard was closed.
     pub fn resume(&mut self, now: f64, grace_s: f64) {
-        if self.holder().is_some_and(|h| h.status == LeaseStatus::Preparing)
+        if self
+            .holder()
+            .is_some_and(|h| h.status == LeaseStatus::Preparing)
             && let Some(mut e) = self.holder.take()
         {
             if e.lease.implicit {
-                self.close(e, LeaseStatus::Failed, "The dashboard closed while this was being set up.", now);
+                self.close(
+                    e,
+                    LeaseStatus::Failed,
+                    "The dashboard closed while this was being set up.",
+                    now,
+                );
             } else {
                 e.lease.status = LeaseStatus::Queued;
                 e.lease.run_id = None;
@@ -296,11 +382,17 @@ impl Book {
     }
 
     pub fn view(&self) -> LeaseState {
-        LeaseState { holder: self.holder().cloned(), queue: self.queue.iter().map(|e| e.lease.clone()).collect() }
+        LeaseState {
+            holder: self.holder().cloned(),
+            queue: self.queue.iter().map(|e| e.lease.clone()).collect(),
+        }
     }
 
     fn entry(&mut self, id: &str) -> Option<&mut Entry> {
-        self.holder.iter_mut().chain(&mut self.queue).find(|e| e.lease.id == id)
+        self.holder
+            .iter_mut()
+            .chain(&mut self.queue)
+            .find(|e| e.lease.id == id)
     }
 
     fn close(&mut self, mut e: Entry, status: LeaseStatus, why: &str, now: f64) -> Lease {
@@ -345,7 +437,11 @@ fn said(l: &Lease) -> String {
         LeaseStatus::Expired => "expired",
         _ => "failed",
     };
-    if l.message.is_empty() { format!("{word}.") } else { format!("{word}. {}", l.message) }
+    if l.message.is_empty() {
+        format!("{word}.")
+    } else {
+        format!("{word}. {}", l.message)
+    }
 }
 
 #[cfg(test)]
@@ -353,7 +449,14 @@ mod tests {
     use super::*;
 
     fn ask<'a>(project: &'a str, unattended: bool, wait: bool) -> Ask<'a> {
-        Ask { project, profile: "p", ttl_s: 10, wait, name: "", unattended }
+        Ask {
+            project,
+            profile: "p",
+            ttl_s: 10,
+            wait,
+            name: "",
+            unattended,
+        }
     }
 
     #[test]
@@ -400,13 +503,19 @@ mod tests {
         let mut b = Book::default();
         let (a, _) = b.ask(&ask("a", true, true), 0.0);
         b.next(0.0);
-        assert!(b.expire(1000.0).is_none(), "setting up does not use up the time");
+        assert!(
+            b.expire(1000.0).is_none(),
+            "setting up does not use up the time"
+        );
         b.ready(&a.id, 1000.0);
         assert_eq!(b.holder().unwrap().expires, Some(1010.0));
         b.heard(1009.0);
         b.heard(1005.0);
         assert!(b.expire(1015.0).is_none());
-        assert_eq!(b.renew(&a.id, 1018.0).unwrap().unwrap().expires, Some(1028.0));
+        assert_eq!(
+            b.renew(&a.id, 1018.0).unwrap().unwrap().expires,
+            Some(1028.0)
+        );
         assert_eq!(b.expire(1028.0).unwrap().status, LeaseStatus::Expired);
         assert!(b.renew(&a.id, 1029.0).unwrap().is_err());
         assert!(b.renew("zz", 1029.0).is_none());
@@ -432,7 +541,15 @@ mod tests {
         let (two, pushed) = b.take("a", "q", 600, 1.0);
         assert_eq!(pushed.unwrap().status, LeaseStatus::Released);
         // Asking for the profile it holds gives the same lease, no longer implicit.
-        let again = b.ask(&Ask { profile: "q", ..ask("a", true, true) }, 2.0).0;
+        let again = b
+            .ask(
+                &Ask {
+                    profile: "q",
+                    ..ask("a", true, true)
+                },
+                2.0,
+            )
+            .0;
         assert_eq!((again.id, again.implicit), (two.id, false));
         let (_, pushed) = b.take("b", "p", 600, 3.0);
         let pushed = pushed.unwrap();
@@ -465,7 +582,9 @@ mod tests {
     fn any_order_of_events_keeps_one_holder() {
         let mut x: u64 = 7;
         let mut roll = |n: u64| {
-            x = x.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            x = x
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
             (x >> 33) % n
         };
         let mut b = Book::default();
@@ -473,7 +592,10 @@ mod tests {
         let mut granted = std::collections::BTreeSet::new();
         for t in 0..20_000 {
             let now = f64::from(t);
-            let id = ids.get(roll(ids.len().max(1) as u64) as usize).cloned().unwrap_or_default();
+            let id = ids
+                .get(roll(ids.len().max(1) as u64) as usize)
+                .cloned()
+                .unwrap_or_default();
             match roll(8) {
                 0 | 1 => {
                     let p = format!("p{}", roll(9));
@@ -492,7 +614,11 @@ mod tests {
                 granted.insert(g.lease.id);
             }
             let v = b.view();
-            assert!(v.queue.iter().all(|l| Some(&l.id) != v.holder.as_ref().map(|h| &h.id) && !over(l.status)));
+            assert!(
+                v.queue
+                    .iter()
+                    .all(|l| Some(&l.id) != v.holder.as_ref().map(|h| &h.id) && !over(l.status))
+            );
             assert!(v.queue.iter().zip(1..).all(|(l, i)| l.place == Some(i)));
         }
         assert!(granted.len() > 100);

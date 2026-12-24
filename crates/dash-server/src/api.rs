@@ -13,7 +13,8 @@ use axum::{
     routing::{any, get, post},
 };
 use dash_core::{
-    App, No, bench::BenchAsk, holding::LeaseAsk, projects::DEFAULT_PROJECT, settings::SettingsAsk, tools::FitAsk, util,
+    App, No, bench::BenchAsk, holding::LeaseAsk, projects::DEFAULT_PROJECT, settings::SettingsAsk,
+    tools::FitAsk, util,
 };
 use dash_data::store::{CallFilter, HistoryQuery};
 use dash_types::{BenchChange, CallStatus, ProfileModel};
@@ -69,7 +70,10 @@ pub fn router(s: Shared) -> Router {
         .route("/api/bench", get(bench))
         .route("/api/bench/start", post(bench_start))
         .route("/api/bench/cancel", post(bench_cancel))
-        .route("/gw/{project}/v1/{*rest}", any(gateway::forward).layer(DefaultBodyLimit::disable()))
+        .route(
+            "/gw/{project}/v1/{*rest}",
+            any(gateway::forward).layer(DefaultBodyLimit::disable()),
+        )
         .fallback(other)
         .method_not_allowed_fallback(other)
         .layer(middleware::from_fn_with_state(s.clone(), guard::guard))
@@ -132,12 +136,17 @@ impl Body {
     fn number(&self, key: &str) -> Read<Option<u64>> {
         match self.0.get(key) {
             None | Some(Value::Null) => Ok(None),
-            Some(v) => v.as_u64().map(Some).ok_or_else(|| bad(format!("{key} must be a whole number, 0 or more"))),
+            Some(v) => v
+                .as_u64()
+                .map(Some)
+                .ok_or_else(|| bad(format!("{key} must be a whole number, 0 or more"))),
         }
     }
 
     fn number32(&self, key: &str) -> Read<Option<u32>> {
-        self.number(key)?.map(|n| u32::try_from(n).map_err(|_| bad(format!("{key} is too large")))).transpose()
+        self.number(key)?
+            .map(|n| u32::try_from(n).map_err(|_| bad(format!("{key} is too large"))))
+            .transpose()
     }
 
     fn yes(&self, key: &str) -> bool {
@@ -147,19 +156,29 @@ impl Body {
     fn list<T: DeserializeOwned>(&self, key: &str) -> Read<Option<Vec<T>>> {
         match self.0.get(key) {
             None | Some(Value::Null) => Ok(None),
-            Some(v) => {
-                serde_json::from_value(v.clone()).map(Some).map_err(|e| bad(format!("{key} is not usable: {e}")))
-            }
+            Some(v) => serde_json::from_value(v.clone())
+                .map(Some)
+                .map_err(|e| bad(format!("{key} is not usable: {e}"))),
         }
     }
 
     fn flags(&self) -> Read<std::collections::BTreeMap<String, String>> {
         let mut out = std::collections::BTreeMap::new();
-        for (k, v) in self.0.get("flags").and_then(Value::as_object).into_iter().flatten() {
+        for (k, v) in self
+            .0
+            .get("flags")
+            .and_then(Value::as_object)
+            .into_iter()
+            .flatten()
+        {
             let text = match v {
                 Value::String(s) => s.clone(),
                 Value::Bool(_) | Value::Number(_) => v.to_string(),
-                _ => return Err(bad(format!("flag {k} must be a text, a number or true/false"))),
+                _ => {
+                    return Err(bad(format!(
+                        "flag {k} must be a text, a number or true/false"
+                    )));
+                }
             };
             out.insert(k.clone(), text);
         }
@@ -171,7 +190,9 @@ impl Body {
 fn asked<T: std::str::FromStr>(q: &Asked, key: &str, default: T) -> Read<T> {
     match q.get(key).filter(|s| !s.is_empty()) {
         None => Ok(default),
-        Some(s) => s.parse().map_err(|_| bad(format!("{key} is not a usable number: {s}"))),
+        Some(s) => s
+            .parse()
+            .map_err(|_| bad(format!("{key} is not a usable number: {s}"))),
     }
 }
 
@@ -180,13 +201,18 @@ fn asked_text(q: &Asked, key: &str) -> Option<String> {
 }
 
 fn asked_id(q: &Asked, key: &str) -> Read<Option<i64>> {
-    q.get(key).filter(|s| !s.is_empty()).map(|_| asked(q, key, 0)).transpose()
+    q.get(key)
+        .filter(|s| !s.is_empty())
+        .map(|_| asked(q, key, 0))
+        .transpose()
 }
 
 // ---- reading state
 
 async fn ping() -> Response {
-    answer::json(&json!({"ok": true, "app": "llama-dashboard", "version": env!("CARGO_PKG_VERSION")}))
+    answer::json(
+        &json!({"ok": true, "app": "llama-dashboard", "version": env!("CARGO_PKG_VERSION")}),
+    )
 }
 
 async fn state(State(s): State<Shared>) -> Response {
@@ -198,13 +224,17 @@ async fn events(State(s): State<Shared>) -> Response {
         let text = serde_json::to_string(&*state).unwrap_or_default();
         Ok::<_, Infallible>(Event::default().event("state").data(text))
     });
-    Sse::new(stream).keep_alive(KeepAlive::default()).into_response()
+    Sse::new(stream)
+        .keep_alive(KeepAlive::default())
+        .into_response()
 }
 
 async fn profiles(State(s): State<Shared>) -> Response {
     let (profiles, error) = s.app.projects.old_profiles();
     let active = s.app.state().profile.active.clone();
-    answer::json(&json!({"ok": error.is_none(), "error": error, "profiles": profiles, "active": active}))
+    answer::json(
+        &json!({"ok": error.is_none(), "error": error, "profiles": profiles, "active": active}),
+    )
 }
 
 async fn ready(State(s): State<Shared>, q: Asked) -> Response {
@@ -216,12 +246,19 @@ async fn calls(State(s): State<Shared>, q: Asked) -> Response {
         None => None,
         Some(t) => match serde_json::from_value::<CallStatus>(Value::String(t)) {
             Ok(v) => Some(v),
-            Err(_) => return answer::error(400, "status must be ok, rejected, error, cancelled or truncated"),
+            Err(_) => {
+                return answer::error(
+                    400,
+                    "status must be ok, rejected, error, cancelled or truncated",
+                );
+            }
         },
     };
     let f = CallFilter {
         // The old dashboard took any odd number for the default.
-        n: q.get("n").and_then(|n| n.parse::<i64>().ok()).map_or(200, |n| n.clamp(1, 5000)) as u32,
+        n: q.get("n")
+            .and_then(|n| n.parse::<i64>().ok())
+            .map_or(200, |n| n.clamp(1, 5000)) as u32,
         project: asked_text(&q, "project"),
         model: asked_text(&q, "model"),
         status,
@@ -235,7 +272,13 @@ async fn calls(State(s): State<Shared>, q: Asked) -> Response {
 }
 
 async fn projects(State(s): State<Shared>) -> Response {
-    let all: Vec<_> = s.app.projects.load().iter().map(|l| l.project.clone()).collect();
+    let all: Vec<_> = s
+        .app
+        .projects
+        .load()
+        .iter()
+        .map(|l| l.project.clone())
+        .collect();
     answer::json(&json!({"ok": true, "projects": all}))
 }
 
@@ -286,10 +329,24 @@ async fn settings(State(s): State<Shared>, body: Bytes) -> Response {
         None | Some(Value::Null) => None,
         Some(v) if v == "auto" || v.as_u64() == Some(0) => None,
         // Out of range on purpose: the core names the range.
-        Some(v) => Some(v.as_u64().and_then(|n| u32::try_from(n).ok()).unwrap_or(u32::MAX)),
+        Some(v) => Some(
+            v.as_u64()
+                .and_then(|n| u32::try_from(n).ok())
+                .unwrap_or(u32::MAX),
+        ),
     };
     let reload = b.0.get("reload").and_then(Value::as_bool) != Some(false);
-    answer::from(s.app.settings(SettingsAsk { model, ctx, slots, reload, confirm: b.yes("confirm") }).await)
+    answer::from(
+        s.app
+            .settings(SettingsAsk {
+                model,
+                ctx,
+                slots,
+                reload,
+                confirm: b.yes("confirm"),
+            })
+            .await,
+    )
 }
 
 async fn rescan(State(s): State<Shared>, body: Bytes) -> Response {
@@ -310,7 +367,13 @@ async fn watched_stop(State(s): State<Shared>, body: Bytes) -> Response {
     let Ok(port) = u16::try_from(port) else {
         return answer::error(200, format!("Port {port} is not a watched port."));
     };
-    answer::from(s.app.stop_watched(port).await.map(|already| json!({"ok": true, "already": already})).map_err(No::Fail))
+    answer::from(
+        s.app
+            .stop_watched(port)
+            .await
+            .map(|already| json!({"ok": true, "already": already}))
+            .map_err(No::Fail),
+    )
 }
 
 // ---- leases
@@ -332,7 +395,9 @@ async fn lease_ask(State(s): State<Shared>, body: Bytes) -> Response {
 }
 
 async fn lease_get(State(s): State<Shared>, q: Asked) -> Response {
-    let Some(id) = asked_text(&q, "id") else { return answer::error(400, "id is required") };
+    let Some(id) = asked_text(&q, "id") else {
+        return answer::error(400, "id is required");
+    };
     lease_answer(s.app.lease_by_id(&id))
 }
 
@@ -364,11 +429,17 @@ async fn runs(State(s): State<Shared>, q: Asked) -> Response {
 }
 
 fn run_id(text: &str) -> Read<i64> {
-    text.parse().map_err(|_| Box::new(answer::error(404, format!("There is no run {text}."))))
+    text.parse()
+        .map_err(|_| Box::new(answer::error(404, format!("There is no run {text}."))))
 }
 
 async fn run(State(s): State<Shared>, Path(id): Path<String>) -> Response {
-    answer::from(s.app.run_by_id(read!(run_id(&id))).await.map(|r| json!({"ok": true, "run": r})))
+    answer::from(
+        s.app
+            .run_by_id(read!(run_id(&id)))
+            .await
+            .map(|r| json!({"ok": true, "run": r})),
+    )
 }
 
 async fn report(State(s): State<Shared>, Path(id): Path<String>) -> Response {
@@ -394,7 +465,9 @@ async fn compare(State(s): State<Shared>, q: Asked) -> Response {
 }
 
 async fn history(State(s): State<Shared>, q: Asked) -> Response {
-    let Some(metric) = asked_text(&q, "metric") else { return answer::error(400, "metric is required") };
+    let Some(metric) = asked_text(&q, "metric") else {
+        return answer::error(400, "metric is required");
+    };
     let to = read!(asked(&q, "to", util::now()));
     let h = HistoryQuery {
         metric,
@@ -428,7 +501,10 @@ async fn fit(State(s): State<Shared>, body: Bytes) -> Response {
     let ask = match read!(b.text_or_none("profile")) {
         Some(p) => FitAsk::Profile(p),
         None => FitAsk::Model(ProfileModel {
-            id: read!(b.text("model").map_err(|_| bad("model or profile is required"))),
+            id: read!(
+                b.text("model")
+                    .map_err(|_| bad("model or profile is required"))
+            ),
             ctx: read!(b.number("ctx")),
             slots: read!(b.number32("slots")).filter(|n| *n > 0),
             flags: read!(b.flags()),
@@ -464,7 +540,12 @@ async fn bench_start(State(s): State<Shared>, body: Bytes) -> Response {
         repeats: read!(b.number32("repeats")).unwrap_or(3),
         confirm: b.yes("confirm"),
     };
-    answer::from(s.app.bench_start(ask).await.map(|b| json!({"ok": true, "bench": b})))
+    answer::from(
+        s.app
+            .bench_start(ask)
+            .await
+            .map(|b| json!({"ok": true, "bench": b})),
+    )
 }
 
 async fn bench(State(s): State<Shared>) -> Response {

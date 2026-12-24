@@ -64,7 +64,9 @@ struct Measured {
 type Variant = (Option<BenchChange>, ProfileModel);
 
 fn describe(c: Option<&BenchChange>) -> String {
-    c.map_or("the profile as it is".into(), |c| format!("{} = {}", c.setting, c.value))
+    c.map_or("the profile as it is".into(), |c| {
+        format!("{} = {}", c.setting, c.value)
+    })
 }
 
 impl App {
@@ -73,7 +75,13 @@ impl App {
         self.plan(&t)?;
         let Some(base) = t.profile.models.iter().find(|m| m.id == a.model).cloned() else {
             let ids: Vec<&str> = t.profile.models.iter().map(|m| m.id.as_str()).collect();
-            return Err(format!("Profile '{}' has no model {}. It has: {}.", a.profile, a.model, ids.join(", ")).into());
+            return Err(format!(
+                "Profile '{}' has no model {}. It has: {}.",
+                a.profile,
+                a.model,
+                ids.join(", ")
+            )
+            .into());
         };
         let tests = match a.tests {
             Some(t) if !t.is_empty() => t,
@@ -90,7 +98,11 @@ impl App {
             return Err(TWICE.into());
         }
         let count = self.db.run(|s| {
-            let n = s.get(COUNT)?.and_then(|t| t.parse::<i64>().ok()).unwrap_or(0) + 1;
+            let n = s
+                .get(COUNT)?
+                .and_then(|t| t.parse::<i64>().ok())
+                .unwrap_or(0)
+                + 1;
             s.set(COUNT, Some(&n.to_string()))?;
             Ok(n)
         });
@@ -117,7 +129,11 @@ impl App {
         }
         self.publish();
         let prompts = a.prompt.map_or_else(rules::prompts, |p| vec![p]);
-        let how = How { prompts, n_predict: a.n_predict.clamp(1, 4096), repeats: a.repeats.clamp(1, 20) };
+        let how = How {
+            prompts,
+            n_predict: a.n_predict.clamp(1, 4096),
+            repeats: a.repeats.clamp(1, 20),
+        };
         let app = self.arc();
         tokio::spawn(async move {
             let work = app.clone();
@@ -162,7 +178,10 @@ impl App {
                 Ok(Some(e)) => (b.status, b.error) = (BenchStatus::Failed, Some(e)),
                 // Its own cancel, or Stop.
                 Err(f) if f.cancelled => {
-                    (b.status, b.error) = (BenchStatus::Cancelled, (!f.error.is_empty()).then_some(f.error));
+                    (b.status, b.error) = (
+                        BenchStatus::Cancelled,
+                        (!f.error.is_empty()).then_some(f.error),
+                    );
                 }
                 Err(f) => (b.status, b.error) = (BenchStatus::Failed, Some(f.error)),
             }
@@ -193,23 +212,45 @@ impl App {
         };
         self.bench_step("Putting the original setup back");
         if let Err(f) = self.put_back(&before).await {
-            return Err(format!("The original setup could not be put back: {} Press Set up again.", f.error).into());
+            return Err(format!(
+                "The original setup could not be put back: {} Press Set up again.",
+                f.error
+            )
+            .into());
         }
-        failed.ok_or(Fail { cancelled: true, ..Fail::default() })
+        failed.ok_or(Fail {
+            cancelled: true,
+            ..Fail::default()
+        })
     }
 
     fn before(&self) -> Before {
         let l = self.live();
         let active = l.active().cloned();
-        let preset_at = l.cmd.iter().position(|a| a == "--models-preset").and_then(|i| l.cmd.get(i + 1));
+        let preset_at = l
+            .cmd
+            .iter()
+            .position(|a| a == "--models-preset")
+            .and_then(|i| l.cmd.get(i + 1));
         Before {
             running: l.phase == Phase::Running,
             pid: l.pid,
             engine: l.engine.clone(),
-            exe: if l.exe.is_empty() { PathBuf::from(&self.cfg.server_exe) } else { PathBuf::from(&l.exe) },
-            preset: preset_at.map(PathBuf::from).unwrap_or_else(|| self.ini_path()),
+            exe: if l.exe.is_empty() {
+                PathBuf::from(&self.cfg.server_exe)
+            } else {
+                PathBuf::from(&l.exe)
+            },
+            preset: preset_at
+                .map(PathBuf::from)
+                .unwrap_or_else(|| self.ini_path()),
             nmax: active.as_ref().map_or(self.cfg.models_max, |a| a.nmax),
-            loaded: l.models.iter().filter(|m| m.status == "loaded").map(|m| m.id.clone()).collect(),
+            loaded: l
+                .models
+                .iter()
+                .filter(|m| m.status == "loaded")
+                .map(|m| m.id.clone())
+                .collect(),
             active,
             test_pid: None,
         }
@@ -218,10 +259,18 @@ impl App {
     async fn note(&self, b: &Before) -> Act {
         let text = serde_json::to_string(b).map_err(|e| e.to_string())?;
         let saved = self.db.run(move |s| s.set(NOTE, Some(&text))).await;
-        saved.map_err(|e| format!("The test cannot go on, because the setup could not be noted: {e:#}").into())
+        saved.map_err(|e| {
+            format!("The test cannot go on, because the setup could not be noted: {e:#}").into()
+        })
     }
 
-    async fn measure_all(&self, t: &Target, variants: Vec<Variant>, how: &How, before: &mut Before) -> Act {
+    async fn measure_all(
+        &self,
+        t: &Target,
+        variants: Vec<Variant>,
+        how: &How,
+        before: &mut Before,
+    ) -> Act {
         let mut first: Option<Vec<String>> = None;
         for (i, (change, model)) in variants.into_iter().enumerate() {
             self.bench_step(&format!("Testing {}", describe(change.as_ref())));
@@ -231,10 +280,17 @@ impl App {
                     first = Some(m.texts);
                     m.result
                 }
-                (Ok(m), Some(base)) => BenchResult { same_output: Some(m.texts == *base), ..m.result },
+                (Ok(m), Some(base)) => BenchResult {
+                    same_output: Some(m.texts == *base),
+                    ..m.result
+                },
                 // Without the baseline there is nothing to compare with.
                 (Err(f), None) => return Err(f),
-                (Err(f), Some(_)) => BenchResult { change, error: Some(f.error), ..BenchResult::default() },
+                (Err(f), Some(_)) => BenchResult {
+                    change,
+                    error: Some(f.error),
+                    ..BenchResult::default()
+                },
             };
             if let Some(b) = &mut self.live().bench {
                 b.results.push(result);
@@ -260,7 +316,8 @@ impl App {
         let plan = self.plan(&t)?;
         self.start_for_test(&plan, before).await?;
         for m in &t.profile.models {
-            self.load_and_wait(&m.id, Duration::from_secs(t.profile.load_timeout_s.max(1))).await?;
+            self.load_and_wait(&m.id, Duration::from_secs(t.profile.load_timeout_s.max(1)))
+                .await?;
         }
         let what = describe(change.as_ref());
         let slots = model.slots.unwrap_or(1).max(1);
@@ -270,12 +327,22 @@ impl App {
                 self.step(format!("Measuring {what}, {n} of {}", how.repeats));
                 let begun = Instant::now();
                 // As many at once as there are slots: that is what more slots are for.
-                let one = || self.router.generate(&model.id, prompt, how.n_predict, 0, true);
+                let one = || {
+                    self.router
+                        .generate(&model.id, prompt, how.n_predict, 0, true)
+                };
                 let runs = futures_util::future::try_join_all((0..slots).map(|_| one()));
                 let answers = match tokio::time::timeout(ONE_GENERATION, runs).await {
                     Ok(Ok(a)) => a,
-                    Ok(Err(e)) => return Err(format!("The generation failed ({}): {}", e.code, e.text).into()),
-                    Err(_) => return Err("A generation took longer than 5 minutes. Use a smaller n_predict.".into()),
+                    Ok(Err(e)) => {
+                        return Err(format!("The generation failed ({}): {}", e.code, e.text).into());
+                    }
+                    Err(_) => {
+                        return Err(
+                            "A generation took longer than 5 minutes. Use a smaller n_predict."
+                                .into(),
+                        );
+                    }
                 };
                 let wall = begun.elapsed().as_secs_f64();
                 if n == 0 {
@@ -306,7 +373,12 @@ impl App {
         let preset = self.logs.join("speed-test.ini");
         util::write_whole(&preset, &plan.text)
             .map_err(|e| format!("{} could not be written: {e}", preset.display()))?;
-        let spec = StartSpec { engine: plan.engine.clone(), exe: plan.exe.clone(), preset, models_max: plan.nmax };
+        let spec = StartSpec {
+            engine: plan.engine.clone(),
+            exe: plan.exe.clone(),
+            preset,
+            models_max: plan.nmax,
+        };
         before.test_pid = Some(self.start_server(spec).await?.pid);
         self.note(before).await
     }
@@ -320,12 +392,20 @@ impl App {
         if !b.running {
             return Ok(());
         }
-        let spec =
-            StartSpec { engine: b.engine.clone(), exe: b.exe.clone(), preset: b.preset.clone(), models_max: b.nmax };
+        let spec = StartSpec {
+            engine: b.engine.clone(),
+            exe: b.exe.clone(),
+            preset: b.preset.clone(),
+            models_max: b.nmax,
+        };
         let pid = self.start_server(spec).await?.pid;
         if let Some(a) = &b.active {
             let cmd = self.live().cmd.clone();
-            self.set_active(Some(Active { pid, cmd, ..a.clone() }));
+            self.set_active(Some(Active {
+                pid,
+                cmd,
+                ..a.clone()
+            }));
         }
         for id in &b.loaded {
             self.load_and_wait(id, Duration::from_secs(300)).await?;
@@ -339,7 +419,9 @@ impl App {
         let read = self.db.run(|s| Ok((s.get(NOTE)?, s.get(LAST)?))).await;
         let Ok((note, last)) = read else { return };
         self.live().bench = last.and_then(|t| serde_json::from_str(&t).ok());
-        let Some(b) = note.and_then(|t| serde_json::from_str::<Before>(&t).ok()) else { return };
+        let Some(b) = note.and_then(|t| serde_json::from_str::<Before>(&t).ok()) else {
+            return;
+        };
         let is_tests = {
             let l = self.live();
             match (l.pid, b.test_pid) {
@@ -357,7 +439,12 @@ impl App {
         let app = self.arc();
         tokio::spawn(async move {
             let work = app.clone();
-            let r = app.act(CancellationToken::new(), async move { work.put_back(&b).await }).await;
+            let r = app
+                .act(
+                    CancellationToken::new(),
+                    async move { work.put_back(&b).await },
+                )
+                .await;
             if let Err(f) = r {
                 let text = format!(
                     "A speed test was cut off, and the setup before it could not be put back: {} Press Set up.",

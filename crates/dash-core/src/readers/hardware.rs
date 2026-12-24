@@ -6,7 +6,9 @@ const KEEP_S: f64 = 10.0;
 
 impl App {
     pub(crate) async fn hardware_pass(&self) {
-        let Some((gpus, memory)) = self.os(|s| (s.gpus(), s.gpu_memory())).await else { return };
+        let Some((gpus, memory)) = self.os(|s| (s.gpus(), s.gpu_memory())).await else {
+            return;
+        };
         let now = util::now();
         let mut l = self.live();
         if gpus.is_some() {
