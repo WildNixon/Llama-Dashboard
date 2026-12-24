@@ -2,6 +2,7 @@
 //! `dash_data::bench` says what to test and what the numbers mean.
 use crate::{
     app::{Act, App, Fail, No, lock},
+    keep::keep,
     leases::Confirm,
     live::Active,
     projects::Target,
@@ -133,9 +134,10 @@ impl App {
         let app = self.arc();
         tokio::spawn(async move {
             let work = app.clone();
-            let test = async move { work.bench(&t, variants, &how, cancel).await };
+            let of = t.clone();
+            let test = async move { work.bench(&of, variants, &how, cancel).await };
             let r = app.act(CancellationToken::new(), test).await;
-            app.bench_over(r);
+            app.bench_over(r, |change| keep(&t, &rules::apply(&base, change).ok()?));
         });
         Ok(bench)
     }
@@ -180,7 +182,12 @@ impl App {
         self.publish();
     }
 
-    fn bench_over(&self, r: Act<Option<String>>) {
+    /// `keep` says how to write a change into the project's file.
+    fn bench_over(
+        &self,
+        r: Act<Option<String>>,
+        keep: impl Fn(&BenchChange) -> Option<(String, String)>,
+    ) {
         let last = {
             let mut l = self.live();
             let Some(b) = &mut l.bench else { return };
@@ -188,6 +195,7 @@ impl App {
             match r {
                 Ok(None) => {
                     let (advice, recommended) = rules::decide(&b.results);
+                    (b.keep, b.keep_where) = recommended.as_ref().and_then(&keep).unzip();
                     (b.status, b.advice, b.recommended) = (BenchStatus::Done, advice, recommended);
                 }
                 Ok(Some(e)) => (b.status, b.error) = (BenchStatus::Failed, Some(e)),

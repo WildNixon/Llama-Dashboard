@@ -6,6 +6,7 @@ mod db;
 mod estimates;
 pub mod gateway;
 pub mod holding;
+mod keep;
 pub mod leases;
 mod live;
 mod logs;

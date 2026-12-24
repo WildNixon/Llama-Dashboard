@@ -351,6 +351,56 @@ async fn a_speed_test_leaves_no_setting_out() {
     assert!(b["results"][0]["error"].is_string(), "{b}");
 }
 
+/// A change that wins comes with the text that keeps it, and the next setup starts llama-server with that.
+#[tokio::test]
+async fn the_advice_of_a_speed_test_can_be_pasted() {
+    let d = Dash::new(json!({})).await;
+    d.project("one", "", "");
+    d.act(
+        "/api/bench/start",
+        bench(json!({"project": "one", "profile": "p"})),
+    )
+    .await;
+    // Only the compressed cache is fast.
+    let mut fast = false;
+    d.until("the speed test is done", 50, async || {
+        let b = d.ok("/api/bench").await["bench"].clone();
+        let now = b["step"].to_string().contains("cache-type");
+        if now != fast {
+            fast = now;
+            d.fake(json!({"gen_tps": if now { 900 } else { 200 }}));
+        }
+        b["status"] == "done"
+    })
+    .await;
+    let b = d.ok("/api/bench").await["bench"].clone();
+    assert_eq!(b["recommended"]["setting"], "cache-type", "{b}");
+    let keep = b["keep"].as_str().unwrap();
+    assert_eq!(
+        keep,
+        "flags = { cache-type-k = \"q8_0\", cache-type-v = \"q8_0\" }"
+    );
+    let place = b["keep_where"].as_str().unwrap();
+    assert!(
+        place.contains("projects/one.toml") && place.contains("after its id"),
+        "{place}"
+    );
+    let id = format!("id = \"{A}\"");
+    let toml = d.read("projects/one.toml");
+    d.write(
+        "projects/one.toml",
+        &toml.replace(&id, &format!("{id}, {keep}")),
+    );
+    d.act("/api/profile/apply", json!({"name": "one/p"})).await;
+    let preset = d.read("logs/profile-one-p.ini");
+    assert!(
+        preset.contains("cache-type-k = q8_0")
+            && preset.contains("cache-type-v = q8_0")
+            && !preset.contains("cache-type ="),
+        "{preset}"
+    );
+}
+
 /// Cancel at any moment counts, and what was set up before is there again when the test says it is over.
 #[tokio::test]
 async fn a_speed_test_can_be_cancelled_from_its_first_moment() {
