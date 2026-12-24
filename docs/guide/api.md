@@ -62,7 +62,7 @@ A 502 from `/gw/` means that llama-server did not answer. The dashboard never se
 
 ## Python
 
-Needs only Python itself, no packages. Save it as `use_card.py` and run `python use_card.py`.
+Needs only Python itself, no packages. Save it as **use_card.py** and run `python use_card.py`.
 
 ```python
 import json
@@ -149,7 +149,7 @@ print("released")
 
 ## PowerShell
 
-The same steps. Save it as `use_card.ps1` and run `powershell -ExecutionPolicy Bypass -File use_card.ps1`.
+The same steps. Save it as **use_card.ps1** and run `powershell -ExecutionPolicy Bypass -File use_card.ps1`.
 
 ```powershell
 $ErrorActionPreference = "Stop"
