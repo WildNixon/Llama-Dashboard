@@ -207,7 +207,7 @@ fn RunList(runs: Fetched<Runs>) -> impl IntoView {
         view! {
             <tr data-id=id.to_string()>
                 <td class="num" data-label="Run">{id}</td>
-                <td class="name" data-label="Project">{project}<span class="under dim">{if r.name.is_empty() { r.profile } else { format!("{} · {}", r.name, r.profile) }}</span></td>
+                <td class="name" data-label="Project">{project}<span class="under dim">{if r.name.is_empty() { r.profile } else { format!("{} · {}", r.name, r.profile) }}</span>{words::left_out(s.unknown_tokens).map(|w| view! { <span class="under dim">{w}</span> })}</td>
                 <td data-label="Result"><span class=format!("say {}", words::run(r.status).0)>{words::run(r.status).1}</span></td>
                 <td data-label="Started">{fmt::stamp(started)}</td>
                 <td class="num" data-label="Length">{move || fmt::span(ended.unwrap_or_else(|| app.now.get()) - started)}</td>
@@ -232,7 +232,7 @@ fn RunList(runs: Fetched<Runs>) -> impl IntoView {
                 <thead><tr><th class="num">"Run"</th><th>"Project"</th><th>"Result"</th><th>"Started"</th><th class="num">"Length"</th>
                     <th class="num">"Calls"</th><th class="num">"Not ok"</th><th class="num">"Restarts"</th>
                     <th class="num" title="Typical output speed">"tok/s"</th><th><span class="hidden">"Report"</span></th></tr></thead>
-                <tbody><For each=move || list.get() key=|r| format!("{} {:?} {:?} {}", r.id, r.status, r.ended, r.summary.calls) let:r>{row(r)}</For></tbody>
+                <tbody><For each=move || list.get() key=|r| format!("{} {:?} {:?} {} {}", r.id, r.status, r.ended, r.summary.calls, r.summary.unknown_tokens) let:r>{row(r)}</For></tbody>
             </table>
         </section>
     }

@@ -27,7 +27,7 @@ test("live updates leave focus, typed text, open forms and choices alone", async
   assert.equal(await page.locator("[data-field=slots]").inputValue(), "3");
 
   await page.locator("[name=profile]").selectOption("chat/helper");
-  await api.set({ patch: { "profile.active": "default/foundry-e4b", "profile.names.0.description": "changed" } });
+  await api.set({ patch: { "profile.active": "foundry-e4b", "profile.names.0.description": "changed" } });
   await page.waitForTimeout(1200);
   assert.equal(await page.locator("[name=profile]").inputValue(), "chat/helper");
 

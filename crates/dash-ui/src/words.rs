@@ -1,4 +1,5 @@
 //! What the state means, in words. Pure, so each sentence can be tested without a browser.
+use crate::fmt;
 use crate::fmt::{clock, percent, plural, short, span};
 use dash_types::*;
 
@@ -29,6 +30,35 @@ pub fn activity(stated: Option<Activity>, stats: Option<&Stats>) -> Activity {
         }
         _ => Activity::Idle,
     })
+}
+
+/// A speed to show while something works, which is never 0.
+fn some_speed(tps: f64) -> Option<String> {
+    (tps >= 0.005).then(|| format!("{} tok/s", short(tps)))
+}
+
+/// What a busy server puts out right now: a speed, or why there is none.
+pub fn output_now(s: &Stats) -> String {
+    let busy = || s.slots.iter().filter(|s| s.busy);
+    some_speed(s.tps_live).unwrap_or_else(|| {
+        if busy().any(|s| s.decoded > 0 && s.activity != Activity::Reading) {
+            "speed not known yet"
+        } else if busy().any(|s| s.activity == Activity::Reading) {
+            "reading its prompt"
+        } else {
+            "no output yet"
+        }
+        .to_owned()
+    })
+}
+
+/// The same for one slot that writes.
+pub fn slot_output(s: &Slot) -> String {
+    if s.decoded == 0 {
+        return "no output yet".into();
+    }
+    let speed = some_speed(s.tps).unwrap_or_else(|| "speed not known yet".into());
+    format!("{} tok · {speed}", fmt::count(s.decoded))
 }
 
 fn reading_share(stats: Option<&Stats>) -> Option<f64> {
@@ -81,6 +111,10 @@ pub fn watched(w: &Watched) -> Badge {
     match (w.up, w.llama) {
         (false, _) => ("off", "off".into()),
         (true, false) => ("bad", "other program".into()),
+        // The slots are the last ones read. A server that is reading a prompt may not tell them.
+        (true, true) if w.note.is_empty() && w.stats.as_ref().is_some_and(|s| !s.slots_ok) => {
+            ("quiet", "on, activity not known".into())
+        }
         (true, true) => {
             let a = match &w.stats {
                 None if w.note == "not answering" => Activity::NotAnswering,
@@ -122,6 +156,35 @@ pub fn call(s: CallStatus) -> Badge {
         CallStatus::Cancelled => ("off", "cancelled".into()),
         CallStatus::Truncated => ("read", "cut short".into()),
     }
+}
+
+pub const NOT_KNOWN: &str = "not known";
+
+/// A call's token count, which is 0 and means nothing when it could not be read.
+pub fn tokens(known: bool, n: u64) -> String {
+    if known {
+        fmt::count(n)
+    } else {
+        NOT_KNOWN.into()
+    }
+}
+
+pub fn why_not_known(s: CallStatus) -> &'static str {
+    if s == CallStatus::Cancelled {
+        "Tokens not known: the client left before the end."
+    } else {
+        "Tokens not known: the call broke off before the end."
+    }
+}
+
+/// What a run's speed and token sums leave out, or nothing.
+pub fn left_out(unknown: u64) -> Option<String> {
+    (unknown > 0).then(|| {
+        format!(
+            "Tokens not known for {}, left out of the speed",
+            fmt::plural(unknown as usize, "call", "calls")
+        )
+    })
 }
 
 pub fn severity(s: Severity) -> Badge {
@@ -208,8 +271,12 @@ pub fn happening(s: &State) -> Vec<String> {
                 Some(p) => format!("{} is reading its prompt, {} done.", m.id, percent(p)),
                 None => format!("{} is reading its prompt.", m.id),
             },
-            Activity::Generating if speed > 0.0 => {
-                format!("{} is generating at {} tok/s.", m.id, short(speed))
+            Activity::Generating if some_speed(speed).is_some() => {
+                format!(
+                    "{} is generating at {}.",
+                    m.id,
+                    some_speed(speed).unwrap_or_default()
+                )
             }
             _ => format!("{} is {word}.", m.id),
         });
@@ -249,9 +316,27 @@ pub fn profile_key(p: &ProfileName) -> String {
     }
 }
 
-/// `active` and `applying` may come with or without the project.
-pub fn is_profile(named: Option<&str>, key: &str) -> bool {
-    named.is_some_and(|n| n == key || key.rsplit_once('/').is_some_and(|(_, bare)| bare == n))
+/// The key of the profile that `active` or `applying` means. They carry the bare name, which several projects may use:
+/// then it is the one that holds the card or has the run. None when that does not settle it either.
+pub fn meant(s: &State, named: Option<&str>) -> Option<String> {
+    let named = named?;
+    let all = &s.profile.names;
+    if let Some(p) = all.iter().find(|p| profile_key(p) == named) {
+        return Some(profile_key(p));
+    }
+    let same: Vec<_> = all.iter().filter(|p| p.name == named).collect();
+    if let [only] = same.as_slice() {
+        return Some(profile_key(only));
+    }
+    let holder = s.lease.holder.as_ref().map(|h| (&h.project, &h.profile));
+    let run = s.run.as_ref().map(|r| (&r.project, &r.profile));
+    let (project, _) = [holder, run]
+        .into_iter()
+        .flatten()
+        .find(|(_, profile)| *profile == named)?;
+    same.into_iter()
+        .find(|p| p.project == *project)
+        .map(profile_key)
 }
 
 pub fn stats_line(s: &Stats) -> String {
@@ -345,10 +430,66 @@ mod tests {
 
     #[test]
     fn profiles_match_with_and_without_their_project() {
-        assert!(is_profile(Some("e2b"), "novel/e2b"));
-        assert!(is_profile(Some("novel/e2b"), "novel/e2b"));
-        assert!(!is_profile(Some("other/e2b"), "novel/e2b"));
-        assert!(!is_profile(None, "novel/e2b"));
+        let mut s = State::default();
+        let p = |project: &str, name: &str| ProfileName {
+            project: project.into(),
+            name: name.into(),
+            ..Default::default()
+        };
+        s.profile.names = vec![p("one", "p"), p("two", "p"), p("two", "q")];
+        assert_eq!(meant(&s, None), None);
+        assert_eq!(meant(&s, Some("q")).as_deref(), Some("two/q"));
+        assert_eq!(meant(&s, Some("one/p")).as_deref(), Some("one/p"));
+        assert_eq!(meant(&s, Some("p")), None, "either of two");
+        s.run = Some(Run {
+            project: "one".into(),
+            profile: "p".into(),
+            ..Default::default()
+        });
+        assert_eq!(meant(&s, Some("p")).as_deref(), Some("one/p"));
+        s.lease.holder = Some(Lease {
+            project: "two".into(),
+            profile: "p".into(),
+            ..Default::default()
+        });
+        assert_eq!(meant(&s, Some("p")).as_deref(), Some("two/p"));
+    }
+
+    #[test]
+    fn a_busy_server_never_says_zero_speed() {
+        let slot = |activity, decoded| Slot {
+            busy: true,
+            activity,
+            decoded,
+            ..Default::default()
+        };
+        let says = |tps_live, slots| {
+            output_now(&Stats {
+                tps_live,
+                slots,
+                busy: 1,
+                ..Default::default()
+            })
+        };
+        assert_eq!(
+            says(0.0, vec![slot(Activity::Reading, 0)]),
+            "reading its prompt"
+        );
+        assert_eq!(
+            says(0.0, vec![slot(Activity::Generating, 0)]),
+            "no output yet"
+        );
+        assert_eq!(says(0.0, vec![]), "no output yet");
+        assert_eq!(
+            says(0.001, vec![slot(Activity::Generating, 9)]),
+            "speed not known yet"
+        );
+        assert_eq!(says(0.2, vec![slot(Activity::Generating, 9)]), "0.20 tok/s");
+        assert_eq!(slot_output(&slot(Activity::Generating, 0)), "no output yet");
+        assert_eq!(
+            slot_output(&slot(Activity::Generating, 9)),
+            "9 tok · speed not known yet"
+        );
     }
 
     #[test]

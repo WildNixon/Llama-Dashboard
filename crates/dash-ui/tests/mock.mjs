@@ -8,7 +8,7 @@ import path from "node:path";
 
 const DIST = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "dist");
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".wasm": "application/wasm" };
-export const CSP = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; connect-src 'self'; form-action 'none'; base-uri 'none'";
+export const CSP = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; connect-src 'self'";
 const now = () => Date.now() / 1000;
 const local = ts => { const d = new Date(ts * 1000); return new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 19); };
 
@@ -29,14 +29,14 @@ function call(id, over) {
   const ts = now() - (400 - id) * 40;
   return { time: local(ts), ts, model: id % 3 ? WRITER : GRADER, profile: "foundry-e2b", prompt_tokens: 5000 + id * 7, prompt_s: 4.2, out_tokens: 900 + id,
     gen_s: 38.5, total_s: 42.7, gen_tps: 23.4, id, project: "novel-foundry", run_id: 14, engine: "default", task: id * 10, status: "ok", reason: null,
-    reused_tokens: 1200, n_ctx: 16384, ttft_ms: 4210, ttft_exact: false, draft_tokens: null, draft_accepted: null, source: "log", caught_up: false, ...over };
+    reused_tokens: 1200, n_ctx: 16384, ttft_ms: 4210, ttft_exact: false, draft_tokens: null, draft_accepted: null, source: "log", caught_up: false, tokens_known: true, ...over };
 }
 const slot = (id, over) => ({ id, busy: false, task: null, n_ctx: 16384, ctx_used: 0, decoded: 0, remaining: null, tps: 0, activity: "idle", prompt_total: 0, prompt_done: 0, prompt_progress: null, ...over });
 const stats = (slots, over) => ({ slots, slots_ok: true, tps_live: 0, busy: slots.filter(s => s.busy).length, tps_avg: 0, prompt_tps_avg: 0, tokens_out: 0, tokens_in: 0, deferred: 0, read_at: now(), ...over });
 const model = (id, over) => ({ id, path: `D:\\models\\${id}.gguf`, size: 7_477_208_192, status: "unloaded", exit_code: null, missing: false, ctx: 16384, slots_conf: 1,
   vision: false, port: null, stats: null, activity: null, load_progress: null, pid: null, vram_dedicated_mib: null, vram_shared_mib: null, speed: null, ...over });
 const lease = (id, project, profile, status, over) => ({ id, project, profile, status, since: now() - 340, expires: null, ttl_s: 600, implicit: false, message: "", run_id: null, place: null, ...over });
-const summary = over => ({ calls: 412, ok: 409, rejected: 2, errors: 0, cancelled: 0, truncated: 1, restarts: 0, prompt_tokens: 2_100_000, reused_tokens: 410_000,
+const summary = over => ({ calls: 412, ok: 409, rejected: 2, errors: 0, cancelled: 0, truncated: 1, restarts: 0, unknown_tokens: 0, prompt_tokens: 2_100_000, reused_tokens: 410_000,
   out_tokens: 390_000, tps_p50: 23.1, ttft_p50_ms: 4100, ttft_p95_ms: 9800, vram_peak_mib: 9900, spill_peak_mib: 0, by_model: [], warnings: [], slowest: [], ...over });
 const run = (id, over) => ({ id, project: "novel-foundry", profile: "foundry-e2b", name: "", status: "finished", started: now() - (15 - id) * 86400, ended: now() - (15 - id) * 86400 + 30000,
   engine: "default", settings: {}, summary: summary(), ...over });
@@ -63,7 +63,7 @@ function rich() {
   s.log = Array.from({ length: 60 }, (_, i) => `[50${i}] slot update_slots: id  0 | task ${i} | prompt processing progress, n_tokens = ${i * 128}, progress = 0.${i}`);
   const names = [["default", "foundry-e4b"], ["novel-foundry", "foundry-e2b"], ["novel-foundry", "foundry-volume"], ["chat", "helper"]];
   s.profile.names = names.map(([project, name]) => ({ name, description: `The ${name} set-up, for ${project}.`, models: [WRITER, GRADER], project }));
-  s.profile.active = "novel-foundry/foundry-e2b";
+  s.profile.active = "foundry-e2b";
   const pm = (id, role, ctx, slots, over) => ({ id, role, ctx, slots, flags: {}, min_tps: null, ...over });
   const prof = (name, models) => ({ name, description: `The ${name} set-up.`, models, load_timeout_s: 300, models_max: null, flags: { "cache-ram": "2048" } });
   const proj = (id, name, profiles, over) => ({ id, name, engine: "default", auto_restart: false, allow_unattended: false, blocked_by: ["shiro"], profiles, error: null, ...over });
@@ -78,7 +78,8 @@ function rich() {
   s.lease.holder = lease("L1", "novel-foundry", "foundry-e2b", "active", { since: now() - 7800, expires: now() + 540, run_id: 14 });
   s.lease.queue = [lease("L2", "chat", "helper", "needs_allow", { place: 1 }), lease("L3", "default", "foundry-e4b", "queued", { place: 2 })];
   s.calls = Array.from({ length: 15 }, (_, i) => call(386 + i, i === 12 ? { status: "rejected", reason: "The prompt is larger than the context: 18,220 tokens asked, 16,384 available (exceed_context_size_error).", out_tokens: 0, gen_s: 0, gen_tps: null, ttft_ms: null }
-    : i === 10 ? { status: "truncated", reason: "The context was full." } : i === 5 ? { caught_up: true } : {}));
+    : i === 10 ? { status: "truncated", reason: "The context was full." } : i === 7 ? { status: "cancelled", reason: "the client went away", tokens_known: false, prompt_tokens: 0, reused_tokens: 0, out_tokens: 0, gen_tps: null, prompt_s: 0, gen_s: 0, total_s: 0, ttft_ms: null, n_ctx: null }
+    : i === 6 ? { status: "cancelled", prompt_tokens: 0, reused_tokens: 0, out_tokens: 0, gen_tps: null } : i === 5 ? { caught_up: true } : {}));
   s.findings = [
     { id: "spill", severity: "problem", model: WRITER, project: "novel-foundry", title: "Part of the model is in system memory", evidence: "312 MiB spilled; output fell from 38 to 23 tok/s.", suggestion: "lower the context to 12,288, or compress the context memory (cache-type-k = q8_0)." },
     { id: "low_reuse", severity: "info", model: GRADER, project: null, title: "Little prompt text is reused", evidence: "4% of 812,345 prompt tokens in the last 15 minutes.", suggestion: "put the fixed instructions first." },
@@ -109,23 +110,28 @@ export function start(port = 0) {
   // Actions that would disturb the project holding the card.
   const disturbs = ["/api/server/stop", "/api/models/load", "/api/models/unload", "/api/models/unload-all", "/api/bench/start", "/api/profile/apply"];
   const actions = {
-    "/api/server/start"() { Object.assign(state.server, { phase: "running", pid: 1, uptime: 0, responsive: true }); return { ok: true }; },
-    "/api/server/stop"() { Object.assign(state.server, { phase: "stopped", pid: null, uptime: null }); state.models.forEach(m => m.status === "loaded" && unload(m)); state.lease.holder = null; return { ok: true }; },
+    "/api/server/start"() { Object.assign(state.server, { phase: "running", pid: 1, uptime: 0, responsive: true }); return { ok: true, already: false, pid: 1 }; },
+    "/api/server/stop"() { Object.assign(state.server, { phase: "stopped", pid: null, uptime: null }); state.models.forEach(m => m.status === "loaded" && unload(m)); state.lease.holder = null; return { ok: true, already: false }; },
     "/api/models/load"({ model: id }) { const m = find(id); if (m.status === "failed") return { ok: false, error: `${id} did not load: not enough memory on the card.`, log: ["ggml_cuda: out of memory", "exiting"] }; load(m); return { ok: true }; },
     "/api/models/unload"({ model: id }) { unload(find(id)); return { ok: true }; },
-    "/api/models/unload-all"() { state.models.forEach(m => m.status === "loaded" && unload(m)); return { ok: true }; },
+    "/api/models/unload-all"() { const on = state.models.filter(m => m.status === "loaded"); on.forEach(unload); return { ok: true, count: on.length }; },
     "/api/models/rescan"() { state.models.push(model("new-model-Q4", {})); return { ok: true, added: ["new-model-Q4"], note: "" }; },
     "/api/models/settings"({ model: id, ctx, slots }) {
       const n = slots === "auto" ? null : slots;
       if (id === "*") state.defaults = { ctx, slots: n }; else Object.assign(find(id), { ctx, slots_conf: n });
       return { ok: true, applied: true, reloaded: find(id)?.status === "loaded" ? [id] : [], note: "" };
     },
-    "/api/profile/apply"({ name }) { state.profile.active = name; return { ok: true }; },
+    "/api/profile/apply"({ name }) {
+      const [project, profile] = name.split("/");
+      state.profile.active = profile;
+      state.lease.holder = lease("L9", project, profile, "active", { implicit: true });
+      return { ok: true, restarted: true, record_file: "logs/runs/x.json", record: { profile, project, ready: true }, lease: state.lease.holder.id };
+    },
     "/api/watched/stop"({ port: p }) { Object.assign(state.watched.find(w => w.port === p), { up: false, stats: null }); return { ok: true, already: false }; },
-    "/api/lease/allow"({ id }) { const i = state.lease.queue.findIndex(l => l.id === id); const [l] = state.lease.queue.splice(i, 1); l.status = "queued"; state.lease.queue.unshift(l); return { ok: true }; },
-    "/api/lease/deny"({ id }) { state.lease.queue = state.lease.queue.filter(l => l.id !== id); return { ok: true }; },
-    "/api/lease/release"() { state.lease.holder = null; return { ok: true }; },
-    "/api/projects/import"() { return { ok: true }; },
+    "/api/lease/allow"({ id }) { const i = state.lease.queue.findIndex(l => l.id === id); const [l] = state.lease.queue.splice(i, 1); l.status = "queued"; state.lease.queue.unshift(l); return { ok: true, lease: l }; },
+    "/api/lease/deny"({ id }) { const l = state.lease.queue.find(l => l.id === id); state.lease.queue = state.lease.queue.filter(o => o !== l); return { ok: true, lease: { ...l, status: "refused" } }; },
+    "/api/lease/release"() { const l = state.lease.holder; state.lease.holder = null; return { ok: true, lease: { ...l, status: "released" } }; },
+    "/api/projects/import"() { return { ok: true, file: "projects/imported.toml", profiles: 2 }; },
     "/api/fit"({ model: id, profile }) {
       return { ok: true, error: null, models: [{ id: id ?? WRITER, model_mib: 6900, context_mib: 1280, compute_mib: 310, total_mib: 8490, error: null }], total_mib: 8490, card_mib: 10240,
         other_used_mib: 700, margin_mib: 600, verdict: "fits", text: `${profile ?? id} needs 8.3 GB and 1.0 GB stays free.` };
@@ -137,14 +143,14 @@ export function start(port = 0) {
     "/api/bench/start"(b) {
       state.bench = { id: 1, status: "running", project: b.project, profile: b.profile, model: b.model, step: "cache-type-k = q8_0, sample 2", done: 3, total: 12, error: null, recommended: null, advice: "",
         results: [{ change: null, samples: 3, tps: 23.1, tps_low: 22.8, tps_high: 23.4, ttft_ms: 4100, total_tps: 20, vram_mib: 9900, spill_mib: 312, same_output: null, error: null }] };
-      return { ok: true };
+      return { ok: true, bench: state.bench };
     },
     "/api/bench/cancel"() { state.bench.status = "cancelled"; return { ok: true }; },
   };
 
   const history = q => {
     const to = +q.get("to"), from = +q.get("from"), n = 120, bucket_s = (to - from) / n, metric = q.get("metric");
-    const unit = { tps: "tok/s", prompt_tps: "tok/s", ttft_p50: "ms", ttft_p95: "ms", vram: "MiB", spill: "MiB", gpu_util: "%", gpu_temp: "°C", ctx_used: "tokens", calls: "", speed_limit_pct: "%" }[metric];
+    const unit = { tps: "tok/s", prompt_tps: "tok/s", ttft_p50: "ms", ttft_p95: "ms", vram: "MiB", spill: "MiB", gpu_util: "%", gpu_temp: "°C", ctx_used: "tokens", calls: "calls", speed_limit_pct: "%" }[metric];
     const base = { tps: 23, prompt_tps: 900, ttft_p50: 4100, ttft_p95: 9000, vram: 9300, spill: 200, gpu_util: 90, gpu_temp: 70, ctx_used: 9000, calls: 4, speed_limit_pct: 41 }[metric];
     const whole = ["vram", "spill", "gpu_util", "gpu_temp"].includes(metric);
     const line = (m, k) => ({ name: metric, model: m, unit, points: Array.from({ length: n }, (_, i) => ({ t: from + i * bucket_s,
@@ -165,8 +171,8 @@ export function start(port = 0) {
       return { ok: true, calls: c.slice(-(+q.get("n") || 200)) };
     },
     "/api/profile/ready"(q) {
-      const m = (id, role, test) => ({ id, role, path: "", size_bytes: 1, status: "loaded", ctx_asked: 16384, ctx: 16384, slots_asked: 1, slots: 1, pid: 1, vram_dedicated_mib: 7105, vram_shared_mib: 312, args: [], test });
-      const check = { profile: q.get("name"), ready: false, problems: [`${WRITER} is too slow: 14.2 tok/s, needs 20.`], warnings: ["312 MiB spilled to system memory."], time: local(now()),
+      const m = (id, role, test) => ({ id, role, path: "", size_bytes: 1, status: "loaded", ctx_asked: 16384, ctx: 16384, slots_asked: 1, slots: 1, pid: 1, vram_dedicated_mib: 7105, vram_shared_mib: 312, vram_dedicated_at_load_mib: 7105, listed_in_v1_models: true, args: [], test });
+      const check = { profile: q.get("name").split("/").pop(), ready: false, problems: [`${WRITER} is too slow: 14.2 tok/s, needs 20.`], warnings: ["312 MiB spilled to system memory."], time: local(now()),
         models: [m(WRITER, "writer", { ok: false, tokens: 32, tps: 14.2, min_tps: 20, error: null, time: "" }), m(GRADER, "grader", { ok: true, tokens: 32, tps: 51, min_tps: null, error: null, time: "" })],
         server: null, gpu: { name: "RTX 3080", total_mib: 10240, used_mib: 9420, free_mib: 820 } };
       state.profile.check = check;
@@ -174,7 +180,7 @@ export function start(port = 0) {
     },
     "/api/projects": () => ({ ok: true, projects: state.projects }),
     "/api/history": history,
-    "/api/runs": () => ({ ok: true, runs: scene === "empty" ? [] : [state.run, run(13), run(12, { status: "failed", summary: summary({ calls: 80, ok: 61, rejected: 19, restarts: 3 }) })] }),
+    "/api/runs": () => ({ ok: true, runs: scene === "empty" ? [] : [state.run, run(13, { summary: summary({ cancelled: 3, ok: 406, unknown_tokens: 3 }) }), run(12, { status: "failed", summary: summary({ calls: 80, ok: 61, rejected: 19, restarts: 3 }) })] }),
     "/api/runs/compare"(q) {
       return { ok: true, a: run(+q.get("a")), b: run(+q.get("b")), notes: ["The writer's context was 16,384 in run 13 and 12,288 in run 14."],
         rows: [{ label: "Output speed, typical", a: 23.1, b: 38.2, unit: "tok/s", change_pct: 65.4, better: "b" }, { label: "Calls refused", a: 2, b: 0, unit: "", change_pct: -100, better: "b" }, { label: "Card memory, most", a: 9900, b: 9100, unit: "MiB", change_pct: -8.1, better: null }] };

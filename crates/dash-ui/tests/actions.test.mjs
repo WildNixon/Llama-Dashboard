@@ -47,7 +47,7 @@ for (const width of SIZES) for (const how of ["mouse", "keyboard"]) {
     };
     await open("now", width);
     await press("profile-check", "novel-foundry/foundry-e2b");
-    await page.getByText("novel-foundry/foundry-e2b: not ready").waitFor();
+    await page.getByText("foundry-e2b: not ready").waitFor();
     await page.getByText("failed: 14.2 tok/s, needs 20").waitFor();
 
     await press("settings-open", SMALL);

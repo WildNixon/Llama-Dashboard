@@ -117,6 +117,7 @@ test("charts leave gaps open, and read out by key and by pointer", async () => {
   await page.mouse.move(box.x + box.width * 0.8, box.y + 60);
   await until("pointer read-out", async () => /^At .*[\d.]+ tok\/s/s.test(await chart.locator(".readout").innerText()));
   await chart.locator("summary").click();
+  await chart.locator("tbody tr").first().waitFor();
   assert.equal(await chart.locator("tbody tr").count(), 120);
   assert.match(await chart.locator("tbody").innerText(), /no reading/);
   // A filter keeps each model's colour.
@@ -185,4 +186,43 @@ test("Tab alone reaches every control of every view", async () => {
     }
     assert.deepEqual(wanted.filter((_, i) => !reached.has(i)), [], `${view} at ${width}`);
   }
+});
+
+test("token counts that are not known are never shown as 0", async () => {
+  for (const width of SIZES) for (const view of ["now", "calls"]) {
+    await open(view, width);
+    const cells = nth => page.locator("table.calls tr[data-status=cancelled]").nth(nth).evaluate(tr => Object.fromEntries([...tr.cells].map(c => [c.dataset.label, c.innerText.trim()])));
+    await page.locator("table.calls tr[data-status=cancelled]").nth(1).waitFor();
+    const lost = await cells(0), waited = await cells(1);
+    for (const k of ["Prompt tokens", "Reused", "Output tokens", "tok/s", "Prompt s", "Output s", "Total s"]) assert.match(lost[k], /not known$/, `${view} ${k}`);
+    assert.match(lost.Result, /the client left before the end/);
+    // This one left while it waited for a slot: it used none, and that is known.
+    for (const k of ["Prompt tokens", "Reused", "Output tokens"]) assert.match(waited[k], /^0$/, `${view} ${k}`);
+    assert.doesNotMatch(waited.Result, /not known/);
+  }
+  await open("history");
+  await page.locator("tr[data-id='13']", { hasText: "Tokens not known for 3 calls, left out of the speed" }).waitFor();
+  assert.doesNotMatch(await page.locator("tr[data-id='12']").innerText(), /not known/);
+});
+
+test("no speed reads 0 while a model works", async () => {
+  const ZERO = /(^|[^\d.,])0(\.0+)? tok\/s/m;
+  const says = async (what, text) => { await until(`${what} says ${text}`, async () => (await page.locator(what).innerText()).includes(text)); assert.doesNotMatch(await page.locator("body").innerText(), ZERO, text); };
+  await open();
+  const row = "tr[data-id='8090']", live = `.live[data-id='${WRITER}']`;
+  const both = (tps_live, slot) => api.set({ frozen: true, patch: Object.fromEntries(["watched.0.stats", "models.1.stats"].flatMap(at => [[at + ".busy", 1], [at + ".tps_live", tps_live], ...Object.entries({ busy: true, tps: tps_live, ...slot }).map(([k, v]) => [`${at}.slots.0.${k}`, v])])) });
+  await both(0, { activity: "reading", decoded: 0 });
+  for (const at of [row, live]) await says(at, "reading its prompt");
+  await both(0, { activity: "generating", decoded: 0 });
+  await api.set({ patch: { "models.1.activity": "generating" } });
+  for (const at of [row, live]) await says(at, "no output yet");
+  await both(0, { activity: "generating", decoded: 40 });
+  for (const at of [row, live]) await says(at, "speed not known yet");
+  await both(31.5, { activity: "generating", decoded: 40 });
+  for (const at of [row, live]) await says(at, "31.5 tok/s");
+  // Some builds do not tell their slots while they read a prompt. What was read before must not pass for now.
+  await api.set({ patch: { "watched.0.stats.busy": 0, "watched.0.stats.tps_live": 0, "watched.0.stats.slots_ok": false } });
+  await says(row, "activity not known");
+  await says(row, "It may be reading a long prompt.");
+  assert.doesNotMatch(await page.locator(row).innerText(), /idle/);
 });

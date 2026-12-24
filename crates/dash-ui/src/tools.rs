@@ -68,7 +68,8 @@ fn Subject() -> impl IntoView {
             .flat_map(|p| p.profiles.iter().map(|f| format!("{}/{}", p.id, f.name)))
             .collect();
         // The profile in use comes first: it is the one most likely to be tested.
-        all.sort_by_key(|key| !words::is_profile(s.profile.active.as_deref(), key));
+        let on = words::meant(s, s.profile.active.as_deref());
+        all.sort_by_key(|key| on.as_ref() != Some(key));
         all.into_iter().map(|k| (k.clone(), k)).collect::<Vec<_>>()
     });
     // Choosing a profile brings one of its models with it. Coming back to this view changes nothing.
