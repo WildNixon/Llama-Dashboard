@@ -35,6 +35,25 @@ impl App {
         }
     }
 
+    /// Makes a prepared lease active. Written down before anyone can see it: a dashboard killed right after would
+    /// otherwise prepare the lease again, under a new run and with another test generation.
+    async fn make_ready(&self, id: &str) {
+        // The test generation belongs to the setup, so its row comes before the holder's own.
+        self.log_pass().await;
+        let now = util::now();
+        let mut soon = self.book().clone();
+        if !soon.ready(id, now) {
+            return;
+        }
+        if let Ok(text) = serde_json::to_string(&soon)
+            && let Err(e) = self.db.run(move |s| s.set(LEASES, Some(&text))).await
+        {
+            self.store_failed(&format!("{e:#}"));
+        }
+        self.book().ready(id, now);
+        self.save_leases();
+    }
+
     pub(crate) async fn restore_leases(&self) {
         let text = self.db.run(|s| s.get(LEASES)).await.ok().flatten();
         let mut book: crate::leases::Book = text
@@ -173,8 +192,7 @@ impl App {
                 app.book().note(&id, &format!("Warning: {}", fit.text));
             }
             must_be_ready(&app.set_up(&plan).await?)?;
-            app.book().ready(&id, util::now());
-            app.save_leases();
+            app.make_ready(&id).await;
             Ok(())
         })
         .await
@@ -504,7 +522,7 @@ impl App {
                 if let Some(id) = &of_lease
                     && done.check.ready
                 {
-                    app.book().ready(id, util::now());
+                    app.make_ready(id).await;
                 }
                 Ok(done)
             })
