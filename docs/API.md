@@ -156,10 +156,10 @@ When three of them speak ("good" is a call that ended well, with known counts):
 Beside the older fields, with these exact names (the redesigned page reads them):
 
 - `State.events`: `[["HH:MM:SS", message]]`, the last 60 things the dashboard did, oldest first.
-- `Model.memory`: from `memory` in the router's `GET /models`, on builds that have it: `{status, loaded_mib, fixed_mib, mib_per_token}`, else null.
-- `Stats`: `waits` `{count, longest, now}` (queueing for a slot in the last 5 minutes, seconds; `now` is null when nobody waits), `ctx_peak`, `busy_per_decode`, `drafted`, `draft_accepted`.
+- `Model.memory`: from `memory` in the router's `GET /models`, on builds that have it: `{status, loaded_mib, fixed_mib, mib_per_token}`, else null. b13681 gives it only when the router runs with `--models-memory-margin` above 0, which also makes the router unload models by itself; the dashboard does not set that, so this is normally null and the fit comes from `POST /api/fit`.
+- `Stats`: `waits` `{count, longest, now}` (queueing for a slot in the last 5 minutes, seconds; `now` is null when nobody waits), `ctx_peak`, `busy_per_decode`, `drafted`, `draft_accepted` (from our own call rows on builds without those metrics).
 - `Slot`: `phase` (`idle`, `reading`, `writing`), `cached` (prompt tokens reused by the call in the slot), `params` (`temperature`, `top_k`, `top_p`, `min_p`, `repeat_penalty`, `n_predict` while busy, else null).
-- `Call.cached_tokens`: the same as `reused_tokens`; null when `tokens_known` is false.
+- `Call.cached_tokens`: the same as `reused_tokens`; null when `tokens_known` is false, or when the row comes from the server's counters (`source` `counter`).
 
 ## Fit
 
