@@ -133,13 +133,13 @@ input.number { width: 130px; }
 .tag + .tag, .name > .tag { margin-left: 6px; }
 
 .bar { display: flex; height: 10px; min-width: 0; border-radius: 4px; overflow: hidden; background: var(--raised); }
-.bar.thin { height: 8px; }
 .bar > i { display: block; height: 100%; flex: none; }
 /* Drawn on the part itself: a gap would take from the true shares. */
 .bar > i + i:not(.f-free) { box-shadow: inset 1px 0 0 var(--panel); }
 .bar > i.f-free { background: none; border: none; }
 .f-cache { background: var(--cache); } .f-read { background: var(--read); } .f-write { background: var(--write); } .f-soft { background: var(--soft); }
 .f-mute { background: var(--mute); } .f-bad { background: var(--bad); } .f-wait { background: var(--wait); }
+.f-warn { background: var(--warn); } .f-held { background: var(--c7); }
 .f-free { background: var(--raised); border: 1px solid var(--line2); }
 .legend { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12.5px; color: var(--dim); }
 .legend span { display: flex; align-items: center; gap: 6px; }
@@ -262,7 +262,7 @@ line, polyline { stroke: var(--s); } circle { fill: var(--s); }
 
 .events li { display: flex; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
 .events li > :first-child { flex: none; } .events li > :last-child { min-width: 0; }
-#log { background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 6px 0; font-family: var(--mono); font-size: 12.5px; line-height: 1.55; max-height: 560px; overflow: auto; }
+#log { background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 6px 0; font-family: var(--mono); font-size: 12.5px; line-height: 1.55; height: min(560px, 64vh); min-height: 200px; overflow: auto; }
 #log div { padding: 2px 14px; white-space: pre-wrap; word-break: break-all; }
 #log .none { padding: 2px 14px; font-family: system-ui, "Segoe UI", sans-serif; }
 #log .l-warn { background: var(--warn-bg); } #log .l-bad { background: var(--bad-bg); color: var(--bad-ink); }

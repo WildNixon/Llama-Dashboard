@@ -83,18 +83,27 @@ test("the settings panel shows whether a change fits, before saving", async () =
   const fit = page.locator("#live-fit");
   const verdict = v => until(v, async () => (await fit.getAttribute("data-verdict", { timeout: 6000 })) === v);
   await verdict("fits");
-  assert.match(await fit.innerText(), /Others in use 2\.3 GB[\s\S]*This model about 6\.9 GB[\s\S]*Fits, with 0\.8 GB to spare\.[\s\S]*Our own estimate/);
+  const says = async re => assert.match(await fit.innerText(), re);
+  await says(/Other programs 0\.7 GB\s*Other loaded models 1\.6 GB\s*This model about 6\.9 GB\s*10\.0 GB card[\s\S]*Fits, with 0\.8 GB to spare\./);
   assert.equal(await act("settings-save").innerText(), "Saved");
   await page.locator("[data-ctx='32768']").click();
   await page.getByText("Working out whether it fits…").waitFor();
   await verdict("tight");
+  await says(/Fits, but only just: 0\.4 GB to spare\./);
   assert.equal(await act("settings-save").innerText(), "Save and reload");
+  await page.locator("[data-slots='2']").click();
+  await page.getByText("2 × 32,768 = 65,536 tokens kept in memory").waitFor();
+  await verdict("beside");
+  await says(new RegExp(`Fits by itself, but not beside ${GRADER}, which is loaded now: about 0.3 GB short\\.`));
   await page.locator("[data-slots='4']").click();
-  await page.getByText("4 × 32,768 = 131,072 tokens kept in memory").waitFor();
   await verdict("spills");
-  assert.match(await fit.innerText(), /Does not fit: about 1\.7 GB short/);
+  await says(/Does not fit: about 0\.1 GB short, even with nothing else loaded\./);
+  assert.doesNotMatch(await fit.innerText(), /Other loaded models/);
+  // The bar has the figures of the sentence: what the parts leave free is what there is to spare.
   await act("settings-reset").click();
   await verdict("fits");
+  const widths = await fit.locator(".bar i").evaluateAll(l => l.map(i => parseFloat(i.style.width)));
+  assert.ok(Math.abs(100 - widths.reduce((a, w) => a + w) - 100 * 828 / 10240) < 0.5, String(widths));
   assert.equal(await page.locator("[data-field=ctx]").inputValue(), "16384");
   assert.deepEqual(await posted("/api/models/settings"), []);
 
@@ -105,12 +114,17 @@ test("the settings panel shows whether a change fits, before saving", async () =
   await until("asked", async () => (await posted("/api/fit")).at(-1).ctx === 20480);
   assert.equal((await posted("/api/fit")).length, asked + 1);
 
-  // Where the server did measure, its figures are used and named, and nothing is asked.
-  await api.set({ patch: { "models.1.memory": { status: "measured", loaded_mib: 7105, fixed_mib: 6000, mib_per_token: 0.09 } } });
-  await until("measured", async () => /what the server measured/.test(await fit.innerText()));
-  assert.match(await fit.innerText(), /This model about 7\.7 GB/);
-  await api.set({ patch: { gpu: null } });
-  await page.getByText("The graphics memory figures are not available, so the fit cannot be checked.").waitFor();
+  // A model that is not loaded, beside both that are, then beside the one that is left.
+  await act("settings-open", SMALL).click();
+  await until("both are named", async () => (await fit.innerText().catch(() => "")).includes(`Fits by itself, but not beside ${GRADER} and ${WRITER}, which are loaded now: about 2.0 GB short.`));
+  await api.set({ patch: { "models.1.status": "unloaded" } });
+  await verdict("fits");
+  await says(/Other loaded models 1\.6 GB/);
+
+  // What could not be measured is named, not guessed.
+  await api.set({ patch: { "models.0.vram_dedicated_mib": null }, fits: { [SMALL]: { ok: true, error: null, models: [], total_mib: 3000, card_mib: 10240, other_used_mib: null, margin_mib: 600, verdict: "fits", text: "" } } });
+  await page.locator("[data-ctx='4096']").click();
+  await page.getByText(`Whether it fits beside ${GRADER}, which is loaded now, is not known: that memory could not be measured.`).waitFor();
   await act("settings-open", "*").click();
   await page.getByText("Applies to every model without its own setting.").waitFor();
 });
@@ -202,7 +216,12 @@ test("the log: filters, search, Follow, and what the dashboard did", async () =>
     assert.ok((await lines()).some(l => l.includes(one)), filter);
   }
   assert.match(await text("[data-logf=bad]"), /Problems 2/);
+  // A box of its own, as high with two lines as with many.
+  const box = () => page.locator("#log").evaluate(l => [l.clientHeight, getComputedStyle(l).overflowY, l.tabIndex]);
+  const small = await box();
+  assert.ok(small[0] > 190 && small[1] === "auto" && small[2] === 0, String(small));
   await page.locator("[data-logf=all]").click();
+  assert.deepEqual(await box(), small);
   await page.locator("[data-field=log-search]").fill("TASK 7");
   await until("found", async () => (await lines()).length === 2);
   assert.match(await text("#log-sum"), /2 of 64 recent lines shown/);
