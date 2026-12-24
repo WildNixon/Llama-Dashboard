@@ -115,7 +115,7 @@ pub fn Notes(#[prop(into)] place: Signal<String>) -> impl IntoView {
 /// A state in words. Old readings are put in the past tense.
 #[component]
 pub fn Status(#[prop(into)] badge: Signal<Badge>) -> impl IntoView {
-    let aged = app().is_aged();
+    let aged = app().is_aged;
     view! {
         <span class="status">
             <span class=move || format!("dot {}", badge.with(|b| b.0)) aria-hidden="true"></span>
@@ -290,6 +290,28 @@ pub fn Field(
     }
 }
 
+/// The options of a `Choice`: value and words.
+pub fn options<const N: usize>(all: [(&str, &str); N]) -> Vec<(String, String)> {
+    all.map(|(v, words)| (v.to_owned(), words.to_owned()))
+        .to_vec()
+}
+
+/// A part for each name. It stays the same one for as long as the name is there.
+pub fn each(
+    names: Memo<Vec<String>>,
+    part: impl Fn(String) -> AnyView + Send + Sync + 'static,
+) -> AnyView {
+    fn parts(names: Memo<Vec<String>>, part: Callback<(String,), AnyView>) -> AnyView {
+        view! { <For each=move || names.get() key=String::clone let:name>{part.run((name,))}</For> }
+            .into_any()
+    }
+    parts(names, Callback::new(move |(name,)| part(name)))
+}
+
+pub fn failed(why: String) -> impl IntoView {
+    view! { <div class="note error" role="alert"><span>{why}</span></div> }
+}
+
 /// A select whose options may change under it. The choice is the user's: when it is missing for a while, the box says so.
 #[component]
 pub fn Choice(
@@ -341,7 +363,7 @@ pub fn Choice(
 #[component]
 pub fn Fetching<T: Send + Sync + 'static>(from: Fetched<T>) -> impl IntoView {
     view! {
-        {move || from.error.get().map(|e| view! { <div class="note error" role="alert"><span>{e}</span></div> })}
+        {move || from.error.get().map(failed)}
         {move || {
             (from.loading.get() && from.data.with(Option::is_none)).then(|| view! { <p class="dim">"Loading…"</p> })
         }}

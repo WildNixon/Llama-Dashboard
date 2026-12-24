@@ -152,6 +152,9 @@ pub struct App {
     pub state: RwSignal<Option<Arc<State>>>,
     pub link: RwSignal<Link>,
     pub now: RwSignal<f64>,
+    /// Age of the reading in seconds, once it is too old to pass for a live one.
+    pub aged: Memo<Option<u64>>,
+    pub is_aged: Memo<bool>,
     pub view: RwSignal<Screen>,
     pub busy: RwSignal<HashSet<String>>,
     pub notes: RwSignal<HashMap<String, Note>>,
@@ -175,6 +178,11 @@ pub fn app() -> App {
     expect_context()
 }
 
+/// The one that holds the card, then those that wait.
+pub fn leases(s: &State) -> impl Iterator<Item = &Lease> {
+    s.lease.holder.iter().chain(&s.lease.queue)
+}
+
 pub fn unix_now() -> f64 {
     js_sys::Date::now() / 1000.0
 }
@@ -183,10 +191,19 @@ type Done = Box<dyn FnOnce(&Value) -> Option<String>>;
 
 impl App {
     pub fn new() -> Self {
+        let state = RwSignal::new(None::<Arc<State>>);
+        let now = RwSignal::new(unix_now());
+        let aged = Memo::new(move |_| {
+            let read = state.with(|s| s.as_ref().map(|s| s.time))?;
+            let age = now.get() - read;
+            (age > OLD_AFTER_S).then_some(age as u64)
+        });
         Self {
-            state: RwSignal::new(None),
+            state,
             link: RwSignal::new(Link::Connecting),
-            now: RwSignal::new(unix_now()),
+            now,
+            aged,
+            is_aged: Memo::new(move |_| aged.get().is_some()),
             view: RwSignal::new(Screen::from_hash(&hash_now())),
             busy: RwSignal::default(),
             notes: RwSignal::default(),
@@ -233,31 +250,15 @@ impl App {
     pub fn settings(self, id: &str) {
         self.forms.just_opened.set(true);
         self.forms.editing.set(Some(id.to_owned()));
-        if self.view.get_untracked() != Screen::Models
-            && let Some(w) = web_sys::window()
-        {
-            let _ = w.location().set_hash(Screen::Models.id());
+        if self.view.get_untracked() != Screen::Models {
+            let _ = window().location().set_hash(Screen::Models.id());
         }
-    }
-
-    /// Age of the reading in seconds, once it is too old to pass for a live one.
-    pub fn aged(self) -> Memo<Option<u64>> {
-        Memo::new(move |_| {
-            let read = self.state.with(|s| s.as_ref().map(|s| s.time))?;
-            let age = self.now.get() - read;
-            (age > OLD_AFTER_S).then_some(age as u64)
-        })
-    }
-
-    pub fn is_aged(self) -> Memo<bool> {
-        let aged = self.aged();
-        Memo::new(move |_| aged.get().is_some())
     }
 
     pub fn waiting_allow(self) -> Memo<Vec<Lease>> {
         self.pick(|s| {
-            let all = s.lease.holder.iter().chain(&s.lease.queue);
-            all.filter(|l| l.status == LeaseStatus::NeedsAllow)
+            leases(s)
+                .filter(|l| l.status == LeaseStatus::NeedsAllow)
                 .cloned()
                 .collect()
         })
@@ -265,6 +266,17 @@ impl App {
 
     pub fn is_busy(self, slot: &str) -> bool {
         self.busy.with(|b| b.contains(slot))
+    }
+
+    /// Locks the buttons of a slot while its action runs.
+    pub fn lock(self, slot: &str, on: bool) {
+        self.busy.update(|b| {
+            if on {
+                b.insert(slot.to_owned());
+            } else {
+                b.remove(slot);
+            }
+        });
     }
 
     pub fn clear(self, slot: &str) {
@@ -320,14 +332,10 @@ impl App {
         }
         let (slot, path) = (slot.to_owned(), path.to_owned());
         self.clear(&slot);
-        self.busy.update(|b| {
-            b.insert(slot.clone());
-        });
+        self.lock(&slot, true);
         spawn_local(async move {
             let answer = self.send(&path, body).await;
-            self.busy.update(|b| {
-                b.remove(&slot);
-            });
+            self.lock(&slot, false);
             match answer {
                 Ok(Some(value)) if value.get("ok").and_then(Value::as_bool) == Some(true) => {
                     if let Some(text) = done(&value) {
@@ -493,20 +501,25 @@ pub fn now_ms() -> f64 {
 
 pub async fn sleep(ms: i32) {
     let promise = js_sys::Promise::new(&mut |resolve, _| {
-        if let Some(w) = web_sys::window() {
-            let _ = w.set_timeout_with_callback_and_timeout_and_arguments_0(&resolve, ms);
-        }
+        let _ = window().set_timeout_with_callback_and_timeout_and_arguments_0(&resolve, ms);
     });
     let _: Result<JsValue, JsValue> = wasm_bindgen_futures::JsFuture::from(promise).await;
 }
 
-pub fn hash_now() -> String {
-    web_sys::window()
-        .and_then(|w| w.location().hash().ok())
-        .unwrap_or_default()
+/// Gives the keyboard to the first element that fits.
+pub fn focus_on(selector: &str) {
+    let found = document().query_selector(selector).ok().flatten();
+    if let Some(e) = found.and_then(|e| e.dyn_into::<web_sys::HtmlElement>().ok()) {
+        let _ = e.focus();
+    }
 }
 
-/// The answer to a GET that follows its address: a new address, or a turn of `again`, asks again.
+pub fn hash_now() -> String {
+    window().location().hash().unwrap_or_default()
+}
+
+/// The answer to a GET that follows its address: a new address, or a change of what `again` reads, asks again.
+/// `again` must `get` what it follows: a memo that is only tracked may never be worked out, and then never changes.
 /// The last good answer stays up meanwhile.
 pub struct Fetched<T: Send + Sync + 'static> {
     pub data: RwSignal<Option<T>>,
@@ -540,7 +553,7 @@ fn subject(path: &str) -> String {
 
 pub fn fetched<T>(
     path: impl Fn() -> Option<String> + Send + Sync + 'static,
-    again: impl Fn() -> u64 + Send + Sync + 'static,
+    again: impl Fn() + Send + Sync + 'static,
 ) -> Fetched<T>
 where
     T: serde::de::DeserializeOwned + Send + Sync + 'static,
@@ -570,7 +583,7 @@ type Put = Arc<dyn Fn(Option<(&str, &str)>) -> Result<(), String> + Send + Sync>
 /// The part of `fetched` that does not depend on what is fetched.
 fn ask_and_put(
     path: Memo<Option<String>>,
-    again: Box<dyn Fn() -> u64 + Send + Sync>,
+    again: Box<dyn Fn() + Send + Sync>,
     put: Put,
     (error, loading): (RwSignal<Option<String>>, RwSignal<bool>),
 ) {

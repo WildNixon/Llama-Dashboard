@@ -8,22 +8,13 @@ use serde_json::json;
 #[component]
 pub fn Queue() -> impl IntoView {
     let app = app();
-    let ids = app.pick(|s| {
-        s.lease
-            .holder
-            .iter()
-            .chain(&s.lease.queue)
-            .map(|l| l.id.clone())
-            .collect::<Vec<_>>()
-    });
+    let ids = app.pick(|s| leases(s).map(|l| l.id.clone()).collect::<Vec<_>>());
     view! {
         <section class="card pile near" aria-labelledby="h-queue">
             <h2 id="h-queue">"Queue for the card"</h2>
             {move || ids.with(Vec::is_empty).then(|| view! { <p class="empty">"The card is free. No project is waiting."</p> })}
             <ol class="list small">
-                <For each=move || ids.get() key=|id| id.clone() let:id>
-                    <QueueRow id=id />
-                </For>
+                {each(ids, |id| view! { <QueueRow id=id /> }.into_any())}
             </ol>
         </section>
     }
@@ -34,14 +25,8 @@ fn QueueRow(id: String) -> impl IntoView {
     let app = app();
     let find = id.clone();
     let row = app.pick(move |s| {
-        let l = s
-            .lease
-            .holder
-            .iter()
-            .chain(&s.lease.queue)
-            .find(|l| l.id == find)
-            .cloned()
-            .unwrap_or_default();
+        let l = leases(s).find(|l| l.id == find).cloned();
+        let l = l.unwrap_or_default();
         let name = words::project_name(s, &l.project);
         let holds = s.lease.holder.as_ref().is_some_and(|h| h.id == find);
         (l, name, holds)

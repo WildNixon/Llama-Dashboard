@@ -3,7 +3,6 @@ use crate::{app::*, fmt, net, parts::*, room, top::answer_note, words};
 use dash_types::*;
 use leptos::{html, prelude::*, task::spawn_local};
 use serde_json::{Value, json};
-use wasm_bindgen::JsCast;
 
 const EVERY: &str = "*";
 const CONTEXTS: [u64; 6] = [4096, 8192, 16384, 32768, 65536, 131072];
@@ -111,7 +110,7 @@ pub fn Models() -> impl IntoView {
                         <th class="r" title="Card memory of the running process">"Memory"</th><th>"Status"</th>
                         <th><span class="hidden">"Actions"</span></th></tr></thead>
                     <tbody>
-                        <For each=move || ids.get() key=|id| id.clone() let:id><ModelRow id=id shown=shown /></For>
+                        {each(ids, move |id| view! { <ModelRow id=id shown=shown /> }.into_any())}
                     </tbody>
                 </table></div>
                 {move || ids.with(Vec::is_empty).then(|| view! { <p class="empty">
@@ -401,10 +400,7 @@ fn Panel(shown: Memo<String>) -> impl IntoView {
                 // Back to the button of the list, for those who work by keyboard.
                 if e.key() == "Escape" {
                     let quoted = json!(shown.get_untracked());
-                    let button = document().query_selector(&format!("[data-act=settings-open][data-id={quoted}]")).ok().flatten();
-                    if let Some(b) = button.and_then(|b| b.dyn_into::<web_sys::HtmlElement>().ok()) {
-                        let _ = b.focus();
-                    }
+                    focus_on(&format!("[data-act=settings-open][data-id={quoted}]"));
                 }
             }>
             <div>
@@ -499,7 +495,7 @@ fn LiveFit(shown: Memo<String>, now: Memo<(String, String)>) -> impl IntoView {
     let latest = StoredValue::new(0_u64);
     Effect::new(move |_| {
         let want = ask.get();
-        loaded.track(); // the answer tells what the other programs hold, which must be of the same moment
+        loaded.get(); // the answer tells what the other programs hold, which must be of the same moment
         latest.update_value(|n| *n += 1);
         let mine = latest.get_value();
         answer.set(None);
@@ -639,10 +635,7 @@ fn fit_bar(a: room::Answer, need: f64, total: f64) -> impl IntoView + use<> {
 
 fn saved(id: &str, ctx: u64, slots: Option<u64>, v: &Value) -> String {
     let what = if id == "*" { "Defaults" } else { id };
-    let slots = match slots {
-        None => "shared slots".to_owned(),
-        Some(n) => fmt::plural(n as usize, "slot", "slots"),
-    };
+    let slots = words::slot_count(slots);
     let mut out = vec![format!(
         "{what}: context {} per request, {slots}.",
         fmt::count(ctx)
