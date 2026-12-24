@@ -75,6 +75,7 @@ LANES = {
     "G6": "g6_the_new_page",
     "G7": "g7_diagnosis_and_speed",
     "G8": "g8_several_engines_and_the",
+    "G10": "g10_clean_up_optimize_and_pr",
 }
 
 RUN_ID = re.compile(r"20\d{6}-\d{6}-[0-9a-f]{4}")
