@@ -16,6 +16,8 @@ const PLACE: &str = "log_place";
 const CHUNK: usize = 1 << 20;
 /// How often the place is saved when no calls come.
 const SAVE_EVERY_S: f64 = 10.0;
+/// The log's clock may differ from the PC's by this much: the old dashboard's start line has whole seconds.
+const DRIFT_S: f64 = 2.0;
 
 pub struct LogReader {
     path: PathBuf,
@@ -259,10 +261,17 @@ impl App {
 
     fn call_from_log(&self, c: LogCall, r: &LogReader, now: f64) -> Call {
         let first = r.last_pass == 0.0;
-        // The old dashboard's start line has whole seconds, so the log's clock can be up to a second early. While we
-        // are following, the call ended after our last look.
-        let ts = c.ended.unwrap_or(now).min(now);
-        let ts = if first { ts } else { ts.max(r.last_pass) };
+        // The log's own time, whether the line is read at once or days later: so a call has one time, and calls of one
+        // server keep their order.
+        let ts = match c.ended {
+            // Its clock can stand still while the PC sleeps. What we see now ended since our last look.
+            Some(t) if !first && !(r.last_pass - DRIFT_S..=now + DRIFT_S).contains(&t) => {
+                t.clamp(r.last_pass, now.max(r.last_pass))
+            }
+            Some(t) if first => t.min(now),
+            Some(t) => t,
+            None => now,
+        };
         let (prompt_s, gen_s) = (c.prompt_ms / 1000.0, c.gen_ms / 1000.0);
         let l = self.live();
         let model = if c.model.is_empty() {

@@ -229,6 +229,43 @@ fn a_slowdown_shows_while_most_calls_are_still_fast() {
 }
 
 #[test]
+fn both_kinds_of_slowness_at_ordinary_sizes() {
+    let mut s = healthy();
+    s.models[0].speed = None;
+    // (usual calls, their speed, speed of the 6 after them), for reading 1,200 tokens and for writing them
+    for (usual, fast, slow) in [(14, 600.0, 100.0), (30, 200.0, 30.0)] {
+        for reading in [true, false] {
+            let speeds = (0..usual + 6).map(|i| if i < usual { fast } else { slow });
+            let mut ts = T0 - 890.0;
+            let mut calls = vec![];
+            for v in speeds {
+                let s = 1200.0 / v;
+                let (prompt_s, gen_s) = if reading { (s, 0.5) } else { (0.1, s) };
+                ts += prompt_s + gen_s;
+                calls.push(Call {
+                    prompt_tokens: if reading { 1200 } else { 50 },
+                    reused_tokens: 900,
+                    out_tokens: if reading { 40 } else { 1200 },
+                    gen_tps: Some(if reading { 80.0 } else { v }),
+                    prompt_s,
+                    gen_s,
+                    total_s: prompt_s + gen_s,
+                    ..call(M, ts, 80.0)
+                });
+            }
+            let usual = if reading { 80.0 } else { fast };
+            let found = look(&s, &calls, Some(usual));
+            let want = if reading {
+                "slow_prompt"
+            } else {
+                "slow_output"
+            };
+            assert_eq!(keys(&found), [want], "{fast} to {slow}");
+        }
+    }
+}
+
+#[test]
 fn slow_prompt() {
     let slow: Vec<Call> = row(3, 78.0)
         .into_iter()
