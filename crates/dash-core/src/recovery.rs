@@ -85,10 +85,7 @@ impl App {
                     n + 1
                 ),
             );
-            let again = self
-                .projects
-                .resolve(&lease.profile, Some(&lease.project))
-                .and_then(|t| self.plan(&t));
+            let again = self.target_of(lease).and_then(|t| self.plan(&t));
             let token = crate::app::lock(&self.lease_token).1.child_token();
             let done = match again {
                 Ok(plan) => {

@@ -1,4 +1,5 @@
 //! Who may use the card. Pure: every change takes the time and returns what happened; `app` acts on it.
+use crate::projects::Target;
 use dash_types::{Lease, LeaseState, LeaseStatus};
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
@@ -17,6 +18,8 @@ struct Entry {
     /// Was allowed until the user pressed Stop.
     held: bool,
     name: String,
+    /// The profile and its project as they were when the card was given.
+    target: Option<Target>,
     /// Last renewal or call by the holder.
     heard: f64,
 }
@@ -91,6 +94,7 @@ impl Book {
             allowed: a.unattended,
             held: false,
             name: a.name.into(),
+            target: None,
             heard: now,
         }
     }
@@ -343,6 +347,18 @@ impl Book {
         if let Some(e) = self.entry(id) {
             e.lease.message = message.into();
         }
+    }
+
+    pub fn set_target(&mut self, id: &str, t: &Target) {
+        if let Some(e) = self.entry(id) {
+            e.target = Some(t.clone());
+        }
+    }
+
+    /// What the holder was given.
+    pub fn target(&self, id: &str) -> Option<Target> {
+        let e = self.holder.as_ref().filter(|e| e.lease.id == id)?;
+        e.target.clone()
     }
 
     pub fn set_run(&mut self, id: &str, run: i64) {

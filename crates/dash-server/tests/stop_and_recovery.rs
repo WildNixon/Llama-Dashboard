@@ -351,3 +351,30 @@ async fn a_silent_server_stays_ours_when_the_dashboard_starts_again() {
     stop(&d).await;
     assert!(!alive(pid));
 }
+
+#[tokio::test]
+async fn a_project_file_that_is_broken_at_the_wrong_moment_changes_nothing() {
+    let d = Dash::new(json!({})).await;
+    d.project("one", "allow_unattended = true\nauto_restart = true", "");
+    let id = d.leased("one", json!({"ttl_s": 120})).await;
+    d.write("projects/one.toml", "name = \"half a fi");
+    let ask = json!({"model": "writer", "prompt": "a b", "max_tokens": 3});
+    let to = d.url("/gw/one/v1/completions");
+    let r = d.http.post(to).json(&ask).send().await.unwrap();
+    assert_eq!(
+        r.status(),
+        200,
+        "the role is known from when the lease began"
+    );
+    let pid = d.pid().await;
+    kill(pid);
+    d.state_where("repaired", 20, |s| {
+        let h = &s["lease"]["holder"];
+        h["id"] == *id && h["message"].to_string().contains("Restarted")
+    })
+    .await;
+    // What a readable file says now counts.
+    d.project("one", "allow_unattended = true\nauto_restart = false", "");
+    kill(d.pid().await);
+    d.lease_is(&id, "failed").await;
+}
