@@ -2,8 +2,16 @@
 mod common;
 use common::*;
 use dash_core::{App, Options, config::Config};
+use dash_platform::{Look, Platform, Proc, ProcId, Spawn};
 use serde_json::{Value, json};
-use std::time::{Duration, Instant};
+use std::{
+    collections::HashMap,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::{Duration, Instant},
+};
 
 const LIMIT: Duration = Duration::from_secs(5);
 
@@ -260,4 +268,117 @@ async fn three_failed_restarts() {
         .filter(|e| e["kind"] == "restart")
         .count();
     assert_eq!((n, &run["status"]), (3, &json!("failed")));
+}
+
+/// The system as it is, only that it gives no lists while `blind`, as Windows can when it is out of memory.
+struct SometimesBlind {
+    system: Arc<dyn Platform>,
+    blind: AtomicBool,
+}
+
+impl SometimesBlind {
+    fn sees(&self) -> Option<()> {
+        (!self.blind.load(Ordering::Relaxed)).then_some(())
+    }
+}
+
+impl Platform for SometimesBlind {
+    fn processes(&self) -> Option<HashMap<u32, Proc>> {
+        self.sees().and_then(|()| self.system.processes())
+    }
+    fn listeners(&self) -> Option<HashMap<u16, u32>> {
+        self.sees().and_then(|()| self.system.listeners())
+    }
+    fn process(&self, pid: u32) -> Look {
+        self.system.process(pid)
+    }
+    fn is_llama(&self, name: &str) -> bool {
+        self.system.is_llama(name)
+    }
+    fn spawn(&self, s: &Spawn) -> anyhow::Result<ProcId> {
+        self.system.spawn(s)
+    }
+    fn exit_code(&self, pid: u32) -> Option<i64> {
+        self.system.exit_code(pid)
+    }
+    fn kill(&self, who: ProcId, tree: bool) {
+        self.system.kill(who, tree);
+    }
+    fn gpus(&self) -> Option<Vec<dash_types::Gpu>> {
+        None
+    }
+    fn gpu_memory(&self) -> HashMap<u32, (f64, f64)> {
+        HashMap::new()
+    }
+    fn keep_awake(&self, _: bool) {}
+    fn system_memory_mib(&self) -> Option<f64> {
+        None
+    }
+    fn open_browser(&self, _: &str) {}
+}
+
+#[tokio::test]
+async fn a_failed_look_at_the_processes_is_not_a_crash() {
+    let d = Dash::folder(json!({}));
+    d.project("one", "allow_unattended = true", "");
+    let (cfg, _) = Config::load(&d.path("config.json"));
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", d.port))
+        .await
+        .unwrap();
+    let system = Arc::new(SometimesBlind {
+        system: dash_platform::native(),
+        blind: AtomicBool::new(false),
+    });
+    let app = App::boot(Options::new(d.dir.path()), cfg, vec![], system.clone())
+        .await
+        .unwrap();
+    tokio::spawn(dash_server::serve(app, listener));
+    let id = d.leased("one", json!({"ttl_s": 60})).await;
+    let pid = d.pid().await;
+
+    system.blind.store(true, Ordering::Relaxed);
+    let begun = Instant::now();
+    while begun.elapsed() < Duration::from_secs(4) {
+        let s = d.state().await;
+        assert_eq!(s["server"]["phase"], "running", "{s}");
+        assert_eq!(s["server"]["pid"], pid);
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert_eq!(d.lease(&id).await["status"], "active");
+    // A real end is still seen, by a look at the process itself.
+    kill(pid);
+    d.lease_is(&id, "failed").await;
+}
+
+/// A server can be silent for long, for example while it reads a large prompt.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_silent_server_stays_ours_when_the_dashboard_starts_again() {
+    let mut d = Dash::new(json!({})).await;
+    d.project("one", "allow_unattended = true", "");
+    let id = d.leased("one", json!({"ttl_s": 120})).await;
+    let pid = d.pid().await;
+    let signal = |name: &str| {
+        let done = std::process::Command::new("kill")
+            .args([name, &pid.to_string()])
+            .status();
+        assert!(done.unwrap().success());
+    };
+    signal("-STOP");
+    d.relaunch().await;
+    let s = d.state().await;
+    signal("-CONT");
+    assert_eq!(
+        (&s["server"]["phase"], &s["server"]["pid"]),
+        (&json!("running"), &json!(pid))
+    );
+    let s = d
+        .state_where("it answers again", 10, |s| {
+            s["server"]["responsive"] == true
+        })
+        .await;
+    assert_eq!(s["server"]["pid"], pid);
+    assert_eq!(d.lease(&id).await["status"], "active");
+    stop(&d).await;
+    assert!(!alive(pid));
 }
