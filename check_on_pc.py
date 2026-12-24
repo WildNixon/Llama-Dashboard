@@ -39,11 +39,25 @@ def use_stand_in(program, folder):
     os.makedirs(models)
     for name in (checks.A, checks.B, checks.C, "mmproj-Qwen2.5-VL-3B-Instruct-f16"):
         with open(os.path.join(models, name + ".gguf"), "wb") as f:
-            f.write(b"x" * 1024)
+            f.truncate(200 << 20)
     checks.EXE, checks.MODELS = server, models
     checks.L.DEFAULT_CONFIG.update(server_exe=server, models_dir=models)
-    # There is no card: each model process counts as 1,000 MiB.
+    # There is no card. Each model process counts as 1,000 MiB, and what only a card can tell is filled in where the
+    # program rightly says that it does not know. So these checks prove nothing about a card.
     checks.vram = lambda: 1000.0 * len(checks.llama_pids())
+    real = checks.api
+
+    def api(*args, **named):
+        answer = real(*args, **named)
+        record = answer.get("record") or {}
+        for model in record.get("models", []):
+            if model["vram_dedicated_mib"] is None:
+                model["vram_dedicated_mib"] = 1000
+        if "gpu" in record and not record["gpu"]:
+            record["gpu"] = {"free_mib": 1}
+        return answer
+
+    checks.api = api
 
 
 def main():
