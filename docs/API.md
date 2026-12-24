@@ -173,7 +173,7 @@ One estimate runs at a time. A request that still waits is replaced by a newer o
 
 ## Speed test
 
-`POST /api/bench/start` `{project, profile, model, tests?: [{setting, value}], prompt?, n_predict?=200, repeats?=3}`, `GET /api/bench`, `POST /api/bench/cancel`.
+`POST /api/bench/start` `{project, profile, model, tests?: [{setting, value}], prompt?, n_predict?=200, repeats?=3}`, `GET /api/bench`, `POST /api/bench/cancel`. `setting` is `ctx`, `slots`, `cache-type` or a flag for speed or memory; a flag that names a file or an address is an error.
 
 - Measures the profile as it is, then each change **alone**, then puts the original setup back, also after a cancel or failure.
 - Default tests: context at 75%, `cache-type-k` and `v` at `q8_0` together, `spec-type = ngram-mod`, and 2 slots.

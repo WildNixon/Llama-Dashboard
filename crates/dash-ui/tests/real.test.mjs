@@ -121,6 +121,8 @@ async function story(how) {
   await page.locator("[data-field=bench-n]").fill("4000");
   await page.locator("[data-field=bench-repeats]").fill("9");
   await press("bench-start", null, async () => (await state()).bench?.status === "running", !!(await holder()));
+  // A person presses Cancel once it is on offer; the keyboard here is faster than the page's next reading.
+  await until("Cancel is on offer", async () => (await act("bench-cancel").getAttribute("aria-disabled")) === "false");
   await press("bench-cancel", null, async () => (await state()).bench?.status === "cancelled");
 
   // The queue: one project asks, is refused, asks again, is let in, and gives the card back.
