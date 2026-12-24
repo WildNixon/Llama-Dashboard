@@ -377,9 +377,15 @@ impl App {
             .as_ref()
             .is_none_or(|a| a.name != *name || a.project != t.project)
         {
-            r.problems.push(format!(
-                "Profile '{name}' is not the one set up. Press Set up."
-            ));
+            // By its name alone it could seem to be the one set up.
+            let other = active.as_ref().filter(|a| a.name == *name);
+            r.problems.push(match other {
+                Some(a) => format!(
+                    "Profile '{name}' of project {} is not the one set up; that of project {} is. Press Set up.",
+                    t.project, a.project
+                ),
+                None => format!("Profile '{name}' is not the one set up. Press Set up."),
+            });
         }
         let limit = Duration::from_secs(3);
         let current = tokio::time::timeout(limit, self.router.models())

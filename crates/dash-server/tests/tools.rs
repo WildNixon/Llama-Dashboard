@@ -145,6 +145,44 @@ async fn a_slow_or_silent_model_is_not_ready() {
     );
 }
 
+/// Two projects may both have a profile `p`. The answers say whose it is.
+#[tokio::test]
+async fn profiles_of_one_name_are_told_apart() {
+    let d = Dash::new(json!({})).await;
+    d.project("one", "", "");
+    d.project("two", "", "");
+    let toml = d.read("projects/two.toml");
+    d.write(
+        "projects/two.toml",
+        &toml.replace("role = \"writer\"", "role = \"grader\""),
+    );
+    d.fake(json!({"load_ms": 600}));
+    let setup = d.act("/api/profile/apply", json!({"name": "one/p"}));
+    let seen = d.state_where("whose profile is being set up", 8, |s| {
+        s["profile"]["applying"] == "p"
+    });
+    let (_, s) = tokio::join!(setup, seen);
+    assert_eq!(s["profile"]["applying_project"], "one");
+    let s = d.state().await;
+    let whose = |v: &Value| (v["profile"].clone(), v["project"].clone());
+    let is = |project: &str| (json!("p"), json!(project));
+    assert_eq!(s["profile"]["active_project"], "one");
+    assert!(s["profile"]["applying_project"].is_null());
+    assert_eq!(whose(&s["profile"]["check"]), is("one"));
+
+    let two = d.ok("/api/profile/ready?name=two/p").await;
+    assert_eq!((whose(&two), &two["ready"]), (is("two"), &json!(false)));
+    assert_eq!(two["models"][0]["role"], "grader");
+    let why = two["problems"].to_string();
+    assert!(why.contains("project one"), "{why}");
+    // The bare name means the one that is set up, and so does no name at all.
+    for path in ["/api/profile/ready?name=p", "/api/profile/ready"] {
+        let one = d.ok(path).await;
+        assert_eq!((whose(&one), &one["ready"]), (is("one"), &json!(true)));
+        assert_eq!(one["models"][0]["role"], "writer");
+    }
+}
+
 async fn bench_is(d: &Dash, status: &str) -> Value {
     d.until(&format!("the speed test is {status}"), 50, async || {
         d.ok("/api/bench").await["bench"]["status"] == status
