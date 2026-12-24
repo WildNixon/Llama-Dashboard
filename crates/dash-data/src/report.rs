@@ -107,7 +107,7 @@ fn tiles(h: &mut String, run: &Run) {
         (
             "Output speed",
             number(s.tps_p50, ""),
-            "middle call".into(),
+            "tokens per second, middle call".into(),
             false,
         ),
         (
