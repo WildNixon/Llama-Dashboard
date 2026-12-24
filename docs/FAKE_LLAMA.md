@@ -22,6 +22,7 @@ A model is any file at its section's path, even an empty one.
 | `slow_start_ms` | 0 | before the router answers `/health` |
 | `slots_block` | per build | b9524: `/slots` does not answer while a prompt is being read. b13681: it does |
 | `fit_ms` | 0 | how long `llama-fit-params` takes |
+| `late_port_ms` | 0 | how long a model's process runs before it opens its port |
 | `draft_accept` | 0 | share of drafted tokens accepted; above 0 every call drafts, and the log has the real build's draft lines |
 | `crash_after_calls` | 0 | the router process ends itself after this many finished calls, 0 for never |
 

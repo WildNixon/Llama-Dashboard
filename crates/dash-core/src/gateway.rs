@@ -6,8 +6,8 @@ use crate::{
 };
 use dash_types::*;
 use std::{
-    collections::HashSet,
-    sync::{Arc, Mutex, atomic::Ordering::SeqCst},
+    collections::{HashMap, HashSet},
+    sync::{Arc, Mutex},
 };
 
 /// How long to look for a finished call's row in the log.
@@ -42,13 +42,50 @@ pub enum Closed {
     NotHolder(String),
 }
 
+/// The calls under way.
+#[derive(Default)]
+pub struct Passes {
+    /// The lease each came in on, and when the server last sent something for it, by `util::steady`.
+    open: HashMap<u64, (String, f64)>,
+    count: u64,
+}
+
+impl Passes {
+    fn open(&mut self, lease: &str, now: f64) -> u64 {
+        self.count += 1;
+        self.open.insert(self.count, (lease.into(), now));
+        self.count
+    }
+
+    /// Whether a call keeps this lease alive. A long answer that comes in one piece is silent here for all its time;
+    /// then the model's own readings say that it moves, as for a call made without the gateway.
+    pub fn under_way(&self, lease: &str, now: f64, silence: f64) -> bool {
+        let mut open = self.open.values();
+        open.any(|(l, heard)| l == lease && now - heard < silence)
+    }
+}
+
 /// Keeps the lease alive while a call is under way.
-pub struct Pass(Arc<App>);
+pub struct Pass {
+    app: Arc<App>,
+    id: u64,
+}
+
+impl Pass {
+    /// The server has sent something.
+    pub fn heard(&self) {
+        if let Some(p) = lock(&self.app.passes).open.get_mut(&self.id) {
+            p.1 = util::steady();
+        }
+    }
+}
 
 impl Drop for Pass {
     fn drop(&mut self) {
-        self.0.in_gateway.fetch_sub(1, SeqCst);
-        self.0.book().heard(util::now());
+        let ended = lock(&self.app.passes).open.remove(&self.id);
+        if let Some((lease, _)) = ended {
+            self.app.book().heard_from(&lease, util::now());
+        }
     }
 }
 
@@ -63,9 +100,12 @@ impl App {
         let holder = self.book().holder().cloned();
         match holder {
             Some(h) if h.project == project && h.status == LeaseStatus::Active => {
-                self.in_gateway.fetch_add(1, SeqCst);
-                self.book().heard(util::now());
-                Ok(Pass(self.arc()))
+                self.book().heard_from(&h.id, util::now());
+                let id = lock(&self.passes).open(&h.id, util::steady());
+                Ok(Pass {
+                    app: self.arc(),
+                    id,
+                })
             }
             Some(h) if h.project == project => Err(Closed::NotHolder(format!(
                 "Project {project}'s lease is not ready yet. Wait until it is active."
@@ -87,7 +127,7 @@ impl App {
             .holder()
             .filter(|h| h.project == project)
             .cloned();
-        let target = holder.and_then(|h| self.projects.resolve(&h.profile, Some(project)).ok());
+        let target = holder.and_then(|h| self.target_of(&h).ok());
         let models = target.map(|t| t.profile.models).unwrap_or_default();
         // A model's own id wins over a role of the same name.
         if models.iter().any(|m| m.id == model) {
@@ -168,6 +208,19 @@ mod tests {
             prompt_tokens: 5,
             ..Call::default()
         }
+    }
+
+    #[test]
+    fn a_silent_call_keeps_only_its_own_lease_and_not_for_ever() {
+        let mut p = Passes::default();
+        let one = p.open("one", 10.0);
+        assert!(p.under_way("one", 909.0, 900.0));
+        assert!(!p.under_way("two", 10.0, 900.0), "the next holder's lease");
+        assert!(!p.under_way("one", 910.0, 900.0));
+        p.open.get_mut(&one).unwrap().1 = 905.0;
+        assert!(p.under_way("one", 1800.0, 900.0), "it goes on");
+        p.open.remove(&one);
+        assert!(!p.under_way("one", 905.0, 900.0));
     }
 
     #[test]

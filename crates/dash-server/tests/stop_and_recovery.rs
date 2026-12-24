@@ -1,9 +1,16 @@
 //! Stop at every bad moment, and what happens after a crash.
 mod common;
 use common::*;
-use dash_core::{App, Options, config::Config};
+use dash_platform::{Look, Platform, Proc, ProcId, Spawn};
 use serde_json::{Value, json};
-use std::time::{Duration, Instant};
+use std::{
+    collections::HashMap,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::{Duration, Instant},
+};
 
 const LIMIT: Duration = Duration::from_secs(5);
 
@@ -202,49 +209,26 @@ async fn an_old_style_setup_recovers_only_when_its_project_says_so() {
     assert_eq!(d.state().await["server"]["phase"], "crashed");
 }
 
-const SETTINGS: &str = "FAKE_LLAMA_CONFIG";
-
-/// The dashboard runs inside this test, so the waits between restarts can be short. The fake server then takes its
-/// settings from this process's environment, so the test starts itself again with that set.
 #[test]
 fn three_failed_restarts_and_then_no_more() {
-    if std::env::var_os(SETTINGS).is_some() {
-        let runtime = tokio::runtime::Runtime::new().unwrap();
-        return runtime.block_on(three_failed_restarts());
-    }
-    let dir = tempfile::tempdir().unwrap();
-    let again = std::process::Command::new(std::env::current_exe().unwrap())
-        .args([
-            "--exact",
-            "three_failed_restarts_and_then_no_more",
-            "--nocapture",
-        ])
-        .env(SETTINGS, dir.path().join("fake.json"))
-        .status();
-    assert!(again.unwrap().success());
+    in_own_process(
+        "three_failed_restarts_and_then_no_more",
+        three_failed_restarts(),
+    );
 }
 
 async fn three_failed_restarts() {
-    let set =
-        |c: Value| std::fs::write(std::env::var_os(SETTINGS).unwrap(), c.to_string()).unwrap();
-    set(json!({"load_ms": 50, "gen_tps": 400}));
+    fake_here(json!({"load_ms": 50, "gen_tps": 400}));
     let d = Dash::folder(json!({}));
     d.project("one", "allow_unattended = true\nauto_restart = true", "");
-    let (cfg, _) = Config::load(&d.path("config.json"));
-    let listener = tokio::net::TcpListener::bind(("127.0.0.1", d.port))
-        .await
-        .unwrap();
-    let options = Options {
-        restart_waits_s: vec![0.1, 0.2, 0.3],
-        ..Options::new(d.dir.path())
-    };
-    let app = App::boot(options, cfg, vec![], dash_platform::native())
-        .await
-        .unwrap();
-    tokio::spawn(dash_server::serve(app, listener));
+    d.inside(
+        |o| o.restart_waits_s = vec![0.1, 0.2, 0.3],
+        dash_platform::native(),
+    )
+    .await;
 
     let id = d.leased("one", json!({})).await;
-    set(json!({"fail_load": [A]}));
+    fake_here(json!({"fail_load": [A]}));
     kill(d.pid().await);
     let l = d.lease_is(&id, "failed").await;
     assert!(l["message"].as_str().unwrap().contains("3 restarts"), "{l}");
@@ -260,4 +244,147 @@ async fn three_failed_restarts() {
         .filter(|e| e["kind"] == "restart")
         .count();
     assert_eq!((n, &run["status"]), (3, &json!("failed")));
+}
+
+/// The system as it is, only that it gives no lists while `blind`, as Windows can when it is out of memory.
+struct SometimesBlind {
+    system: Arc<dyn Platform>,
+    blind: AtomicBool,
+}
+
+impl SometimesBlind {
+    fn sees(&self) -> Option<()> {
+        (!self.blind.load(Ordering::Relaxed)).then_some(())
+    }
+}
+
+impl Platform for SometimesBlind {
+    fn processes(&self) -> Option<HashMap<u32, Proc>> {
+        self.sees().and_then(|()| self.system.processes())
+    }
+    fn listeners(&self) -> Option<HashMap<u16, u32>> {
+        self.sees().and_then(|()| self.system.listeners())
+    }
+    fn process(&self, pid: u32) -> Look {
+        self.system.process(pid)
+    }
+    fn is_llama(&self, name: &str) -> bool {
+        self.system.is_llama(name)
+    }
+    fn spawn(&self, s: &Spawn) -> anyhow::Result<ProcId> {
+        self.system.spawn(s)
+    }
+    fn exit_code(&self, pid: u32) -> Option<i64> {
+        self.system.exit_code(pid)
+    }
+    fn kill(&self, who: ProcId, tree: bool) {
+        self.system.kill(who, tree);
+    }
+    fn gpus(&self) -> Option<Vec<dash_types::Gpu>> {
+        None
+    }
+    fn gpu_memory(&self) -> HashMap<u32, (f64, f64)> {
+        HashMap::new()
+    }
+    fn keep_awake(&self, _: bool) {}
+    fn system_memory_mib(&self) -> Option<f64> {
+        None
+    }
+    fn open_browser(&self, _: &str) {}
+}
+
+#[tokio::test]
+async fn a_failed_look_at_the_processes_is_not_a_crash() {
+    let d = Dash::folder(json!({}));
+    d.project("one", "allow_unattended = true", "");
+    let system = Arc::new(SometimesBlind {
+        system: dash_platform::native(),
+        blind: AtomicBool::new(false),
+    });
+    d.inside(|_| {}, system.clone()).await;
+    let id = d.leased("one", json!({"ttl_s": 60})).await;
+    let pid = d.pid().await;
+
+    system.blind.store(true, Ordering::Relaxed);
+    let begun = Instant::now();
+    while begun.elapsed() < Duration::from_secs(4) {
+        let s = d.state().await;
+        assert_eq!(s["server"]["phase"], "running", "{s}");
+        assert_eq!(s["server"]["pid"], pid);
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert_eq!(d.lease(&id).await["status"], "active");
+    // A real end is still seen, by a look at the process itself.
+    kill(pid);
+    d.lease_is(&id, "failed").await;
+}
+
+/// A server can be silent for long, for example while it reads a large prompt.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_silent_server_stays_ours_when_the_dashboard_starts_again() {
+    let mut d = Dash::new(json!({})).await;
+    d.project("one", "allow_unattended = true", "");
+    let id = d.leased("one", json!({"ttl_s": 120})).await;
+    let pid = d.pid().await;
+    let signal = |name: &str| {
+        let done = std::process::Command::new("kill")
+            .args([name, &pid.to_string()])
+            .status();
+        assert!(done.unwrap().success());
+    };
+    signal("-STOP");
+    d.relaunch().await;
+    let s = d.state().await;
+    signal("-CONT");
+    assert_eq!(
+        (&s["server"]["phase"], &s["server"]["pid"]),
+        (&json!("running"), &json!(pid))
+    );
+    let s = d
+        .state_where("it answers again", 10, |s| {
+            s["server"]["responsive"] == true
+        })
+        .await;
+    assert_eq!(s["server"]["pid"], pid);
+    assert_eq!(d.lease(&id).await["status"], "active");
+    stop(&d).await;
+    assert!(!alive(pid));
+}
+
+#[tokio::test]
+async fn a_project_file_that_is_broken_at_the_wrong_moment_changes_nothing() {
+    let d = Dash::new(json!({})).await;
+    d.project("one", "allow_unattended = true\nauto_restart = true", "");
+    let id = d.leased("one", json!({"ttl_s": 120})).await;
+    d.write("projects/one.toml", "name = \"half a fi");
+    let ask = json!({"model": "writer", "prompt": "a b", "max_tokens": 3});
+    let to = d.url("/gw/one/v1/completions");
+    let r = d.http.post(to).json(&ask).send().await.unwrap();
+    assert_eq!(
+        r.status(),
+        200,
+        "the role is known from when the lease began"
+    );
+    let pid = d.pid().await;
+    kill(pid);
+    d.state_where("repaired", 20, |s| {
+        let h = &s["lease"]["holder"];
+        h["id"] == *id && h["message"].to_string().contains("Restarted")
+    })
+    .await;
+    // What a readable file says now counts.
+    d.project("one", "allow_unattended = true\nauto_restart = false", "");
+    kill(d.pid().await);
+    d.lease_is(&id, "failed").await;
+}
+
+/// As when the graphics libraries are loaded for the first time.
+#[tokio::test]
+async fn a_model_that_opens_its_port_late_is_not_dead() {
+    let d = Dash::new(json!({})).await;
+    d.fake(json!({"late_port_ms": 7000}));
+    d.act("/api/profile/apply", json!({"name": "small"})).await;
+    let log = d.read("logs/launcher.log");
+    assert!(!log.contains("died while loading"), "{log}");
 }

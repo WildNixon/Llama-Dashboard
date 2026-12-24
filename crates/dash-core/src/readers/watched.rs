@@ -43,7 +43,7 @@ impl App {
         }
         out.up = true;
         let owner = self.owner(w.port).await;
-        out.pid = owner.as_ref().map(|o| o.0);
+        out.pid = owner.as_ref().map(|o| o.0.pid);
         out.llama = owner.as_ref().is_some_and(|o| o.2);
         if !out.llama {
             out.note = format!(
@@ -113,7 +113,7 @@ impl App {
         if !self.cfg.watched().iter().any(|w| w.port == port) {
             return Err(format!("Port {port} is not a watched port.").into());
         }
-        let Some((pid, name, llama)) = self.owner(port).await else {
+        let Some((id, name, llama)) = self.owner(port).await else {
             return Ok(true);
         };
         if !llama {
@@ -121,12 +121,13 @@ impl App {
                 format!("Port {port} belongs to {name}, not llama-server. Left alone.").into(),
             );
         }
-        self.os(move |s| s.kill(pid, true)).await;
+        self.os(move |s| s.kill(id, true)).await;
         let begun = Instant::now();
         while begun.elapsed() < Duration::from_secs(10) {
             if !util::port_open(&self.cfg.host, port, Duration::from_millis(200)).await {
                 self.log(&format!(
-                    "stopped watched llama-server pid {pid} on port {port}"
+                    "stopped watched llama-server pid {} on port {port}",
+                    id.pid
                 ));
                 self.watched_pass().await;
                 self.publish();

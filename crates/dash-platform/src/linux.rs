@@ -1,5 +1,5 @@
 //! Linux, for tests. The card and the "stay awake" switch are files, so that a test can set and read them.
-use crate::{Platform, Proc, Spawn, gpu, is_llama_name, is_web_address, tree};
+use crate::{Look, Platform, Proc, ProcId, Spawn, gpu, is_llama_name, is_web_address, tree};
 use anyhow::{Context, Result};
 use dash_types::Gpu;
 use serde_json::Value;
@@ -41,22 +41,24 @@ impl Linux {
 }
 
 impl Platform for Linux {
-    fn processes(&self) -> HashMap<u32, Proc> {
-        let Ok(dir) = fs::read_dir("/proc") else {
-            return HashMap::new();
-        };
-        dir.flatten()
+    fn processes(&self) -> Option<HashMap<u32, Proc>> {
+        let all = fs::read_dir("/proc")
+            .ok()?
+            .flatten()
             .filter_map(|entry| entry.file_name().to_str()?.parse().ok())
             .filter_map(|pid| Some((pid, process(pid)?)))
-            .collect()
+            .collect();
+        Some(all)
     }
 
-    fn listeners(&self) -> HashMap<u16, u32> {
-        let sockets = listening_sockets(&fs::read_to_string("/proc/net/tcp").unwrap_or_default());
+    fn process(&self, pid: u32) -> Look {
+        process(pid).map_or(Look::Gone, Look::There)
+    }
+
+    fn listeners(&self) -> Option<HashMap<u16, u32>> {
+        let sockets = listening_sockets(&fs::read_to_string("/proc/net/tcp").ok()?);
         let mut out = HashMap::new();
-        let Ok(dir) = fs::read_dir("/proc") else {
-            return out;
-        };
+        let dir = fs::read_dir("/proc").ok()?;
         let mut pids: Vec<u32> = dir
             .flatten()
             .filter_map(|e| e.file_name().to_str()?.parse().ok())
@@ -76,14 +78,14 @@ impl Platform for Linux {
                 }
             }
         }
-        out
+        Some(out)
     }
 
     fn is_llama(&self, name: &str) -> bool {
         is_llama_name(name)
     }
 
-    fn spawn(&self, s: &Spawn) -> Result<u32> {
+    fn spawn(&self, s: &Spawn) -> Result<ProcId> {
         let log = crate::open_log(s.log)?;
         let mut command = Command::new(s.exe);
         command
@@ -104,8 +106,10 @@ impl Platform for Linux {
         }
         let child = command.spawn().with_context(|| crate::cannot_start(s))?;
         let pid = child.id();
+        // Also there when the process has ended already: nobody has collected it yet.
+        let started = stat(pid).and_then(|s| s.started);
         self.children().insert(pid, Ours::Running(child));
-        Ok(pid)
+        Ok(ProcId { pid, started })
     }
 
     fn exit_code(&self, pid: u32) -> Option<i64> {
@@ -121,22 +125,25 @@ impl Platform for Linux {
         }
     }
 
-    fn kill(&self, pid: u32, whole_tree: bool) {
-        let pids = if whole_tree {
-            tree(pid, &self.processes())
+    fn kill(&self, who: ProcId, whole_tree: bool) {
+        let there = |id: &ProcId| process(id.pid).is_some_and(|p| p.id().proved(id));
+        if !there(&who) {
+            return;
+        }
+        let ids = if whole_tree {
+            tree(who, &self.processes().unwrap_or_default(), Proc::id)
         } else {
-            vec![pid]
+            vec![who]
         };
-        for pid in &pids {
+        for id in &ids {
             // 0 and negative numbers would mean whole groups.
-            if let Ok(pid @ 2..) = i32::try_from(*pid) {
+            if let Ok(pid @ 2..) = i32::try_from(id.pid) {
                 // SAFETY: a plain system call.
                 unsafe { kill(pid, SIGKILL) };
             }
         }
         let start = Instant::now();
-        while start.elapsed() < Duration::from_secs(3) && pids.iter().any(|p| process(*p).is_some())
-        {
+        while start.elapsed() < Duration::from_secs(3) && ids.iter().any(there) {
             std::thread::sleep(Duration::from_millis(10));
         }
     }
@@ -155,7 +162,7 @@ impl Platform for Linux {
         let Some(memory) = card["memory"].as_object().filter(|m| !m.is_empty()) else {
             return HashMap::new();
         };
-        let owners = self.listeners();
+        let owners = self.listeners().unwrap_or_default();
         let mut out: HashMap<u32, (f64, f64)> = HashMap::new();
         for (port, used) in memory {
             let owner = port.parse().ok().and_then(|p: u16| owners.get(&p));
@@ -200,25 +207,46 @@ impl Platform for Linux {
 
 /// None for a process that is gone or has ended.
 fn process(pid: u32) -> Option<Proc> {
-    let stat = fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
-    let (parent, short) = parse_stat(&stat)?;
+    let stat = stat(pid).filter(|s| !s.ended)?;
     // The short name is cut to 15 characters, so the program's own file name is better.
     let name = fs::read_link(format!("/proc/{pid}/exe"))
         .ok()
         .and_then(|path| Some(path.file_name()?.to_string_lossy().into_owned()))
-        .map_or(short, |n| n.trim_end_matches(" (deleted)").to_string());
-    Some(Proc { pid, parent, name })
+        .map_or(stat.name, |n| n.trim_end_matches(" (deleted)").to_string());
+    Some(Proc {
+        pid,
+        parent: stat.parent,
+        name,
+        started: stat.started,
+    })
 }
 
-/// Parent and name from `pid (name) state parent ...`. The name can hold spaces and brackets.
-fn parse_stat(stat: &str) -> Option<(u32, String)> {
+#[derive(Debug, PartialEq)]
+struct Stat {
+    parent: u32,
+    name: String,
+    /// Ended, but not collected by its parent yet.
+    ended: bool,
+    /// Clock ticks since the PC was started.
+    started: Option<u64>,
+}
+
+fn stat(pid: u32) -> Option<Stat> {
+    parse_stat(&fs::read_to_string(format!("/proc/{pid}/stat")).ok()?)
+}
+
+/// From `pid (name) state parent ...`, with the start as field 22. The name can hold spaces and brackets.
+fn parse_stat(stat: &str) -> Option<Stat> {
     let (start, rest) = stat.rsplit_once(')')?;
     let (_, name) = start.split_once('(')?;
     let mut fields = rest.split_whitespace();
-    if matches!(fields.next()?, "Z" | "X") {
-        return None;
-    }
-    Some((fields.next()?.parse().ok()?, name.to_string()))
+    let ended = matches!(fields.next()?, "Z" | "X");
+    Some(Stat {
+        parent: fields.next()?.parse().ok()?,
+        name: name.to_string(),
+        ended,
+        started: fields.nth(17).and_then(|t| t.parse().ok()),
+    })
 }
 
 /// Socket inode to port, for listening sockets in /proc/net/tcp.
@@ -253,11 +281,15 @@ mod tests {
 
     #[test]
     fn stat_with_an_awkward_name() {
-        assert_eq!(
-            parse_stat("7 (a) b (c)) S 3 1"),
-            Some((3, "a) b (c)".into()))
-        );
-        assert_eq!(parse_stat("7 (gone) Z 3 1"), None);
+        let line = "7 (a) b (c)) S 3 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 222 23";
+        let want = Stat {
+            parent: 3,
+            name: "a) b (c)".into(),
+            ended: false,
+            started: Some(222),
+        };
+        assert_eq!(parse_stat(line), Some(want));
+        assert!(parse_stat("7 (gone) Z 3 1").unwrap().ended);
         assert_eq!(parse_stat("garbage"), None);
     }
 }

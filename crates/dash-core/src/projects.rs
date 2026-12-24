@@ -1,6 +1,7 @@
 //! Projects and their profiles: `projects/*.toml`, plus the old `profiles.json` as project `default`.
 use crate::util;
 use dash_types::{Profile, ProfileModel, Project};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
     collections::BTreeMap,
@@ -26,7 +27,8 @@ pub struct Loaded {
 }
 
 /// A profile together with what its project says about it.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Target {
     pub project: String,
     pub project_name: String,

@@ -1,5 +1,5 @@
 //! The router's model list, and each loaded model's slots and counters.
-use crate::{app::App, live::Reading, util};
+use crate::{app::App, live::Reading, server::children, util};
 use dash_engine::client::{Client, RouterModel};
 use dash_types::{Model, Phase};
 use std::{sync::Arc, time::Duration};
@@ -49,6 +49,13 @@ fn entry(m: &RouterModel) -> Option<Model> {
     })
 }
 
+/// How many models should have a process of their own.
+pub(crate) fn up<'a>(statuses: impl Iterator<Item = &'a str>) -> usize {
+    statuses
+        .filter(|s| ["loaded", "loading"].contains(s))
+        .count()
+}
+
 impl App {
     pub(crate) async fn models_pass(&self) {
         let _one_at_a_time = self.models_gate.lock().await;
@@ -69,7 +76,6 @@ impl App {
                 _ => {
                     let mut l = self.live();
                     l.responsive = false;
-                    let now = util::now();
                     let loaded: Vec<String> = l
                         .models
                         .iter()
@@ -77,7 +83,7 @@ impl App {
                         .map(|m| m.id.clone())
                         .collect();
                     for id in loaded {
-                        l.readings.entry(id).or_default().failed(now);
+                        l.readings.entry(id).or_default().failed(util::steady());
                     }
                     if l.models.is_empty() {
                         drop(l);
@@ -209,8 +215,10 @@ impl App {
     }
 
     /// b9524 can leave a model on `loading` for ever after its process died. A loading model whose own port stays
-    /// closed for 3 s has no process behind it: clear it with an unload and show it as failed.
+    /// closed for 3 s, while there are fewer processes than models, has none behind it: clear it with an unload and
+    /// show it as failed.
     async fn reap_dead_loaders(&self, models: &mut [Model], now: f64) {
+        let up = up(models.iter().map(|m| m.status.as_str()));
         for m in models {
             if m.status != "loading" {
                 let mut l = self.live();
@@ -227,7 +235,7 @@ impl App {
                 continue;
             }
             let first = *self.live().closed_since.entry(key).or_insert(now);
-            if now - first >= 3.0 {
+            if now - first >= 3.0 && self.a_process_is_missing(up).await {
                 let _ =
                     tokio::time::timeout(Duration::from_secs(5), self.router.unload(&m.id)).await;
                 self.live().died_loading.insert(m.id.clone());
@@ -235,6 +243,16 @@ impl App {
                 self.log(&format!("model {} died while loading; cleared", m.id));
             }
         }
+    }
+
+    /// Whether fewer models have a process than the router says. A port that stays closed alone proves nothing: a process
+    /// can take long before it opens one. False when the system does not say.
+    pub(crate) async fn a_process_is_missing(&self, up: usize) -> bool {
+        let Some(server) = self.live().server() else {
+            return false;
+        };
+        let count = self.os(move |s| Some(children(s, &s.processes()?, server).len()));
+        count.await.flatten().is_some_and(|n| n < up)
     }
 
     /// Slots and counters of one server or one model behind the router.
@@ -255,17 +273,21 @@ impl App {
             let answer = match tokio::time::timeout(PATIENCE, &mut read).await {
                 Ok(a) => a,
                 Err(_) => {
-                    self.reading(key, port, |r| r.failed(util::now()));
+                    self.reading(key, port, |r| r.failed(util::steady()));
                     self.publish();
                     read.await
                 }
             };
             let Ok(raw) = answer else {
-                self.reading(key, port, |r| r.failed(util::now()));
+                self.reading(key, port, |r| r.failed(util::steady()));
                 return;
             };
             // Work the first speed out before showing it, instead of showing 0 until the next reading.
             let mut next = self.reading_of(key, port);
+            if next.stats.busy > 0 && !raw.iter().any(|s| s.busy) {
+                // A call has just ended. Its row gives the speed that is shown beside "idle".
+                self.log_pass().await;
+            }
             if !next.slots(&raw, util::now()) {
                 self.reading(key, port, |r| _ = r.slots(&raw, util::now()));
                 self.publish();
@@ -275,7 +297,7 @@ impl App {
             for _ in 0..3 {
                 tokio::time::sleep(Duration::from_millis(300)).await;
                 let Ok(again) = client.slots(model, PATIENCE).await else {
-                    self.reading(key, port, |r| r.failed(util::now()));
+                    self.reading(key, port, |r| r.failed(util::steady()));
                     self.publish();
                     return;
                 };
@@ -296,6 +318,11 @@ impl App {
             if let Ok(m) = client.metrics(model, LONGEST).await {
                 self.counters(key, port, &m);
                 let waiting = m.deferred;
+                let before = self.reading_of(key, port).stats.tokens_out;
+                if m.out_tokens as u64 != before {
+                    // These count finished calls, so here too the row comes first.
+                    self.log_pass().await;
+                }
                 self.reading(key, port, |r| r.metrics(m));
                 let mut l = self.live();
                 l.recent

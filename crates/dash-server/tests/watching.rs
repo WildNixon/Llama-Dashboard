@@ -1,7 +1,7 @@
 //! What the page is told by itself: activity, spills and findings, each in good time.
 mod common;
 use common::*;
-use serde_json::json;
+use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 
 const SOON: Duration = Duration::from_millis(1200);
@@ -195,5 +195,54 @@ async fn the_last_minutes_of_a_model() {
         d.until_status(A, "unloaded").await;
         let h = d.ok("/api/history").await;
         assert!(h["models"][A].is_null() && !h["models"][B].is_null(), "{h}");
+    }
+}
+
+#[tokio::test]
+async fn trouble_with_the_database_is_said_once_and_again_when_it_is_over() {
+    let d = Dash::new(json!({})).await;
+    d.act("/api/server/start", json!({})).await;
+    d.load(A).await;
+    let tables = |from: &str, to: &str| {
+        for t in ["calls", "samples"] {
+            d.sql(&format!("ALTER TABLE {t}{from} RENAME TO {t}{to}"));
+        }
+    };
+    tables("", "_away");
+    d.generate(A, 5, 20).await;
+    tokio::time::sleep(Duration::from_secs(8)).await;
+    let log = d.read("logs/launcher.log");
+    let said = log.lines().filter(|l| l.contains("dash.db")).count();
+    assert!((1..=4).contains(&said), "{said} lines:\n{log}");
+    let notices = |s: &Value| s["notices"].to_string().contains("dash.db");
+    assert!(notices(&d.state().await));
+    tables("_away", "");
+    d.until("the call is stored after all", 5, async || {
+        d.calls().await.len() == 1
+    })
+    .await;
+    d.state_where("the notice is gone", 50, |s| !notices(s))
+        .await;
+    let log = d.read("logs/launcher.log");
+    assert!(log.contains("dash.db can be written again"), "{log}");
+}
+
+/// The page shows the speed of the last call beside the activity, so the two belong together.
+#[tokio::test]
+async fn the_speed_of_a_call_comes_with_its_end() {
+    let d = Dash::new(json!({})).await;
+    d.act("/api/server/start", json!({})).await;
+    d.load(A).await;
+    for (n, tps) in (1..).zip([100, 300, 100, 300, 100, 300]) {
+        d.fake(json!({"gen_tps": tps}));
+        d.generate(A, 5, 60).await;
+        let s = d
+            .state_where("idle", 3, |s| {
+                let m = find(&s["models"], "id", A);
+                m["activity"] == "idle" && m["stats"]["tokens_out"] == n * 60
+            })
+            .await;
+        let shown = find(&s["models"], "id", A)["stats"]["tps_avg"].as_f64();
+        assert!((shown.unwrap() > 180.0) == (tps == 300), "{tps}: {shown:?}");
     }
 }

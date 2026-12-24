@@ -15,6 +15,22 @@ const CACHE_K: &[&str] = &["cache-type-k", "ctk"];
 const CACHE_V: &[&str] = &["cache-type-v", "ctv"];
 const SPEC: &[&str] = &["spec-type"];
 
+/// The llama-server flags a speed test may change besides the settings above: how it computes and what it keeps in memory.
+/// None of them names a file or an address. Older names are here for older builds.
+const FLAGS: &str = "
+    b batch-size ub ubatch-size cb cont-batching no-cont-batching fa flash-attn
+    t threads tb threads-batch cpu-mask cpu-range cpu-strict prio poll cpu-mask-batch cpu-range-batch cpu-strict-batch prio-batch poll-batch numa threads-http
+    ngl gpu-layers n-gpu-layers cmoe cpu-moe ncmoe n-cpu-moe ncffn n-cpu-ffn moe-cache-mib moe-cache-cpu-share moe-cache-fit
+    dev device sm split-mode ts tensor-split mg main-gpu ot override-tensor op-offload no-op-offload repack no-repack nr
+    kvo kv-offload nkvo no-kv-offload kvu kv-unified no-kv-unified no-kvu kv-unified-per-slot kv-unified-preempt no-kv-unified-preempt swa-full
+    cram cache-ram cache-reuse cache-prompt no-cache-prompt cache-idle-slots no-cache-idle-slots ctxcp ctx-checkpoints swa-checkpoints cms checkpoint-min-step sps slot-prompt-similarity defrag-thold dt
+    mlock mmap no-mmap dio direct-io ndio no-direct-io lzm lazy-mode context-shift no-context-shift warmup no-warmup mmproj-offload no-mmproj-offload
+    spec-type spec-default spec-draft-n-max spec-draft-n-min spec-draft-n-ubatch spec-draft-p-split draft-p-split spec-draft-p-min draft-p-min spec-draft-sampling spec-draft-backend-sampling no-spec-draft-backend-sampling
+    spec-draft-ngl ngld gpu-layers-draft n-gpu-layers-draft spec-draft-device devd device-draft spec-draft-threads td threads-draft spec-draft-threads-batch tbd threads-batch-draft spec-draft-type-k ctkd cache-type-k-draft spec-draft-type-v ctvd cache-type-v-draft spec-draft-cpu-moe cpu-moe-draft spec-draft-n-cpu-moe n-cpu-moe-draft spec-draft-override-tensor otd override-tensor-draft
+    spec-ngram-mod-n-min spec-ngram-mod-n-max spec-ngram-mod-n-match spec-ngram-simple-size-n spec-ngram-simple-size-m spec-ngram-simple-min-hits spec-ngram-map-k-size-n spec-ngram-map-k-size-m spec-ngram-map-k-min-hits spec-ngram-map-k4v-size-n spec-ngram-map-k4v-size-m spec-ngram-map-k4v-min-hits
+    draft draft-n draft-max draft-min draft-n-min
+";
+
 /// The default tests for a model as the profile has it: always the same four, each with the reason why it cannot be
 /// measured, if there is one. Nobody should have to wonder where a setting went.
 pub fn default_tests(m: &ProfileModel) -> Vec<(BenchChange, Option<String>)> {
@@ -67,7 +83,7 @@ fn set_flag(m: &mut ProfileModel, names: &[&str], value: &str) {
     m.flags.insert(names[0].into(), value.into());
 }
 
-/// The model with one change applied. Setting names: `ctx`, `slots`, `cache-type`, or any llama-server flag.
+/// The model with one change applied. Setting names: `ctx`, `slots`, `cache-type`, or a flag from `FLAGS`.
 pub fn apply(m: &ProfileModel, c: &BenchChange) -> anyhow::Result<ProfileModel> {
     let setting = c.setting.trim().trim_start_matches('-');
     let value = c.value.trim();
@@ -105,14 +121,10 @@ pub fn apply(m: &ProfileModel, c: &BenchChange) -> anyhow::Result<ProfileModel> 
         }
         "ctx-size" | "c" => bail!("Use \"ctx\" for the context. It is the size of each slot."),
         "parallel" | "np" => bail!("Use \"slots\" for the number of slots."),
-        "model" | "m" | "host" | "port" | "api-key" | "alias" | "a" => {
-            bail!("\"{setting}\" is set by the dashboard and cannot be tested.")
-        }
         _ => {
-            let plain = |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-';
-            if setting.is_empty() || !setting.bytes().all(plain) {
+            if !FLAGS.split_whitespace().any(|f| f == setting) {
                 bail!(
-                    "\"{}\" is not a llama-server flag. Write its long name without dashes in front, for example \"batch-size\".",
+                    "\"{}\" cannot be tested. A speed test changes flags for speed and memory only, for example \"batch-size\" or \"threads\". Put any other flag into the profile.",
                     c.setting
                 );
             }

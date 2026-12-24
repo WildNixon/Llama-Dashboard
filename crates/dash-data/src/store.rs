@@ -75,6 +75,9 @@ pub struct LogKey {
     pub offset: u64,
 }
 
+/// Where the day of the last clean-up is kept, in unix seconds.
+const CLEANED: &str = "cleaned";
+
 impl Store {
     /// Creates or upgrades the file. Refuses a file from a newer version, unchanged.
     pub fn open(path: &Path) -> anyhow::Result<Self> {
@@ -100,6 +103,42 @@ impl Store {
 
     pub fn set(&mut self, key: &str, value: Option<&str>) -> anyhow::Result<()> {
         write_value(&self.db, key, value)
+    }
+
+    /// Deletes what is older than `keep_s` and returns the time before which everything went.
+    ///
+    /// The age is not taken from the clock alone, because a clock that jumps ahead would make everything old. It is
+    /// counted from the newest row, and from one clean-up to the next that moves on by a day at most. After a long
+    /// break some history therefore stays a little longer than asked.
+    pub fn delete_old(&mut self, now: f64, keep_s: f64) -> anyhow::Result<f64> {
+        let mut today = self.newest()?.map_or(now, |t| t.min(now));
+        if let Some(last) = self.last_clean_up()? {
+            today = today.min(last + 86_400.0);
+        }
+        self.set(CLEANED, Some(&today.to_string()))?;
+        let before = today - keep_s;
+        self.delete_older_than(before)?;
+        Ok(before)
+    }
+
+    /// Call at the start, before anything new is written: the first clean-up of all has only the rows to go by.
+    pub fn note_newest(&mut self) -> anyhow::Result<()> {
+        if self.last_clean_up()?.is_none()
+            && let Some(t) = self.newest()?
+        {
+            self.set(CLEANED, Some(&t.to_string()))?;
+        }
+        Ok(())
+    }
+
+    fn last_clean_up(&self) -> anyhow::Result<Option<f64>> {
+        Ok(self.get(CLEANED)?.and_then(|t| t.parse().ok()))
+    }
+
+    /// When the last call or reading was stored.
+    fn newest(&self) -> anyhow::Result<Option<f64>> {
+        let sql = "SELECT max(t) FROM (SELECT max(ts) AS t FROM calls UNION ALL SELECT max(ms) / 1000.0 FROM samples)";
+        Ok(self.db.query_row(sql, [], |r| r.get(0))?)
     }
 
     /// Deletes calls, readings, runs and events older than `ts`. A run that is still open or ended later keeps all of its rows, so its summary stays true.

@@ -230,7 +230,7 @@ impl App {
             .find(|m| m.id == id)?
             .port?;
         self.os(move |s| {
-            let pid = *s.listeners().get(&port)?;
+            let pid = *s.listeners()?.get(&port)?;
             s.gpu_memory().get(&pid).map(|m| (m.0.round(), m.1.round()))
         })
         .await
@@ -347,6 +347,8 @@ impl App {
             .os(move |s| (s.listeners(), s.gpu_memory(), s.gpus()))
             .await;
         let (listeners, memory, gpus) = looked.unwrap_or_default();
+        // When the system does not say now, what it said a second ago is the best there is.
+        let listeners = listeners.unwrap_or_else(|| self.live().listeners.clone());
         let (phase, pid, active, tests) = {
             let l = self.live();
             (l.phase, l.pid, l.active().cloned(), l.tests.clone())

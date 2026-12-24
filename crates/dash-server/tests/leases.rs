@@ -365,10 +365,22 @@ async fn a_kill_right_after_a_lease_is_ready() {
     }
 }
 
-/// Sends a request and leaves after `ms`, as a closed tab or a short time limit does.
+/// Sends a whole request and leaves after `ms`, as a closed tab or a short time limit does.
 async fn ask_and_leave(d: &Dash, path: &str, body: Value, ms: u64) {
-    let left = tokio::time::timeout(Duration::from_millis(ms), d.post(path, body)).await;
-    assert!(left.is_err(), "{path} was over before the client left");
+    use tokio::io::AsyncWriteExt;
+    let body = body.to_string();
+    let head = format!(
+        "POST {path} HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nX-Llama-Dash: 1\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n",
+        d.port,
+        body.len()
+    );
+    let mut c = tokio::net::TcpStream::connect(("127.0.0.1", d.port))
+        .await
+        .unwrap();
+    c.write_all((head + &body).as_bytes()).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(ms)).await;
+    let early = c.try_read(&mut [0; 1]);
+    assert!(early.is_err(), "{path} was over before the client left");
 }
 
 #[tokio::test]
@@ -418,4 +430,106 @@ async fn an_action_goes_on_when_its_client_leaves() {
     ask_and_leave(&d, "/api/server/stop", json!({}), 20).await;
     d.state_where("stopped", 8, |s| s["server"]["phase"] == "stopped")
         .await;
+}
+
+#[test]
+fn a_call_keeps_the_card_as_long_as_it_moves() {
+    in_own_process(
+        "a_call_keeps_the_card_as_long_as_it_moves",
+        moving_and_frozen(),
+    );
+}
+
+async fn moving_and_frozen() {
+    let d = Dash::folder(json!({}));
+    d.project("one", FREE, "");
+    d.inside(|o| o.silence_s = 3.0, dash_platform::native())
+        .await;
+    let body = json!({"model": A, "prompt": "a b c", "max_tokens": 500, "ignore_eos": true});
+    for to in [
+        d.router_url("/v1/completions"),
+        d.url("/gw/one/v1/completions"),
+    ] {
+        // A token every 2 s, or the first one only. The model says that it is busy, both times.
+        for (tps, stays) in [(0.5, true), (0.0001, false)] {
+            fake_here(json!({"load_ms": 50, "gen_tps": 400}));
+            let id = d.leased("one", json!({"ttl_s": 2})).await;
+            fake_here(json!({"load_ms": 50, "gen_tps": tps}));
+            let call = tokio::spawn(d.http.post(&to).json(&body).send());
+            d.until("the model is busy", 2, async || {
+                d.model(A).await["stats"]["busy"] == 1
+            })
+            .await;
+            tokio::time::sleep(Duration::from_millis(7500)).await;
+            let (l, m) = (d.lease(&id).await, d.model(A).await);
+            assert_eq!(m["stats"]["busy"], 1);
+            let want = if stays { "active" } else { "expired" };
+            assert_eq!(l["status"], want, "{to} at {tps} tokens/s: {l}");
+            call.abort();
+            d.act("/api/lease/release", json!({"id": id})).await;
+            d.until("the call is over", 5, async || {
+                d.model(A).await["stats"]["busy"] == 0
+            })
+            .await;
+        }
+    }
+}
+
+#[tokio::test]
+async fn after_stop_nothing_waiting_starts_by_itself() {
+    let mut d = Dash::new(json!({})).await;
+    for p in ["one", "two", "three", "four"] {
+        d.project(p, FREE, "");
+    }
+    d.leased("one", json!({})).await;
+    let mut ids = vec![];
+    for p in ["two", "three"] {
+        ids.push(
+            d.ask(p, json!({})).await["id"]
+                .as_str()
+                .unwrap()
+                .to_string(),
+        );
+    }
+    d.act("/api/server/stop", json!({"confirm": true})).await;
+    let status = async |d: &Dash, id: &str| d.lease(id).await["status"].clone();
+    for _ in 0..12 {
+        for id in &ids {
+            assert_eq!(status(&d, id).await, "needs_allow");
+        }
+        assert_eq!(d.state().await["server"]["phase"], "stopped");
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+    // One that is asked for now follows the usual rules, and its end does not free the others.
+    let release = async |d: &Dash, id: &str| {
+        d.act("/api/lease/release", json!({"id": id})).await;
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+    };
+    let four = d.leased("four", json!({})).await;
+    release(&d, &four).await;
+    assert_eq!(status(&d, &ids[0]).await, "needs_allow");
+    // An Allow is for one lease.
+    d.act("/api/lease/allow", json!({"id": ids[0]})).await;
+    d.lease_is(&ids[0], "active").await;
+    release(&d, &ids[0]).await;
+    assert_eq!(status(&d, &ids[1]).await, "needs_allow");
+    d.relaunch().await;
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    assert_eq!(status(&d, &ids[1]).await, "needs_allow");
+    // Start is for all.
+    d.act("/api/server/start", json!({})).await;
+    d.lease_is(&ids[1], "active").await;
+}
+
+#[tokio::test]
+async fn a_lease_lives_a_day_at_most() {
+    let d = Dash::new(json!({})).await;
+    d.project("one", "", "");
+    let ask = |ttl: u64| json!({"project": "one", "profile": "p", "ttl_s": ttl});
+    let (status, no) = d.post("/api/lease", ask(86_401)).await;
+    assert_eq!((status, &no["ok"]), (400, &json!(false)), "{no}");
+    assert!(no["error"].as_str().unwrap().contains("86400"), "{no}");
+    assert_eq!(d.state().await["lease"]["queue"], json!([]));
+    let yes = d.act("/api/lease", ask(86_400)).await;
+    assert_eq!(yes["lease"]["ttl_s"], 86_400);
 }

@@ -6,12 +6,16 @@ use crate::{
     util,
 };
 use dash_engine::client::HttpError;
+use dash_platform::{Look, Platform, Proc, ProcId};
 use dash_types::Phase;
 use std::{
+    collections::HashMap,
     path::PathBuf,
     time::{Duration, Instant},
 };
 
+/// Where the server's `ProcId` is stored.
+const SERVER: &str = "server";
 const START_LIMIT: Duration = Duration::from_secs(45);
 /// The user's Stop has to answer within 5 s, with time left to read the new state.
 pub const STOP_LIMIT: Duration = Duration::from_millis(3800);
@@ -49,43 +53,53 @@ impl App {
     }
 
     /// The process listening on a port, with its name and whether it is llama-server.
-    pub(crate) async fn owner(&self, port: u16) -> Option<(u32, String, bool)> {
+    pub(crate) async fn owner(&self, port: u16) -> Option<(ProcId, String, bool)> {
         self.os(move |s| {
-            let pid = *s.listeners().get(&port)?;
-            let name = s
-                .processes()
-                .get(&pid)
-                .map_or_else(|| "another program".to_string(), |p| p.name.clone());
-            let llama = s.is_llama(&name);
-            Some((pid, name, llama))
+            let pid = *s.listeners()?.get(&port)?;
+            let found = match s.process(pid) {
+                Look::There(p) => Some(p),
+                Look::Gone => return None,
+                Look::Unknown => s.processes().and_then(|mut all| all.remove(&pid)),
+            };
+            let unknown = || Proc {
+                pid,
+                name: "another program".into(),
+                ..Proc::default()
+            };
+            let p = found.unwrap_or_else(unknown);
+            let llama = s.is_llama(&p.name);
+            Some((p.id(), p.name, llama))
         })
         .await
         .flatten()
     }
 
     async fn is_llama(&self, pid: u32) -> bool {
-        let look = move |s: &dyn dash_platform::Platform| {
-            s.processes().get(&pid).is_some_and(|p| s.is_llama(&p.name))
-        };
+        let look =
+            move |s: &dyn Platform| matches!(s.process(pid), Look::There(p) if s.is_llama(&p.name));
         self.os(look).await == Some(true)
     }
 
-    fn adopt(&self, pid: u32) {
+    fn adopt(&self, id: ProcId) {
         let mut l = self.live();
-        if l.phase != Phase::Running || l.pid != Some(pid) {
+        if l.phase != Phase::Running || l.pid != Some(id.pid) {
             l.phase = Phase::Running;
-            l.pid = Some(pid);
             l.message.clear();
             l.started_at = None;
             l.responsive = true;
         }
+        l.set_server(id);
         drop(l);
-        self.write_pid(pid);
+        self.write_pid(id);
     }
 
-    fn write_pid(&self, pid: u32) {
-        if let Err(e) = std::fs::write(self.pid_path(), pid.to_string()) {
+    /// The file is as launcher.py wrote it, for people and programs that read it. The start time is kept beside it.
+    fn write_pid(&self, id: ProcId) {
+        if let Err(e) = std::fs::write(self.pid_path(), id.pid.to_string()) {
             self.log(&format!("router.pid: {e}"));
+        }
+        if let Ok(text) = serde_json::to_string(&id) {
+            self.store(move |s| s.set(SERVER, Some(&text)));
         }
     }
 
@@ -103,20 +117,29 @@ impl App {
         {
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
-        let owner = if self.router_alive(Duration::from_millis(1500)).await {
+        let answers = self.router_alive(Duration::from_millis(1500)).await;
+        let found = if answers {
             self.owner(self.cfg.router_port)
                 .await
                 .filter(|o| o.2)
                 .map(|o| o.0)
         } else {
-            None
+            self.still_ours(ours).await
         };
-        let Some(pid) = owner else {
+        let Some(id) = found else {
             self.clear_pid();
             self.sweep_orphans().await;
             return;
         };
-        self.log(&format!("adopted running llama-server pid {pid}"));
+        let pid = id.pid;
+        self.log(&format!(
+            "adopted running llama-server pid {pid}{}",
+            if answers {
+                ""
+            } else {
+                ", which does not answer yet"
+            }
+        ));
         let active = std::fs::read_to_string(self.logs.join("active_profile.json"));
         let active: Option<Active> = active.ok().and_then(|t| serde_json::from_str(&t).ok());
         {
@@ -129,7 +152,20 @@ impl App {
             }
             l.foreign = ours != Some(pid);
         }
-        self.adopt(pid);
+        self.adopt(id);
+        self.live().responsive = answers;
+    }
+
+    /// The server we started, if it is still that very process. It may be silent for long, for example while it reads
+    /// a large prompt, and is no less ours for it.
+    async fn still_ours(&self, pid: Option<u32>) -> Option<ProcId> {
+        let saved = self.db.run(|s| s.get(SERVER)).await.ok()??;
+        let id: ProcId = serde_json::from_str(&saved).ok()?;
+        if pid != Some(id.pid) {
+            return None;
+        }
+        let look = move |s: &dyn Platform| matches!(s.process(id.pid), Look::There(p) if p.id().proved(&id) && s.is_llama(&p.name));
+        (self.os(look).await == Some(true)).then_some(id)
     }
 
     /// Model processes whose router died while no dashboard was looking still hold the card.
@@ -141,31 +177,35 @@ impl App {
             .ok()
             .flatten()
             .unwrap_or_default();
-        let known: Vec<u32> = serde_json::from_str(&known).unwrap_or_default();
+        // A dashboard before 1.0 wrote bare pids. They prove nothing, so nothing is ended for them.
+        let known: Vec<ProcId> = serde_json::from_str(&known).unwrap_or_default();
         if known.is_empty() {
             return;
         }
         let watched: Vec<u16> = self.cfg.watched().iter().map(|w| w.port).collect();
         let killed = self
             .os(move |s| {
-                let (procs, listeners) = (s.processes(), s.listeners());
+                let (procs, listeners) = (s.processes()?, s.listeners()?);
                 let keep: Vec<u32> = watched
                     .iter()
                     .filter_map(|p| listeners.get(p).copied())
                     .collect();
-                let orphan = |pid: &u32| {
-                    procs.get(pid).is_some_and(|p| {
+                let orphan = |id: &ProcId| {
+                    procs.get(&id.pid).is_some_and(|p| {
                         let parent_lives =
                             procs.get(&p.parent).is_some_and(|q| s.is_llama(&q.name));
-                        s.is_llama(&p.name) && !parent_lives && !keep.contains(pid)
+                        let same = p.id().proved(id) && s.is_llama(&p.name);
+                        same && !parent_lives && !keep.contains(&id.pid)
                     })
                 };
-                let left: Vec<u32> = known.into_iter().filter(orphan).collect();
+                let left: Vec<ProcId> = known.into_iter().filter(orphan).collect();
                 left.iter().for_each(|p| s.kill(*p, false));
-                left
+                Some(pids(&left))
             })
             .await
-            .unwrap_or_default();
+            .flatten();
+        // The system did not say what runs. The list stays for the next start.
+        let Some(killed) = killed else { return };
         if !killed.is_empty() {
             self.log(&format!(
                 "ended model processes left by a server that died: {killed:?}"
@@ -187,14 +227,17 @@ impl App {
     pub(crate) async fn start_server(&self, spec: StartSpec) -> Act<Started> {
         let port = self.cfg.router_port;
         if self.router_alive(Duration::from_millis(1500)).await
-            && let Some((pid, _, true)) = self.owner(port).await
+            && let Some((id, _, true)) = self.owner(port).await
         {
-            self.adopt(pid);
-            return Ok(Started { pid, already: true });
+            self.adopt(id);
+            return Ok(Started {
+                pid: id.pid,
+                already: true,
+            });
         }
         if util::port_open(&self.cfg.host, port, Duration::from_millis(300)).await {
             let (name, pid) = match self.owner(port).await {
-                Some((pid, name, _)) => (name, format!("pid {pid}")),
+                Some((id, name, _)) => (name, format!("pid {}", id.pid)),
                 None => ("another program".into(), "pid not known".into()),
             };
             return Err(format!(
@@ -256,24 +299,24 @@ impl App {
                     cwd: &cwd,
                     log: &log,
                 });
-                if let Ok(pid) = &r {
+                if let Ok(id) = &r {
                     let mut l = app.live();
                     // Stop may have come while the program was being started.
                     if l.phase == Phase::Starting && l.starts == this_start {
-                        l.pid = Some(*pid);
+                        l.set_server(*id);
                         l.started_at = Some(util::now());
                         drop(l);
-                        app.write_pid(*pid);
+                        app.write_pid(*id);
                     } else {
                         drop(l);
-                        s.kill(*pid, true);
+                        s.kill(*id, true);
                     }
                 }
                 r
             })
             .await;
-        let pid = match spawned {
-            Some(Ok(pid)) => pid,
+        let id = match spawned {
+            Some(Ok(id)) => id,
             other => {
                 let why = other
                     .and_then(Result::err)
@@ -285,6 +328,7 @@ impl App {
                 .into());
             }
         };
+        let pid = id.pid;
         cmd.insert(0, spec.exe.display().to_string());
         self.live().cmd = cmd;
         self.log(&format!("started llama-server pid {pid}"));
@@ -307,7 +351,7 @@ impl App {
             }
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
-        self.os(move |s| s.kill(pid, true)).await;
+        self.os(move |s| s.kill(id, true)).await;
         Err(self
             .start_failed("llama-server did not answer within 45 seconds and was stopped.".into()))
     }
@@ -327,19 +371,19 @@ impl App {
     pub(crate) async fn stop_server(&self, limit: Duration) -> Act<bool> {
         let port = self.cfg.router_port;
         let begun = Instant::now();
-        let known = self.live().pid;
-        let mut pid = match known {
-            Some(p) => self
-                .os(move |s| s.processes().get(&p).is_some_and(|x| s.is_llama(&x.name)))
+        let known = self.live().server();
+        let mut server = match known {
+            Some(id) => self
+                .os(move |s| s.process(id.pid).is(&id) != Some(false))
                 .await
                 .filter(|x| *x)
                 .and(known),
             None => None,
         };
-        if pid.is_none() && self.router_alive(Duration::from_millis(800)).await {
-            pid = self.owner(port).await.filter(|o| o.2).map(|o| o.0);
+        if server.is_none() && self.router_alive(Duration::from_millis(800)).await {
+            server = self.owner(port).await.filter(|o| o.2).map(|o| o.0);
         }
-        let Some(pid) = pid else {
+        let Some(server) = server else {
             self.forget_server();
             return Ok(true);
         };
@@ -349,23 +393,19 @@ impl App {
             l.phase = Phase::Stopping;
             l.children.clone()
         };
-        kids.extend(self.os(move |s| children(s, pid)).await.unwrap_or_default());
+        let now = self.os(move |s| Some(children(s, &s.processes()?, server)));
+        kids.extend(now.await.flatten().unwrap_or_default());
         kids.sort_unstable();
         kids.dedup();
-        self.os(move |s| s.kill(pid, true)).await;
-        let mut all = vec![pid];
+        self.os(move |s| s.kill(server, true)).await;
+        let mut all = vec![server];
         all.extend(&kids);
         loop {
             let ids = all.clone();
             let left = self
-                .os(move |s| {
-                    let procs = s.processes();
-                    ids.into_iter()
-                        .filter(|p| procs.get(p).is_some_and(|x| s.is_llama(&x.name)))
-                        .collect::<Vec<_>>()
-                })
+                .os(move |s| still_there(s, &ids))
                 .await
-                .unwrap_or_default();
+                .unwrap_or_else(|| all.clone());
             if left.is_empty()
                 && !util::port_open(&self.cfg.host, port, Duration::from_millis(100)).await
             {
@@ -383,7 +423,9 @@ impl App {
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
         self.log(&format!(
-            "stopped llama-server pid {pid} (children {kids:?})"
+            "stopped llama-server pid {} (children {:?})",
+            server.pid,
+            pids(&kids)
         ));
         self.forget_server();
         Ok(false)
@@ -465,11 +507,10 @@ impl App {
         let begun = Instant::now();
         let mut closed_since: Option<Instant> = None;
         loop {
-            let found =
-                match tokio::time::timeout(Duration::from_secs(3), self.router.models()).await {
-                    Ok(Ok(all)) => all.into_iter().find(|m| m.id == id),
-                    _ => None,
-                };
+            let all = tokio::time::timeout(Duration::from_secs(3), self.router.models());
+            let all = all.await.ok().and_then(Result::ok).unwrap_or_default();
+            let up = crate::readers::models::up(all.iter().map(|m| m.status.as_str()));
+            let found = all.into_iter().find(|m| m.id == id);
             let died = self.live().died_loading.contains(id);
             let (status, failed) = found
                 .as_ref()
@@ -495,7 +536,9 @@ impl App {
                 let since = *closed_since.get_or_insert_with(Instant::now);
                 if open {
                     closed_since = None;
-                } else if since.elapsed() > Duration::from_secs(4) {
+                } else if since.elapsed() > Duration::from_secs(4)
+                    && self.a_process_is_missing(up).await
+                {
                     let _ =
                         tokio::time::timeout(Duration::from_secs(5), self.router.unload(id)).await;
                     return Err(self.with_log(format!(
@@ -536,21 +579,58 @@ impl App {
 
 pub const NOT_OUR_LOG: &str = "This llama-server was started by another program, so its log cannot be read. Calls come from its counters and calls close together may be merged. Stop and start the server here for exact calls.";
 
-/// llama-server processes below `pid`.
-pub fn children(s: &dyn dash_platform::Platform, pid: u32) -> Vec<u32> {
-    let procs = s.processes();
-    let mut found: Vec<u32> = vec![];
-    let mut look = vec![pid];
-    while let Some(p) = look.pop() {
-        for q in procs
-            .values()
-            .filter(|q| q.parent == p && q.pid != pid && s.is_llama(&q.name))
-        {
-            if !found.contains(&q.pid) {
-                found.push(q.pid);
-                look.push(q.pid);
-            }
+/// llama-server processes that `server` started, itself left out.
+pub fn children(s: &dyn Platform, procs: &HashMap<u32, Proc>, server: ProcId) -> Vec<ProcId> {
+    let llama = procs
+        .iter()
+        .filter(|(_, p)| s.is_llama(&p.name))
+        .map(|(pid, p)| (*pid, p.clone()))
+        .collect();
+    dash_platform::tree(server, &llama, Proc::id).split_off(1)
+}
+
+/// Those that have not ended, as far as the system says.
+pub fn still_there(s: &dyn Platform, ids: &[ProcId]) -> Vec<ProcId> {
+    let runs = |id: &&ProcId| s.process(id.pid).is(id) != Some(false);
+    ids.iter().filter(runs).copied().collect()
+}
+
+fn pids(ids: &[ProcId]) -> Vec<u32> {
+    ids.iter().map(|i| i.pid).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_server_that_only_shares_a_used_pid_is_not_our_child() {
+        let f = dash_platform::Fake::default();
+        // 40 was given out again. 77 was started by the one who had it before, 78 by ours.
+        for (pid, parent, started) in [(40, 1, 500), (77, 40, 300), (78, 40, 501), (79, 78, 502)] {
+            let p = Proc {
+                pid,
+                parent,
+                name: "llama-server.exe".into(),
+                started: Some(started),
+            };
+            f.state().processes.insert(pid, p);
         }
+        let ours = ProcId {
+            pid: 40,
+            started: Some(500),
+        };
+        let all = f.processes().unwrap();
+        assert_eq!(pids(&children(&f, &all, ours)), [78, 79]);
+        f.kill(ours, true);
+        assert_eq!(f.state().killed, [40, 78, 79]);
+        // What we remember of a process that has ended says nothing about who has its pid now.
+        let before = ProcId {
+            pid: 77,
+            started: Some(200),
+        };
+        f.kill(before, true);
+        assert_eq!(f.state().killed, [40, 78, 79]);
+        assert!(still_there(&f, &[before, ours]).is_empty());
     }
-    found
 }

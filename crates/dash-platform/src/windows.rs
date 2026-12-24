@@ -1,10 +1,10 @@
 //! Windows through its own API: no console window, no netstat, no taskkill.
-use crate::{Platform, Proc, Spawn, gpu, is_llama_name, is_web_address, quote, tree};
+use crate::{Look, Platform, Proc, ProcId, Spawn, gpu, is_llama_name, is_web_address, quote, tree};
 use ::windows::{
     Win32::{
         Foundation::{
-            CloseHandle, E_ACCESSDENIED, FILETIME, HANDLE, HANDLE_FLAG_INHERIT, NO_ERROR,
-            WAIT_OBJECT_0,
+            CloseHandle, E_ACCESSDENIED, ERROR_INVALID_PARAMETER, ERROR_NO_MORE_FILES, FILETIME,
+            HANDLE, HANDLE_FLAG_INHERIT, NO_ERROR, WAIT_OBJECT_0,
         },
         NetworkManagement::IpHelper::{
             GetExtendedTcpTable, MIB_TCPROW_OWNER_PID, TCP_TABLE_OWNER_PID_LISTENER,
@@ -27,9 +27,11 @@ use ::windows::{
                 CreateProcessW, DeleteProcThreadAttributeList, EXTENDED_STARTUPINFO_PRESENT,
                 GetExitCodeProcess, GetProcessTimes, InitializeProcThreadAttributeList,
                 LPPROC_THREAD_ATTRIBUTE_LIST, OpenProcess, PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
-                PROCESS_CREATION_FLAGS, PROCESS_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION,
-                PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, STARTF_USESTDHANDLES, STARTUPINFOEXW,
-                STARTUPINFOW, TerminateProcess, UpdateProcThreadAttribute, WaitForSingleObject,
+                PROCESS_ACCESS_RIGHTS, PROCESS_CREATION_FLAGS, PROCESS_INFORMATION,
+                PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
+                PROCESS_TERMINATE, QueryFullProcessImageNameW, STARTF_USESTDHANDLES,
+                STARTUPINFOEXW, STARTUPINFOW, TerminateProcess, UpdateProcThreadAttribute,
+                WaitForSingleObject,
             },
         },
         UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL},
@@ -103,48 +105,76 @@ impl Windows {
 }
 
 impl Platform for Windows {
-    fn processes(&self) -> HashMap<u32, Proc> {
+    fn processes(&self) -> Option<HashMap<u32, Proc>> {
         let mut out = HashMap::new();
         // SAFETY: the entry has its size set and lives through the calls.
         unsafe {
-            let Ok(snapshot) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0).map(Owned) else {
-                return out;
-            };
+            let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)
+                .map(Owned)
+                .ok()?;
             let mut entry = PROCESSENTRY32W {
                 dwSize: size_of::<PROCESSENTRY32W>() as u32,
                 ..Default::default()
             };
-            let mut more = Process32FirstW(snapshot.0, &mut entry).is_ok();
-            while more {
+            let mut next = Process32FirstW(snapshot.0, &mut entry);
+            while next.is_ok() {
                 let end = entry.szExeFile.iter().position(|c| *c == 0);
                 let name = &entry.szExeFile[..end.unwrap_or(entry.szExeFile.len())];
+                let name = String::from_utf16_lossy(name);
                 let pid = entry.th32ProcessID;
+                // Asked for the few that matter: it takes a call or two for each.
+                let started = is_llama_name(&name).then(|| id_of(pid).started).flatten();
                 out.insert(
                     pid,
                     Proc {
                         pid,
                         parent: entry.th32ParentProcessID,
-                        name: String::from_utf16_lossy(name),
+                        name,
+                        started,
                     },
                 );
-                more = Process32NextW(snapshot.0, &mut entry).is_ok();
+                next = Process32NextW(snapshot.0, &mut entry);
             }
+            // A list that broke off is as bad as none.
+            let whole = next.is_err_and(|e| e.code() == ERROR_NO_MORE_FILES.to_hresult());
+            (whole && !out.is_empty()).then_some(out)
         }
-        out
     }
 
-    fn listeners(&self) -> HashMap<u16, u32> {
-        let table = tcp_table().unwrap_or_default();
+    fn process(&self, pid: u32) -> Look {
+        let process = match open(pid, PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE) {
+            Ok(p) => p,
+            // Its way to say that there is no such process.
+            Err(e) if e.code() == ERROR_INVALID_PARAMETER.to_hresult() => return Look::Gone,
+            Err(_) => return Look::Unknown,
+        };
+        // SAFETY: the handle is open.
+        if unsafe { WaitForSingleObject(process.0, 0) } == WAIT_OBJECT_0 {
+            return Look::Gone;
+        }
+        match file_name(&process) {
+            Some(name) => Look::There(Proc {
+                pid,
+                parent: 0,
+                name,
+                started: started(&process),
+            }),
+            None => Look::Unknown,
+        }
+    }
+
+    fn listeners(&self) -> Option<HashMap<u16, u32>> {
+        let table = tcp_table()?;
         // The port is in network order in the low two bytes.
         let port = |row: &MIB_TCPROW_OWNER_PID| (row.dwLocalPort as u16).swap_bytes();
-        table.iter().map(|r| (port(r), r.dwOwningPid)).collect()
+        Some(table.iter().map(|r| (port(r), r.dwOwningPid)).collect())
     }
 
     fn is_llama(&self, name: &str) -> bool {
         is_llama_name(name)
     }
 
-    fn spawn(&self, s: &Spawn) -> Result<u32> {
+    fn spawn(&self, s: &Spawn) -> Result<ProcId> {
         let log = crate::open_log(s.log)?;
         let nothing = File::open("NUL").context("cannot open the NUL device")?;
         let exe = s.exe.to_string_lossy();
@@ -158,8 +188,9 @@ impl Platform for Windows {
                 other => other,
             }
             .with_context(|| crate::cannot_start(s))?;
+        let started = started(&handle);
         self.children().insert(pid, Ours::Running(handle));
-        Ok(pid)
+        Ok(ProcId { pid, started })
     }
 
     fn exit_code(&self, pid: u32) -> Option<i64> {
@@ -182,31 +213,30 @@ impl Platform for Windows {
         }
     }
 
-    fn kill(&self, pid: u32, whole_tree: bool) {
-        let pids = if whole_tree {
-            tree(pid, &self.processes())
+    fn kill(&self, who: ProcId, whole_tree: bool) {
+        if !id_of(who.pid).proved(&who) {
+            return;
+        }
+        let ids = if whole_tree {
+            let all = self.processes().unwrap_or_default();
+            tree(who, &all, |p| id_of(p.pid))
         } else {
-            vec![pid]
+            vec![who]
         };
         let access = PROCESS_TERMINATE | PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION;
         let mut ended = Vec::new();
-        let mut root_started = None;
-        for (i, pid) in pids.iter().enumerate() {
-            // SAFETY: plain calls on a handle that lives through them.
-            unsafe {
-                let Ok(process) = OpenProcess(access, false, *pid).map(Owned) else {
-                    continue;
-                };
-                let started = started(&process);
-                if i == 0 {
-                    root_started = started;
-                } else if started < root_started {
-                    // Older than its parent: the parent's pid was used before, and this is the earlier one's child.
-                    continue;
-                }
-                if TerminateProcess(process.0, 1).is_ok() {
-                    ended.push(process);
-                }
+        for id in ids {
+            let Ok(process) = open(id.pid, access) else {
+                continue;
+            };
+            // Once more on the handle that ends it: with a handle open, the pid cannot change hands.
+            let now = ProcId {
+                pid: id.pid,
+                started: started(&process),
+            };
+            // SAFETY: a plain call on a handle that lives through it.
+            if now.proved(&id) && unsafe { TerminateProcess(process.0, 1) }.is_ok() {
+                ended.push(process);
             }
         }
         for process in ended {
@@ -255,6 +285,38 @@ impl Platform for Windows {
             unsafe { ShellExecuteW(None, w!("open"), &url, None, None, SW_SHOWNORMAL) };
         }
     }
+}
+
+fn open(pid: u32, access: PROCESS_ACCESS_RIGHTS) -> ::windows::core::Result<Owned> {
+    // SAFETY: a plain system call.
+    unsafe { OpenProcess(access, false, pid) }.map(Owned)
+}
+
+/// Who has this pid now.
+fn id_of(pid: u32) -> ProcId {
+    let process = open(pid, PROCESS_QUERY_LIMITED_INFORMATION).ok();
+    ProcId {
+        pid,
+        started: process.as_ref().and_then(started),
+    }
+}
+
+/// The program's file name.
+fn file_name(process: &Owned) -> Option<String> {
+    let mut text = [0u16; 1024];
+    let mut size = text.len() as u32;
+    // SAFETY: the buffer is `size` long and lives through the call.
+    unsafe {
+        QueryFullProcessImageNameW(
+            process.0,
+            PROCESS_NAME_WIN32,
+            PWSTR(text.as_mut_ptr()),
+            &mut size,
+        )
+    }
+    .ok()?;
+    let path = String::from_utf16_lossy(&text[..size as usize]);
+    Some(path.rsplit('\\').next()?.to_string())
 }
 
 /// When a process started, in 100 ns steps.
@@ -500,11 +562,19 @@ mod tests {
     #[test]
     fn the_system_calls_answer() {
         let platform = Windows::new();
-        let me = &platform.processes()[&std::process::id()];
+        let me = std::process::id();
+        let Look::There(alone) = platform.process(me) else {
+            panic!("we are here");
+        };
+        assert!(alone.started.is_some());
+        assert_eq!(platform.process(0), Look::Gone);
+        let me = &platform.processes().unwrap()[&me];
+        assert_eq!(me.name, alone.name);
         assert!(me.name.to_lowercase().ends_with(".exe"));
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
-        assert_eq!(platform.listeners().get(&port), Some(&std::process::id()));
+        let listeners = platform.listeners().unwrap();
+        assert_eq!(listeners.get(&port), Some(&std::process::id()));
         assert!(platform.system_memory_mib().unwrap() > 500.0);
         platform.gpu_memory();
         platform.gpus();

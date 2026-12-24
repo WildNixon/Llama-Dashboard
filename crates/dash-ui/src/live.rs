@@ -19,6 +19,9 @@ pub fn spells(t: &[f64], start: f64, want: impl Fn(usize) -> bool) -> Vec<Spell>
         // The last reading before a hole, or before now, stands for one second.
         let next = t.get(i + 1).filter(|n| **n - at <= HOLE_S).copied();
         let to = next.unwrap_or(at + 1.0);
+        if to <= at {
+            continue; // two readings of one moment: the later one stands for it
+        }
         let on = want(i) && to > start;
         if on {
             match out.last_mut() {
@@ -105,6 +108,10 @@ mod tests {
         );
         assert_eq!(spells(&t, 3.0, |i| on[i])[0], s(3.0, 4.0));
         assert!(spells(&[], 0.0, |_| true).is_empty());
+        // The same time twice, or a clock set back, makes no stretch of no or less than no length.
+        let t = [0.0, 2.0, 2.0, 1.5, 4.0];
+        assert_eq!(spells(&t, 0.0, |_| true), [s(0.0, 5.0)]);
+        assert_eq!(spells(&t, 0.0, |i| i == 1), []);
     }
 
     #[test]

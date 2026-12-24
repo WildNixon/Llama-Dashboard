@@ -1,6 +1,7 @@
 //! Runs the real `llama-dash` in a folder of its own, against real fake-llama-server processes.
 #![allow(dead_code)]
-use dash_platform::Platform;
+use dash_core::{App, Options, config::Config};
+use dash_platform::{Look, Platform};
 use serde_json::{Value, json};
 use std::{
     collections::HashSet,
@@ -75,12 +76,18 @@ fn system() -> &'static dyn Platform {
 }
 
 pub fn alive(pid: u64) -> bool {
-    system().processes().contains_key(&(pid as u32))
+    matches!(system().process(pid as u32), Look::There(_))
 }
 
 /// Ends one process at once, as a crash does.
+fn end(pid: u32, tree: bool) {
+    if let Look::There(p) = system().process(pid) {
+        system().kill(p.id(), tree);
+    }
+}
+
 pub fn kill(pid: u64) {
-    system().kill(pid as u32, false);
+    end(pid as u32, false);
 }
 
 pub struct Dash {
@@ -93,6 +100,27 @@ pub struct Dash {
     pub http: reqwest::Client,
 }
 
+const SETTINGS: &str = "FAKE_LLAMA_CONFIG";
+
+/// For a test with the dashboard inside it. The fake server then takes its settings from this process's environment,
+/// so the test starts itself again with that set.
+pub fn in_own_process(test: &str, body: impl Future<Output = ()>) {
+    if std::env::var_os(SETTINGS).is_some() {
+        return tokio::runtime::Runtime::new().unwrap().block_on(body);
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let again = Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", test, "--nocapture"])
+        .env(SETTINGS, dir.path().join("fake.json"))
+        .status();
+    assert!(again.unwrap().success());
+}
+
+/// Changes how the fake server of such a test behaves.
+pub fn fake_here(c: Value) {
+    std::fs::write(std::env::var_os(SETTINGS).unwrap(), c.to_string()).unwrap();
+}
+
 impl Drop for Dash {
     fn drop(&mut self) {
         for c in self.child.iter_mut().chain(&mut self.others) {
@@ -102,7 +130,7 @@ impl Drop for Dash {
         // The dashboard keeps the pid of the server it left running here, and takes the file away when it stops one.
         let left = std::fs::read_to_string(self.path("logs/router.pid"));
         if let Some(pid) = left.ok().and_then(|t| t.trim().parse().ok()) {
-            system().kill(pid, true);
+            end(pid, true);
         }
     }
 }
@@ -113,6 +141,18 @@ impl Dash {
         let mut d = Self::folder(more);
         d.launch().await;
         d
+    }
+
+    /// Runs the dashboard inside the test, where its options can be set.
+    pub async fn inside(&self, set: impl FnOnce(&mut Options), system: Arc<dyn Platform>) {
+        let (cfg, _) = Config::load(&self.path("config.json"));
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", self.port))
+            .await
+            .unwrap();
+        let mut options = Options::new(self.dir.path());
+        set(&mut options);
+        let app = App::boot(options, cfg, vec![], system).await.unwrap();
+        tokio::spawn(dash_server::serve(app, listener));
     }
 
     pub fn folder(more: Value) -> Self {
@@ -222,6 +262,13 @@ impl Dash {
             assert!(begun.elapsed() < Duration::from_secs(3), "{name}: {e}");
             std::thread::sleep(Duration::from_millis(20));
         }
+    }
+
+    /// Something done to the dashboard's own database, behind its back.
+    pub fn sql(&self, what: &str) {
+        let db = rusqlite::Connection::open(self.path("dash.db")).unwrap();
+        db.busy_timeout(Duration::from_secs(5)).unwrap();
+        db.execute_batch(what).unwrap();
     }
 
     pub fn read(&self, name: &str) -> String {

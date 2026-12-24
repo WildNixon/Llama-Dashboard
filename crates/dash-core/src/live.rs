@@ -1,6 +1,7 @@
 //! Everything known right now, and how it becomes the `State` the page sees.
 use crate::{config::Config, projects::Loaded, recent::Recent, util};
 use dash_engine::client::Metrics;
+use dash_platform::ProcId;
 use dash_types::*;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -31,8 +32,10 @@ pub struct Active {
 pub struct Reading {
     pub stats: Stats,
     pub activity: Activity,
-    /// When readings began to fail.
+    /// When readings began to fail, by `util::steady`.
     pub failing_since: Option<f64>,
+    /// When a figure of the slots last changed, by `util::steady`. A busy slot that stands still is stuck.
+    pub moved: f64,
     pub port: Option<u16>,
     /// By slot and task: when, how many tokens, and the speed worked out then.
     pub decoded: HashMap<(i64, Option<i64>), (f64, u64, f64)>,
@@ -56,9 +59,11 @@ pub struct Live {
 
     pub phase: Phase,
     pub pid: Option<u32>,
+    /// When that process started, by the system. With the pid it names one process for good.
+    pub pid_started: Option<u64>,
     pub started_at: Option<f64>,
     pub message: String,
-    pub children: Vec<u32>,
+    pub children: Vec<ProcId>,
     pub responsive: bool,
     pub engine: String,
     pub exe: String,
@@ -117,6 +122,19 @@ impl Live {
         self.active.as_ref().filter(|a| self.pid == Some(a.pid))
     }
 
+    /// The server's process.
+    pub fn server(&self) -> Option<ProcId> {
+        Some(ProcId {
+            pid: self.pid?,
+            started: self.pid_started,
+        })
+    }
+
+    pub fn set_server(&mut self, id: ProcId) {
+        self.pid = Some(id.pid);
+        self.pid_started = id.started;
+    }
+
     pub fn benching(&self) -> bool {
         self.bench
             .as_ref()
@@ -149,6 +167,7 @@ impl Live {
         self.phase = phase;
         self.message = message.into();
         self.pid = None;
+        self.pid_started = None;
         self.started_at = None;
         self.build = None;
         self.responsive = false;
@@ -194,18 +213,32 @@ impl Live {
             .find(|w| w.from <= ts && w.to.is_none_or(|t| ts <= t))
     }
 
-    /// Whether some call is in progress, as far as the readings tell.
-    pub fn call_in_progress(&self, now: f64) -> bool {
-        // A server that has answered nothing for this long is stuck, not busy.
-        const STUCK_S: f64 = 900.0;
+    /// Whether some call has moved in the last `silence` seconds, as far as the readings tell. `now` is by
+    /// `util::steady`.
+    pub fn call_in_progress(&self, now: f64, silence: f64) -> bool {
         self.models
             .iter()
             .filter(|m| m.status == "loaded")
             .filter_map(|m| self.readings.get(&m.id))
-            .any(|r| match r.failing_since {
-                Some(t) => now - t < STUCK_S,
-                None => r.stats.busy > 0,
+            .filter_map(|r| match r.failing_since {
+                _ if r.stats.busy > 0 => Some(r.moved),
+                // It may have taken a call since it last answered.
+                since => since.map(|t| t.max(r.moved)),
             })
+            .any(|t| now - t < silence)
+    }
+
+    /// The log says how far a prompt has been read, also while the model does not answer about its slots.
+    pub fn prompt_read(&mut self, model: String, task: i64, progress: f64) {
+        if self.progress.len() > 1000 {
+            self.progress.clear();
+        }
+        let old = self.progress.insert((model.clone(), task), progress);
+        if old != Some(progress)
+            && let Some(r) = self.readings.get_mut(&model)
+        {
+            r.moved = util::steady();
+        }
     }
 
     /// A model's figures, with what only the last minutes and the calls can tell.
@@ -228,7 +261,8 @@ impl Live {
             return m;
         }
         if let (Some(r), Some(mut s)) = (self.readings.get(&m.id), self.stats(&m.id, now)) {
-            s.tps_avg = last.unwrap_or(0.0);
+            // Before the first call is known, the counters' own average is the best there is.
+            s.tps_avg = last.unwrap_or(s.tps_avg);
             for slot in s
                 .slots
                 .iter_mut()
@@ -410,6 +444,13 @@ impl Reading {
                 cached: s.prompt_cached.min(s.ctx_used),
                 params: s.params.clone(),
             });
+        }
+        let figures = |all: &[Slot]| -> Vec<_> {
+            let one = |s: &Slot| (s.id, s.task, s.busy, s.decoded, s.prompt_done, s.ctx_used);
+            all.iter().map(one).collect()
+        };
+        if figures(&out) != figures(&self.stats.slots) {
+            self.moved = util::steady();
         }
         self.decoded = kept;
         self.failing_since = None;
