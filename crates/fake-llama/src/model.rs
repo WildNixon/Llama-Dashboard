@@ -391,6 +391,19 @@ impl Asked {
     }
 }
 
+/// The server's defaults, replaced by what the request asks for. The real one keeps them in 32 bits.
+fn sampling(body: &Value) -> Value {
+    let real = |key: &str, usual: f64| {
+        let asked = body[key].as_f64().unwrap_or(usual);
+        f64::from(asked as f32)
+    };
+    json!({
+        "temperature": real("temperature", 0.8), "top_k": body["top_k"].as_i64().unwrap_or(40),
+        "top_p": real("top_p", 0.95), "min_p": real("min_p", 0.05),
+        "repeat_penalty": real("repeat_penalty", 1.0),
+    })
+}
+
 async fn generate(server: Arc<Server>, api: Api, body: &[u8]) -> Response {
     let body: Value = match serde_json::from_slice(body) {
         Ok(Value::Object(map)) => Value::Object(map),
@@ -457,6 +470,7 @@ async fn generate(server: Arc<Server>, api: Api, body: &[u8]) -> Response {
                 index: tasks.len(),
                 tokens: prompt.clone(),
                 n_predict: asked.n_predict,
+                sampling: sampling(&body),
                 cache: body.get("cache_prompt") != Some(&Value::Bool(false)),
                 n_probs: asked.n_probs,
                 child: copy > 0,

@@ -71,6 +71,23 @@ impl Instance {
     }
 }
 
+impl Instance {
+    /// As the router of b13681 measures it, on a made-up card: the same sums as `llama-fit-params`.
+    fn memory(&self) -> Value {
+        let path = args::text(&self.options, "model").unwrap_or_default();
+        let model = std::fs::metadata(path).map_or(0, |f| f.len());
+        let ctx = args::number(&self.options, "ctx-size")
+            .filter(|n| *n > 0)
+            .unwrap_or(8192) as u64;
+        let part = json!({"n_ctx": ctx, "devices": [
+            {"kind": "device", "name": "CUDA0", "model": model, "context": ctx * 32768, "compute": 100u64 << 20},
+            {"kind": "host", "name": "Host", "model": 0, "context": 0, "compute": 0},
+        ]});
+        let loaded = self.status == Status::Loaded;
+        json!({"status": "measured", "min": part, "max": part, "effective": loaded.then(|| part.clone())})
+    }
+}
+
 struct Server {
     exe: String,
     options: Options,
@@ -280,6 +297,9 @@ impl Server {
                     out["source"] = json!("preset");
                     out["can_remove"] = json!(false);
                     out["context_length"] = json!(m.n_ctx());
+                    if args::number(&self.options, "models-memory-margin").is_some_and(|n| n > 0) {
+                        out["memory"] = m.memory();
+                    }
                 }
                 if m.status == Status::Loaded {
                     out["meta"] = m.info["meta"].clone();
