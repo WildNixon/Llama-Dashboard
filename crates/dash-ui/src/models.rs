@@ -358,9 +358,8 @@ fn EditorForm(id: String) -> impl IntoView {
     };
     let saving = Memo::new(move |_| slot.with_value(|s| app.is_busy(s)));
     let slot_choices = Signal::derive(move || {
-        let mut all: Vec<String> = ["auto", "1", "2", "3", "4", "6", "8"]
-            .map(String::from)
-            .into();
+        let mut all: Vec<String> = vec!["auto".to_owned()];
+        all.extend((1..=16).map(|n: u32| n.to_string()));
         let now = f.slots.get();
         if !now.is_empty() && !all.contains(&now) {
             all.push(now);
@@ -396,7 +395,7 @@ fn EditorForm(id: String) -> impl IntoView {
                 >
                     <label>
                         <span>"Context per request"</span>
-                        <input name="ctx" type="text" inputmode="numeric" class="number" list="ctx-choices" autocomplete="off"
+                        <input name="ctx" data-field="ctx" type="text" inputmode="numeric" class="number" list="ctx-choices" autocomplete="off"
                             node_ref=first
                             prop:value=move || f.ctx.get()
                             on:input=move |e| f.ctx.set(event_target_value(&e)) />

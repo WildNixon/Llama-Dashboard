@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 #[component]
 pub fn Tools() -> impl IntoView {
     view! {
+        <Subject />
         <FitTool />
         <ProbeTool />
         <BenchTool />
@@ -29,35 +30,94 @@ fn optional(text: &str, what: &str, low: u64, high: u64) -> Result<Option<u64>, 
     }
 }
 
+/// The profile called `project/name`.
+fn profile_of<'a>(s: &'a State, key: &str) -> Option<&'a Profile> {
+    let (project, name) = key.split_once('/')?;
+    let project = s.projects.iter().find(|p| p.id == project)?;
+    project.profiles.iter().find(|p| p.name == name)
+}
+
+/// One model and one profile for all the tools below, so that a choice is made once.
+#[component]
+fn Subject() -> impl IntoView {
+    let app = app();
+    let f = app.forms;
+    // Every model is listed, or a reload would change the choice while a prompt is being typed.
+    let models = app.pick(|s| {
+        let mut all: Vec<_> = s
+            .models
+            .iter()
+            .map(|m| (m.status != "loaded", m.id.clone()))
+            .collect();
+        all.sort();
+        all.into_iter()
+            .map(|(out, id)| {
+                let words = if out {
+                    format!("{id} (not loaded)")
+                } else {
+                    id.clone()
+                };
+                (id, words)
+            })
+            .collect::<Vec<_>>()
+    });
+    let profiles = app.pick(|s| {
+        let mut all: Vec<_> = s
+            .projects
+            .iter()
+            .flat_map(|p| p.profiles.iter().map(|f| format!("{}/{}", p.id, f.name)))
+            .collect();
+        // The profile in use comes first: it is the one most likely to be tested.
+        all.sort_by_key(|key| !words::is_profile(s.profile.active.as_deref(), key));
+        all.into_iter().map(|k| (k.clone(), k)).collect::<Vec<_>>()
+    });
+    // Choosing a profile brings one of its models with it. Coming back to this view changes nothing.
+    Effect::new(move |before: Option<String>| {
+        let key = f.tool_profile.get();
+        if before.is_some_and(|b| b != key) {
+            let ids = app.state.with_untracked(|s| {
+                let profile = s.as_ref().and_then(|s| profile_of(s, &key));
+                profile.map_or(vec![], |p| {
+                    p.models.iter().map(|m| m.id.clone()).collect::<Vec<_>>()
+                })
+            });
+            if let Some(first) = ids.first()
+                && !ids.contains(&f.tool_model.get_untracked())
+            {
+                f.tool_model.set(first.clone());
+            }
+        }
+        key
+    });
+    view! {
+        <section aria-labelledby="h-subject">
+            <h2 id="h-subject">"What to test"</h2>
+            <div class="row filters">
+                <Choice label="Model" name="model" value=f.tool_model options=models />
+                <Choice label="Profile" name="profile" value=f.tool_profile options=profiles />
+            </div>
+        </section>
+    }
+}
+
 #[component]
 fn FitTool() -> impl IntoView {
     let app = app();
     let f = app.forms;
-    let options = app.pick(|s| {
-        let models = s
-            .models
-            .iter()
-            .map(|m| (format!("m:{}", m.id), m.id.clone()));
-        let profiles = s.projects.iter().flat_map(|p| {
-            p.profiles.iter().map(move |f| {
-                let key = format!("{}/{}", p.id, f.name);
-                (format!("p:{key}"), format!("Profile {key}"))
-            })
+    let model = Signal::derive(move || Some(f.tool_model.get()).filter(|m| !m.is_empty()));
+    let profile = Signal::derive(move || Some(f.tool_profile.get()).filter(|p| !p.is_empty()));
+    let missing = |chosen: Signal<Option<String>>, what: &'static str| {
+        Signal::derive(move || {
+            chosen
+                .with(Option::is_none)
+                .then(|| format!("There is no {what} to choose yet."))
+        })
+    };
+    let run_model = move |_| {
+        let body = optional(&f.fit_ctx.get_untracked(), "Context", 512, 262_144).and_then(|ctx| {
+            let slots = optional(&f.fit_slots.get_untracked(), "Slots", 1, 16)?;
+            Ok(json!({"model": f.tool_model.get_untracked(), "ctx": ctx, "slots": slots}))
         });
-        models.chain(profiles).collect::<Vec<_>>()
-    });
-    let is_model = Memo::new(move |_| f.fit_target.with(|t| t.starts_with("m:")));
-    let run = move |_| {
-        let target = f.fit_target.get_untracked();
-        let body = match target.split_at_checked(2) {
-            Some(("p:", key)) => Ok(json!({"profile": key})),
-            Some(("m:", id)) => optional(&f.fit_ctx.get_untracked(), "Context", 512, 262_144)
-                .and_then(|ctx| {
-                    let slots = optional(&f.fit_slots.get_untracked(), "Slots", 1, 16)?;
-                    Ok(json!({"model": id, "ctx": ctx, "slots": slots}))
-                }),
-            _ => Err("Choose a model or a profile first.".to_owned()),
-        };
         match body {
             Ok(body) => fit(app, "tool-fit", body),
             Err(e) => app.note("tool-fit", true, e),
@@ -68,12 +128,14 @@ fn FitTool() -> impl IntoView {
             <h2 id="h-fit">"Will it fit?"</h2>
             <p class="dim">"Estimates the card memory a model or a profile needs. Loads nothing."</p>
             <div class="row filters">
-                <Choice label="Model or profile" name="fit-target" value=f.fit_target options=options />
-                <Show when=move || is_model.get()>
-                    <Field label="Context per request" name="fit-ctx" value=f.fit_ctx number=true list="ctx-choices" placeholder="as set" />
-                    <Field label="Slots" name="fit-slots" value=f.fit_slots number=true placeholder="as set" />
-                </Show>
-                <Act act="fit" place="tool-fit" class="primary" label="Estimate" run=run />
+                <Field label="Context per request" name="fit-ctx" value=f.fit_ctx number=true list="ctx-choices" placeholder="as set" />
+                <Field label="Slots" name="fit-slots" value=f.fit_slots number=true placeholder="as set" />
+                <Act act="fit" id=model place="tool-fit" class="primary" label="Will the model fit?"
+                    blocked=missing(model, "model") run=run_model />
+                <Act act="fit" id=profile place="tool-fit" label="Will the profile fit?"
+                    title="Uses the profile's own context and slots"
+                    blocked=missing(profile, "profile")
+                    run=move |_| fit(app, "tool-fit", json!({"profile": f.tool_profile.get_untracked()})) />
             </div>
             <FitAnswer key="tool-fit" />
         </section>
@@ -84,29 +146,8 @@ fn FitTool() -> impl IntoView {
 fn ProbeTool() -> impl IntoView {
     let app = app();
     let f = app.forms;
-    // Every model is listed, or a reload would change the choice while a prompt is being typed.
-    let options = app.pick(|s| {
-        let mut all: Vec<_> = s
-            .models
-            .iter()
-            .map(|m| (m.status != "loaded", m.id.clone()))
-            .collect();
-        all.sort();
-        all.into_iter()
-            .map(|(out, id)| {
-                (
-                    id.clone(),
-                    if out {
-                        format!("{id} (not loaded)")
-                    } else {
-                        id
-                    },
-                )
-            })
-            .collect::<Vec<_>>()
-    });
     let blocked = Memo::new(move |_| {
-        let id = f.probe_model.get();
+        let id = f.tool_model.get();
         let loaded = app.state.with(|s| {
             s.as_ref()
                 .is_some_and(|s| s.models.iter().any(|m| m.id == id && m.status == "loaded"))
@@ -130,7 +171,7 @@ fn ProbeTool() -> impl IntoView {
             Err(e) => return app.note("probe", true, e),
         };
         app.probe.set(None);
-        let body = json!({"model": f.probe_model.get_untracked(), "prompt": prompt, "n_predict": n, "top": top});
+        let body = json!({"model": f.tool_model.get_untracked(), "prompt": prompt, "n_predict": n, "top": top});
         app.press(
             "probe",
             "/api/probe",
@@ -152,12 +193,11 @@ fn ProbeTool() -> impl IntoView {
             <h2 id="h-probe">"Probe"</h2>
             <p class="dim">"Continues one prompt and shows how sure the model was of each token. Uses a loaded model, and never loads one."</p>
             <div class="row filters">
-                <Choice label="Model" name="probe-model" value=f.probe_model options=options />
                 <Field label="Tokens to write" name="probe-n" value=f.probe_n number=true />
                 <Field label="Candidates per token" name="probe-top" value=f.probe_top number=true />
             </div>
             <label class="tall"><span>"Prompt"</span>
-                <textarea name="probe-prompt" rows="4" prop:value=move || f.probe_prompt.get()
+                <textarea name="prompt" data-field="prompt" rows="4" prop:value=move || f.probe_prompt.get()
                     on:input=move |e| f.probe_prompt.set(event_target_value(&e))></textarea></label>
             <div class="row">
                 <Act act="probe" place="probe" class="primary" blocked=Signal::derive(move || blocked.get())
@@ -233,33 +273,6 @@ fn probe_answer(p: Probe) -> impl IntoView {
 fn BenchTool() -> impl IntoView {
     let app = app();
     let f = app.forms;
-    // One entry per model of each profile: the three belong together.
-    let options = app.pick(|s| {
-        let mut all: Vec<_> = s
-            .projects
-            .iter()
-            .flat_map(|p| {
-                p.profiles.iter().flat_map(move |f| {
-                    let on = words::is_profile(
-                        s.profile.active.as_deref(),
-                        &format!("{}/{}", p.id, f.name),
-                    );
-                    f.models.iter().map(move |m| {
-                        (
-                            !on,
-                            json!([p.id, f.name, m.id]).to_string(),
-                            format!("{} in {}/{}", m.id, p.id, f.name),
-                        )
-                    })
-                })
-            })
-            .collect();
-        // The profile in use comes first: it is the one most likely to be tested.
-        all.sort_by_key(|o| o.0);
-        all.into_iter()
-            .map(|(_, key, words)| (key, words))
-            .collect::<Vec<_>>()
-    });
     let bench = app.pick(|s| s.bench.clone());
     let running = Memo::new(move |_| {
         bench.with(|b| b.as_ref().is_some_and(|b| b.status == BenchStatus::Running))
@@ -268,14 +281,26 @@ fn BenchTool() -> impl IntoView {
         if running.get() {
             Some("A speed test is already running.".to_owned())
         } else {
-            options
-                .with(Vec::is_empty)
-                .then(|| "No profile to test. Add one in the projects folder.".to_owned())
+            app.state.with(|s| {
+                let s = s.as_ref()?;
+                let model = f.tool_model.get();
+                let key = f.tool_profile.get();
+                let Some(p) = profile_of(s, &key) else {
+                    return Some("No profile to test. Add one in the projects folder.".to_owned());
+                };
+                let ids: Vec<&str> = p.models.iter().map(|m| m.id.as_str()).collect();
+                (!ids.contains(&model.as_str())).then(|| {
+                    format!(
+                        "{key} does not use {model}. Choose one of its models: {}.",
+                        ids.join(", ")
+                    )
+                })
+            })
         }
     });
     let run = move |_| {
-        let Ok(target) = serde_json::from_str::<[String; 3]>(&f.bench_target.get_untracked())
-        else {
+        let key = f.tool_profile.get_untracked();
+        let Some((project, profile)) = key.split_once('/') else {
             return;
         };
         let checked = words::parse_tests(&f.bench_tests.get_untracked()).and_then(|tests| {
@@ -290,7 +315,7 @@ fn BenchTool() -> impl IntoView {
             Ok(v) => v,
             Err(e) => return app.note("bench-start", true, e),
         };
-        let [project, profile, model] = target;
+        let model = f.tool_model.get_untracked();
         let mut body = json!({"project": project, "profile": profile, "model": model, "n_predict": n, "repeats": repeats});
         if !tests.is_empty() {
             body["tests"] = json!(tests);
@@ -308,18 +333,17 @@ fn BenchTool() -> impl IntoView {
                 "Measures a profile as it is, then each change alone, then puts the original back. It reloads the model many times, so it takes minutes. It never saves a setting."
             </p>
             <div class="row filters">
-                <Choice label="Model and profile" name="bench-target" value=f.bench_target options=options />
                 <Field label="Tokens per answer" name="bench-n" value=f.bench_n number=true />
                 <Field label="Repeats" name="bench-repeats" value=f.bench_repeats number=true />
             </div>
             <details>
                 <summary>"Choose the changes and the prompt"</summary>
                 <label class="tall"><span>"Changes to test, one per line"</span>
-                    <textarea name="bench-tests" rows="4" placeholder="cache-type-k = q8_0" prop:value=move || f.bench_tests.get()
+                    <textarea name="bench-tests" data-field="bench-tests" rows="4" placeholder="cache-type-k = q8_0" prop:value=move || f.bench_tests.get()
                         on:input=move |e| f.bench_tests.set(event_target_value(&e))></textarea></label>
                 <p class="dim">"Left empty: context at 75%, compressed context memory (q8_0), drafting from repeated text (ngram-mod), and 2 slots."</p>
                 <label class="tall"><span>"Prompt"</span>
-                    <textarea name="bench-prompt" rows="4" placeholder="Left empty: the built-in prompts" prop:value=move || f.bench_prompt.get()
+                    <textarea name="bench-prompt" data-field="bench-prompt" rows="4" placeholder="Left empty: the built-in prompts" prop:value=move || f.bench_prompt.get()
                         on:input=move |e| f.bench_prompt.set(event_target_value(&e))></textarea></label>
             </details>
             <div class="row">

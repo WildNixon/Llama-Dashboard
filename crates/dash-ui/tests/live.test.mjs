@@ -7,8 +7,8 @@ import { GRADER, SMALL, WRITER, act, api, open, page, posted, tabTo, until } fro
 test("live updates leave focus, typed text, open forms and choices alone", async () => {
   await open();
   await act("settings-open", SMALL).click();
-  await page.locator("[name=slots]").selectOption("3");
-  const box = page.locator("[name=ctx]");
+  await page.locator("[data-field=slots]").selectOption("3");
+  const box = page.locator("[data-field=ctx]");
   await box.fill("");
   await box.pressSequentially("204", { delay: 20 });
   await page.evaluate(() => { document.activeElement.setSelectionRange(1, 1); document.activeElement.mark = 1; });
@@ -22,7 +22,7 @@ test("live updates leave focus, typed text, open forms and choices alone", async
   assert.deepEqual(now, ["ctx", "204", 1, 1]);
   await page.keyboard.type("9");
   assert.equal(await box.inputValue(), "2904");
-  assert.equal(await page.locator("[name=slots]").inputValue(), "3");
+  assert.equal(await page.locator("[data-field=slots]").inputValue(), "3");
 
   await page.locator("[name=profile]").selectOption("chat/helper");
   await api.set({ patch: { "profile.active": "default/foundry-e4b", "profile.names.0.description": "changed" } });
@@ -30,29 +30,29 @@ test("live updates leave focus, typed text, open forms and choices alone", async
   assert.equal(await page.locator("[name=profile]").inputValue(), "chat/helper");
 
   await open("tools");
-  const prompt = page.locator("[name=probe-prompt]");
+  const prompt = page.locator("[data-field=prompt]");
   await prompt.fill("half a sen");
-  await page.locator("[name=probe-model]").selectOption(GRADER);
+  await page.locator("[name=model]").selectOption(GRADER);
   await prompt.focus();
   await api.set({ patch: { "models.0.status": "unloaded", "models.0.stats": null, "models.0.activity": null } });
   await page.getByText(`${GRADER} (not loaded)`).first().waitFor({ state: "attached" });
   await page.keyboard.press("End");
   await page.keyboard.type("tence");
   assert.equal(await prompt.inputValue(), "half a sentence");
-  assert.equal(await page.locator("[name=probe-model]").inputValue(), GRADER, "a choice must not move when its model unloads");
+  assert.equal(await page.locator("[name=model]").inputValue(), GRADER, "a choice must not move when its model unloads");
   await page.locator("nav a[href='#calls']").click();
   await page.locator("main#calls").waitFor();
   await page.goBack();
-  assert.equal(await page.locator("[name=probe-prompt]").inputValue(), "half a sentence", "kept across views");
+  assert.equal(await page.locator("[data-field=prompt]").inputValue(), "half a sentence", "kept across views");
 
   // An open form survives a change of view too, but does not pull the page to itself on the way back.
   await act("settings-open", SMALL).click();
-  await page.locator("[name=ctx]").fill("777");
+  await page.locator("[data-field=ctx]").fill("777");
   await page.locator("nav a[href='#calls']").click();
   await page.locator("main#calls").waitFor();
   await page.locator("nav a[href='#now']").click();
-  await until("form is back", async () => (await page.locator("[name=ctx]").count()) === 1);
-  assert.equal(await page.locator("[name=ctx]").inputValue(), "777");
+  await until("form is back", async () => (await page.locator("[data-field=ctx]").count()) === 1);
+  assert.equal(await page.locator("[data-field=ctx]").inputValue(), "777");
   await page.waitForTimeout(150);
   assert.notEqual(await page.evaluate(() => document.activeElement.name), "ctx");
 });

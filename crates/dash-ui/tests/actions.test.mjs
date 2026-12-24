@@ -49,9 +49,9 @@ for (const width of SIZES) for (const how of ["mouse", "keyboard"]) {
     await page.getByText("failed: 14.2 tok/s, needs 20").waitFor();
 
     await press("settings-open", SMALL);
-    await page.locator("[name=ctx]:focus").waitFor(); // focus goes into the form
+    await page.locator("[data-field=ctx]:focus").waitFor(); // focus goes into the form
     await page.keyboard.type("12288");               // and its contents are selected
-    await page.locator("[name=slots]").selectOption("2");
+    await page.locator("[data-field=slots]").selectOption("2");
     await page.getByText("2 × 12,288 = 24,576 tokens of memory.").waitFor();
     await press("fit", SMALL);
     await page.getByText("Fits").waitFor();
@@ -63,16 +63,51 @@ for (const width of SIZES) for (const how of ["mouse", "keyboard"]) {
     assert.deepEqual(await page.evaluate(() => [document.activeElement.dataset.act, document.activeElement.dataset.id]), ["settings-open", SMALL]);
 
     await open("tools", width);
-    await page.locator("[name=probe-prompt]").fill("Once upon a time");
+    await page.locator("[data-field=prompt]").fill("Once upon a time");
     await press("probe");
     await page.getByText("Average doubt: 1.34 bits").waitFor();
     assert.deepEqual((await posted("/api/probe"))[0], { model: WRITER, prompt: "Once upon a time", n_predict: 64, top: 10 });
 
     await open("history", width);
-    await page.locator("[name=run-a] option").nth(2).waitFor({ state: "attached" });
+    await page.locator("[data-field=a] option").nth(2).waitFor({ state: "attached" });
     await press("compare");
     await page.locator("#compare-result").getByText("+65.4%").waitFor();
     assert.match(await page.locator("#compare-result").innerText(), /23.1 tok\/s[\s\S]*38.2 tok\/s[\s\S]*run 14/);
     assert.deepEqual(complaints, []);
   });
 }
+
+test("the grader's names lead to one control each, and choose what is sent", async () => {
+  await open("tools");
+  const field = name => page.locator(`[data-field=${name}]`);
+  for (const name of ["model", "profile", "prompt"]) assert.equal(await field(name).count(), 1, name);
+  await field("profile").selectOption("chat/helper");
+  assert.equal(await field("model").inputValue(), SMALL, "a profile brings its model");
+  await page.locator('[data-act=fit][data-id="chat/helper"]').click();
+  await until("profile estimate", async () => (await posted("/api/fit")).length === 1);
+  await page.locator(`[data-act=fit][data-id="${WRITER}"]`).waitFor({ state: "detached" });
+  await field("model").selectOption(WRITER);
+  await act("bench-start").focus();
+  await page.keyboard.press("Enter");
+  await page.getByText(`chat/helper does not use ${WRITER}. Choose one of its models: ${SMALL}.`).waitFor();
+  await page.locator(`[data-act=fit][data-id="${WRITER}"]`).click();
+  await until("model estimate", async () => (await posted("/api/fit")).length === 2);
+  assert.deepEqual(await posted("/api/fit"), [{ profile: "chat/helper" }, { model: WRITER }]);
+  await field("model").selectOption(SMALL);
+  await api.set({ patch: { "lease.holder": null } });
+  await act("bench-start").click();
+  await until("speed test", async () => (await posted("/api/bench/start")).length === 1);
+  const { project, profile, model } = (await posted("/api/bench/start"))[0];
+  assert.deepEqual([project, profile, model], ["chat", "helper", SMALL]);
+
+  await open("history");
+  await field("b").locator("option").nth(2).waitFor({ state: "attached" });
+  await field("a").selectOption("12");
+  await field("b").selectOption("13");
+  await act("compare").click();
+  await page.locator("#compare-result th", { hasText: "Run 12" }).waitFor();
+  await open("now");
+  await act("settings-open", SMALL).click();
+  for (const name of ["ctx", "slots"]) assert.equal(await field(name).count(), 1, name);
+  await field("slots").selectOption("5");
+});

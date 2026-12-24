@@ -192,6 +192,7 @@ pub fn Field(
             <span>{label}</span>
             <input
                 name=name
+                data-field=name
                 type="text"
                 inputmode=if number { "numeric" } else { "text" }
                 class:number=number
@@ -232,7 +233,7 @@ pub fn Choice(
     view! {
         <label>
             <span>{label}</span>
-            <select name=name on:change=move |e| value.set(event_target_value(&e))>
+            <select name=name data-field=name on:change=move |e| value.set(event_target_value(&e))>
                 <For each=move || options.get() key=|o| o.clone() let:option>
                     <option value=option.0.clone() prop:selected={
                         let mine = option.0.clone();

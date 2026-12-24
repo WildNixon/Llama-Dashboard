@@ -280,8 +280,8 @@ fn CompareRuns(runs: Fetched<Runs>) -> impl IntoView {
         <section aria-labelledby="h-compare">
             <h2 id="h-compare">"Compare two runs"</h2>
             <div class="row filters">
-                <Choice label="First run" name="run-a" value=a options=options />
-                <Choice label="Second run" name="run-b" value=b options=options />
+                <Choice label="First run" name="a" value=a options=options />
+                <Choice label="Second run" name="b" value=b options=options />
                 <Act act="compare" place="compare" label="Compare" blocked=too_few run=move |_| {
                     app.clear("compare");
                     asked.set(Some(format!("/api/runs/compare?a={}&b={}", fmt::url(&a.get_untracked()), fmt::url(&b.get_untracked()))));

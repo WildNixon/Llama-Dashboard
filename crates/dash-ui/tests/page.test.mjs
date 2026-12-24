@@ -7,7 +7,7 @@ import { GRADER, SIZES, SMALL, VIEWS, WRITER, act, api, complaints, open, page, 
 test("defaults are saved under * and auto slots are sent as auto", async () => {
   await open();
   await act("settings-open", "*").click();
-  await page.locator("[name=ctx]").fill("4096");
+  await page.locator("[data-field=ctx]").fill("4096");
   await page.keyboard.press("Enter");
   await page.getByText("Defaults: context 4,096 per request, auto slots.").waitFor();
   assert.deepEqual((await posted("/api/models/settings"))[0], { model: "*", ctx: 4096, slots: "auto" });
@@ -16,7 +16,7 @@ test("defaults are saved under * and auto slots are sent as auto", async () => {
 test("bad numbers are refused beside the button, and nothing is sent", async () => {
   await open();
   await act("settings-open", SMALL).click();
-  await page.locator("[name=ctx]").fill("12k");
+  await page.locator("[data-field=ctx]").fill("12k");
   await act("settings-save", SMALL).click();
   await page.locator("tr.editor .note.error", { hasText: "whole number from 512 to 262144" }).waitFor();
   assert.deepEqual(await posted("/api/models/settings"), []);
@@ -49,7 +49,7 @@ test("no sideways scroll, visible focus and readable text, light and dark, live 
     await open(view, width, colour);
     if (view === "history") await page.locator(".line").first().waitFor();
     if (view === "now") { await act("settings-open", WRITER).click(); await act("profile-check").click(); await page.locator("#check").waitFor(); }
-    if (view === "tools") { await page.locator("[name=probe-prompt]").fill("x"); await act("probe").click(); await page.locator("#probe-result").waitFor(); await act("fit").click(); await page.locator(".answer[data-verdict]").waitFor(); }
+    if (view === "tools") { await page.locator("[data-field=prompt]").fill("x"); await act("probe").click(); await page.locator("#probe-result").waitFor(); await act("fit").click(); await page.locator(".answer[data-verdict]").waitFor(); }
     const where = `${view} ${width} ${colour}`;
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "sideways scroll: " + where);
     assert.deepEqual(await page.evaluate(faint), [], where);
