@@ -1,4 +1,4 @@
-//! Setting up a profile and checking it: the first thing the old page offered.
+//! Setting up a profile and checking it.
 use crate::{app::*, fmt, parts::*, top::answer_note, words};
 use dash_types::*;
 use leptos::{prelude::*, task::spawn_local};

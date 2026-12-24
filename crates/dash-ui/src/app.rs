@@ -36,7 +36,7 @@ impl Screen {
         (Screen::Log, "log", "Log"),
     ];
 
-    /// The addresses of the views before the redesign still lead somewhere.
+    /// `calls` and `history` are older addresses that people may have kept.
     pub fn from_hash(hash: &str) -> Screen {
         match hash.trim_start_matches('#') {
             "calls" | "history" => Screen::Performance,
@@ -229,6 +229,8 @@ impl App {
         self,
         f: impl Fn(&State) -> T + Send + Sync + 'static,
     ) -> Memo<T> {
+        // Boxed, so that a memo is compiled once for each kind of answer and not for each question.
+        let f: Box<dyn Fn(&State) -> T + Send + Sync> = Box::new(f);
         Memo::new(move |_| {
             self.state.with(|s| match s {
                 Some(s) => f(s),
