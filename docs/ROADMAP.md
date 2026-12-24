@@ -10,10 +10,10 @@
 
 | Stage | Theme | Exit (requirement IDs) | Milestones | Now |
 |---|---|---|---|---|
-| **R0 Same as today** | The Rust program replaces the Python one | BASE-01–03, PORT-01–04 | M1, M2 | in work |
-| **R1 Trustworthy** | True numbers, many projects, safe overnight | DATA-01–05, PROJ-01–06, NIGHT-01–04 | M3, M4, M5 | — |
-| **R2 Complete** | New page, diagnosis, speed, engines, lab | PAGE-01–04, DIAG-01–06, ENG-01–02, LAB-01 | M6, M7, M8 | — |
-| **1.0 Proven** | Shown to work on the user's PC | every P0; DOC-01 | M10, M9 | — |
+| **R0 Same as today** | The Rust program replaces the Python one | BASE-01–03, PORT-01–04 | M1, M2 | done |
+| **R1 Trustworthy** | True numbers, many projects, safe overnight | DATA-01–05, PROJ-01–06, NIGHT-01–04 | M3, M4, M5 | done |
+| **R2 Complete** | New page, diagnosis, speed, engines, lab | PAGE-01–04, DIAG-01–06, ENG-01–02, LAB-01 | M6, M7, M8 | done |
+| **1.0 Proven** | Shown to work on the user's PC | every P0; DOC-01 | M10, M9 | in work: M10 |
 
 ## Milestones
 
@@ -36,41 +36,41 @@
 
 | ID | P | Status | Where | Note |
 |---|---|---|---|---|
-| BASE-01 | P0 | Planned | M1 | the whole test suite runs with no GPU and no Windows |
-| BASE-02 | P0 | Planned | M1 | `fake-llama` behaves like b9524 and b13681 for what we read |
-| BASE-03 | P0 | Planned | M1 | GitHub checks on Windows and Linux, with a ready `.exe` |
-| PORT-01 | P0 | Planned | M2 | start, stop, adopt, load, unload, settings, rescan, watched servers |
-| PORT-02 | P0 | Planned | M2 | the old page and every old API path work unchanged |
-| PORT-03 | P0 | Planned | M2 | Stop finishes within 5 s during a stuck setup |
-| PORT-04 | P0 | Planned | M2 | models outlive the dashboard, and are adopted when it returns |
-| DATA-01 | P0 | Planned | M3 | 100 mixed calls give 100 correct rows, with reused tokens |
-| DATA-02 | P0 | Planned | M3 | rejected and failed calls are shown with the reason, within 2 s |
-| DATA-03 | P0 | Planned | M3 | reading, generating, idle and not answering are separate states |
-| DATA-04 | P0 | Planned | M3 | calls made while the dashboard was closed are caught up, once each |
-| DATA-05 | P0 | Planned | M3 | data age is shown; stored in SQLite; logs stay under a set size |
-| PROJ-01 | P0 | Planned | M4 | a project is one TOML file; adding one needs no code |
-| PROJ-02 | P0 | Planned | M4 | one project holds the card at a time, with a queue and expiry |
-| PROJ-03 | P0 | Planned | M4 | a project not allowed to run unattended waits for the Allow button |
-| PROJ-04 | P0 | Planned | M4 | the user's buttons outrank a project, after a confirm |
-| PROJ-05 | P0 | Planned | M4 | fit estimate before loading, using `llama-fit-params` |
-| PROJ-06 | P0 | Planned | M4 | "ready" includes a real test generation |
-| NIGHT-01 | P0 | Planned | M5 | crash recovery: off unless turned on, at most 3 tries |
-| NIGHT-02 | P0 | Planned | M5 | Windows is kept awake only while a run is active |
-| NIGHT-03 | P0 | Planned | M5 | warnings for a watched server starting and for memory spill |
-| NIGHT-04 | P0 | Planned | M5 | a report for each run and project |
-| PAGE-01 | P0 | Planned | M6 | every old button works on the new page |
-| PAGE-02 | P0 | Planned | M6 | usable at phone width and by keyboard |
-| PAGE-03 | P0 | Planned | M6 | charts, percent of the speed limit, compare two runs |
-| PAGE-04 | P0 | Planned | M6 | the user's redesign (pull request 1) is the design of the page, with its features |
-| DIAG-01 | P0 | Planned | M7 | findings: problem, evidence, suggested fix |
-| DIAG-02 | P0 | Planned | M7 | probe showing uncertainty word by word |
-| DIAG-03 | P0 | Planned | M7 | speed test, one setting at a time, that can recommend "no change" |
-| DIAG-04 | P0 | Planned | M7 | prompt reuse report for each project |
-| DIAG-05 | P0 | Planned | M7 | gateway: exact project, roles, true first-token time |
-| DIAG-06 | P1 | Planned | M7 | draft acceptance for projects that use drafting |
-| ENG-01 | P0 | Planned | M8 | several llama.cpp builds side by side, chosen by project |
-| ENG-02 | P0 | Planned | M8 | b9524 and b13681 both give correct numbers |
-| LAB-01 | P1 | Planned | M8 | attention, entropy and logit lens from GGUF, checked against llama.cpp |
+| BASE-01 | P0 | PASS | M1 | the whole test suite runs with no GPU and no Windows |
+| BASE-02 | P0 | PASS | M1 | `fake-llama` behaves like b9524 and b13681 for what we read |
+| BASE-03 | P0 | PASS | M1 | GitHub checks on Windows and Linux, with a ready `.exe` |
+| PORT-01 | P0 | PASS | M2 | start, stop, adopt, load, unload, settings, rescan, watched servers |
+| PORT-02 | P0 | PASS | M2 | the old page and every old API path work unchanged |
+| PORT-03 | P0 | PASS | M2 | Stop finishes within 5 s during a stuck setup |
+| PORT-04 | P0 | PASS | M2 | models outlive the dashboard, and are adopted when it returns |
+| DATA-01 | P0 | PASS | M3 | 100 mixed calls give 100 correct rows, with reused tokens |
+| DATA-02 | P0 | PASS | M3 | rejected and failed calls are shown with the reason, within 2 s |
+| DATA-03 | P0 | PASS | M3 | reading, generating, idle and not answering are separate states |
+| DATA-04 | P0 | PASS | M3 | calls made while the dashboard was closed are caught up, once each |
+| DATA-05 | P0 | PASS | M3 | data age is shown; stored in SQLite; logs stay under a set size |
+| PROJ-01 | P0 | PASS | M4 | a project is one TOML file; adding one needs no code |
+| PROJ-02 | P0 | PASS | M4 | one project holds the card at a time, with a queue and expiry |
+| PROJ-03 | P0 | PASS | M4 | a project not allowed to run unattended waits for the Allow button |
+| PROJ-04 | P0 | PASS | M4 | the user's buttons outrank a project, after a confirm |
+| PROJ-05 | P0 | PASS | M4 | fit estimate before loading, using `llama-fit-params` |
+| PROJ-06 | P0 | PASS | M4 | "ready" includes a real test generation |
+| NIGHT-01 | P0 | PASS | M5 | crash recovery: off unless turned on, at most 3 tries |
+| NIGHT-02 | P0 | PASS | M5 | Windows is kept awake only while a run is active |
+| NIGHT-03 | P0 | PASS | M5 | warnings for a watched server starting and for memory spill |
+| NIGHT-04 | P0 | PASS | M5 | a report for each run and project |
+| PAGE-01 | P0 | PASS | M6 | every old button works on the new page |
+| PAGE-02 | P0 | PASS | M6 | usable at phone width and by keyboard |
+| PAGE-03 | P0 | PASS | M6 | charts, percent of the speed limit, compare two runs |
+| PAGE-04 | P0 | PASS | M6 | the user's redesign (pull request 1) is the design of the page, with its features |
+| DIAG-01 | P0 | PASS | M7 | findings: problem, evidence, suggested fix |
+| DIAG-02 | P0 | PASS | M7 | probe showing uncertainty word by word |
+| DIAG-03 | P0 | PASS | M7 | speed test, one setting at a time, that can recommend "no change" |
+| DIAG-04 | P0 | PASS | M7 | prompt reuse report for each project |
+| DIAG-05 | P0 | PASS | M7 | gateway: exact project, roles, true first-token time |
+| DIAG-06 | P1 | PASS | M7 | draft acceptance for projects that use drafting |
+| ENG-01 | P0 | PASS | M8 | several llama.cpp builds side by side, chosen by project |
+| ENG-02 | P0 | PASS | M8 | b9524 and b13681 both give correct numbers |
+| LAB-01 | P1 | PASS | M8 | attention, entropy and logit lens from GGUF, checked against llama.cpp |
 | CLEAN-01 | P0 | Planned | M10 | clean up: one way to do each thing, no dead code, clippy with no warnings, a review by someone who did not write it |
 | CLEAN-02 | P0 | Planned | M10 | optimize: measured before and after for idle CPU, memory, page size, start time and history speed; a change that measures no better is taken out |
 | CLEAN-03 | P0 | Planned | M10 | prune: unused files, dependencies, settings and docs gone; `launcher.py` and its tests stay until PC-01 passes |
@@ -98,3 +98,4 @@
 - 2026-12-24: D2 and D3 answered yes. The founder's reading, not the user's words: `auto_restart = true` is set in the Novel Foundry project file, and a project that does not mention it still gets no restarts. `foundry-volume` is a normal profile that loads only when asked for. `allow_unattended` was not asked about and stays off.
 - 2026-12-24: M10 added before the PC run, on the user's words: "Before pc run schedule a code clean up, optimize, and prune". It is numbered 10 but comes before M9, so no other number moves.
 - 2026-12-24: PAGE-04 added on the user's words: "Pull request for new ui went through make sure its integrated with your work". The redesign becomes the design of the 1.0 page (`docs/DESIGN.md`).
+- 2026-12-24: M1 to M8 reached: G1 to G8 each PASS on a counted run between efc6971 and 09e72c5 of this branch, graded by lanes of the independent grader. On a stand-in for llama-server and two real CPU builds; nothing here has run on a graphics card or on the user's PC. M10 starts.
