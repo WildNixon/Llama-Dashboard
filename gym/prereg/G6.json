@@ -12,7 +12,7 @@
  "unit_of_inference": "one named behaviour, driven with inputs the grader chose; it holds when every one of its checks holds. Checks are never averaged",
  "statistic": "units that hold; the headline (percent of units that hold) is only for the chart",
  "min_n": {
-  "units": 15
+  "units": 25
  },
  "bars": [
   {
@@ -90,6 +90,66 @@
    "p": "P0"
   },
   {
+   "id": "G6-TABS",
+   "req": "PAGE-04",
+   "what": "every tab opens its view and marks itself; #now, #calls and #history open their new homes; one place for Start and Stop",
+   "p": "P0"
+  },
+  {
+   "id": "G6-HEADLINES",
+   "req": "PAGE-04",
+   "what": "the four headline figures, and the card's load and heat, are those of a planted state",
+   "p": "P0"
+  },
+  {
+   "id": "G6-CONTEXT-BAR",
+   "req": "PAGE-04",
+   "what": "reused, new, written and free add up to the slot's context, in the label and in the widths; a reading slot shows no speed of 0; the call's settings",
+   "p": "P0"
+  },
+  {
+   "id": "G6-FIND",
+   "req": "PAGE-04",
+   "what": "model search and the Loaded and Vision filters, alone and together; typed text survives a button",
+   "p": "P0"
+  },
+  {
+   "id": "G6-FIT-PANEL",
+   "req": "PAGE-04",
+   "what": "the settings panel tells before saving whether a changed context or slot count fits; settings-reset",
+   "p": "P0"
+  },
+  {
+   "id": "G6-ADVICE",
+   "req": "PAGE-04",
+   "what": "the notice about waiting requests, its button to that model's settings, and its dismissal",
+   "p": "P0"
+  },
+  {
+   "id": "G6-TIMELINE",
+   "req": "PAGE-04",
+   "what": "the slot timeline draws planted reading, writing and waiting at their times",
+   "p": "P0"
+  },
+  {
+   "id": "G6-TILES",
+   "req": "PAGE-04",
+   "what": "reading time, reuse, most context used and drafts accepted, against the ledger",
+   "p": "P0"
+  },
+  {
+   "id": "G6-LOG",
+   "req": "PAGE-04",
+   "what": "the log's filters, search and Follow, and what the dashboard did",
+   "p": "P0"
+  },
+  {
+   "id": "G6-LIVE",
+   "req": "PAGE-04",
+   "what": "the live data of docs/API.md under a known load: history lists, slot phases and settings, waits, peak, cached tokens, events",
+   "p": "P0"
+  },
+  {
    "id": "G6-HISTORY",
    "req": "PAGE-03",
    "what": "/api/history gives stored values, null for empty buckets, and every named metric",
@@ -117,7 +177,8 @@
  "live_controls": [
   "dead-control",
   "grey-on-white",
-  "a-line-over-the-gap"
+  "a-line-over-the-gap",
+  "another-sum"
  ],
  "controls": [
   {
@@ -128,6 +189,11 @@
   {
    "name": "grey-on-white",
    "expect": "a planted #999 text on white must be found by the same contrast function",
+   "void_if": "it holds, or did not run though no unit failed"
+  },
+  {
+   "name": "another-sum",
+   "expect": "a part of 2000 tokens, which nobody planted, must not be found among the widths",
    "void_if": "it holds, or did not run though no unit failed"
   },
   {
@@ -162,7 +228,7 @@
  ],
  "contract": {
   "path": "gym/contracts/G6-artifacts.md",
-  "sha256": "7dffae167b2da07aae1508af8053ff9fde283c415fe16c51c9ed8d3a10844269"
+  "sha256": "b35d5e03ca2db42866c674fb2440b110091debc06d7b8ff5b01adc695d828d10"
  },
  "constants_pinned_in_code": [
   "PHONE = 390 px",
@@ -202,6 +268,15 @@
    "before_data": "gym/series/G6.json held no point: no counted data existed",
    "reason": "first dry runs on the real program; each point is the lane's own mistake, found from the outside",
    "what": "upright ticks of an axis are no part of a curve; grader g6-v5. No bar moved"
+  },
+  {
+   "id": "A5",
+   "at": "2026-12-24T05:54:17+00:00",
+   "by": "independent grader session",
+   "before_data": "gym/series/G6.json held no point: no counted data existed",
+   "reason": "the contract's amendment 2: the user's redesign is the design of the page",
+   "what": "contract pinned again; ten units for PAGE-04 added; the six new views are used everywhere; Allow and Deny are looked for on every tab; stored charts are judged over 24 hours; min_n is 25; grader g6-v6. No bar moved",
+   "contract_sha256_before": "7dffae167b2da07aae1508af8053ff9fde283c415fe16c51c9ed8d3a10844269"
   }
  ]
 }

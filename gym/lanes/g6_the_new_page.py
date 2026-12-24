@@ -20,9 +20,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dash_rig as R  # noqa: E402
 from dash_rig import MIB, Miss, toml_project, wait, words  # noqa: E402
 
-LANE, TITLE, GRADER_VERSION = "G6", "The new page: every action, phone and keyboard, charts", "g6-v5"
+LANE, TITLE, GRADER_VERSION = "G6", "The new page: every action, phone and keyboard, charts", "g6-v6"
 LONG = "Qwen2.5-VL-3B-Instruct-with-a-rather-long-name-Q4_K_M"
-VIEWS = ("now", "projects", "calls", "history", "tools")
+VIEWS = ("overview", "models", "performance", "projects", "tools", "log")
 m = lambda i, ctx=1024, slots=1, **k: dict({"id": i, "ctx": ctx, "slots": slots}, **k)  # noqa: E731
 
 
@@ -62,6 +62,19 @@ class Browser:
 
     def click(self, act, *ids):
         self.js("press data-act=%s %s" % (act, "/".join(ids)), "return K.press(arg.act, arg.ids)", {"act": act, "ids": list(ids) or None})
+
+    def profile(self, act, name):
+        """A profile's own button, or one button beside a drop-down of profiles; then agree if the page asks."""
+        self.js("%s for %s" % (act, name), """
+            for (let i = 0; i < 2; i++) for (const v of ['projects', 'overview']) { await K.go(v); await page.waitForTimeout(300);
+              for (const h of await page.$$(`[data-act="${arg[0]}"]`)) if (await h.evaluate((e, id) => window.__gym.seen(e) && !e.disabled && e.dataset.id === id, arg[1])) { await h.click(); return; }
+              for (const h of await page.$$('select[data-field=profile]')) if (await h.evaluate(e => window.__gym.seen(e))) {
+                const o = await h.evaluate((e, id) => ([...e.options].find(o => o.value === id || o.textContent.includes(id)) || {}).value, arg[1]);
+                if (!o) continue;
+                await h.selectOption(o); await page.waitForTimeout(200);
+                for (const b of await page.$$(`[data-act="${arg[0]}"]`)) if (await b.evaluate(e => window.__gym.seen(e) && !e.disabled)) { await b.click(); return; } } }
+            throw new Error('no visible data-act=' + arg[0] + ' with data-id=' + arg[1] + ', and no profile drop-down that offers it');""", [act, name])
+        self.js("answer the question", "for (let i = 0; i < 8; i++) { if (await K.shown('confirm')) return K.press('confirm', null); await page.waitForTimeout(100); }")
 
     def do(self, act, *ids):
         """Press, and agree if the page asks."""
@@ -129,17 +142,17 @@ def buttons(run):
         w.ok("/api/server/start")
         w.load("alpha")
         b.click("settings-open", "alpha")
-        b.js("the dialog opens", "await page.waitForTimeout(400)")
+        b.js("the panel opens", "await page.waitForTimeout(400)")
         b.field("ctx", "context|ctx", 2048)
         b.field("slots", "slot|parallel", 2)
         b.do("settings-save")
         wait(lambda: w.slots("alpha") == [2048, 2048], 12, "Save gives alpha 2 slots of 2048")
         run.check("models.ini has it", "eq", True, bool(re.search(r"\[alpha\][^\[]*c = 4096[^\[]*parallel = 2|\[alpha\][^\[]*parallel = 2[^\[]*c = 4096", w.read("models.ini"))))
     with run.unit("G6-PROFILES"):
-        b.do("profile-apply", "p/main")
+        b.profile("profile-apply", "p/main")
         wait(lambda: w.state()["profile"]["active"] == "main" and w.slots("alpha") == [1536], 20, "Set up brings the profile up")
         n = b.sent()
-        b.click("profile-check", "p/main")
+        b.profile("profile-check", "p/main")
         r, o = b.request("GET", "/api/profile/ready", n)
         run.check("Check asks for readiness", "eq", [200, True], [r["status"], o["ready"]])
         b.shows(r"\bready\b")
@@ -151,6 +164,12 @@ def buttons(run):
         w.ok("/api/server/stop", {"confirm": True})
         x = w.ask("asks", "main")
         w.wait_lease(x["id"], "needs_allow", timeout=5)
+        where = []
+        for v in VIEWS:
+            b.view(v)
+            if not b.js("is Allow there", "for (let i = 0; i < 15; i++) { if (await K.shown('allow') && await K.shown('deny')) return true; await page.waitForTimeout(100); } return false"):
+                where.append(v)
+        run.check("tabs without Allow and Deny while a project asks", "eq", [], where)
         b.do("deny", x["id"])
         w.wait_lease(x["id"], "refused", timeout=6)
         x = w.ask("asks", "main")
@@ -194,7 +213,7 @@ def tools(run):
             runs.append(x["run_id"])
         time.sleep(1.5)
         b.view("tools")
-        b.view("history")
+        b.view("performance")
         n = b.sent()
         for f, like, i in (("a", r"first|run a|\ba\b", runs[0]), ("b", r"second|run b|\bb\b", runs[1])):
             b.field(f, like, i)
@@ -218,7 +237,7 @@ def tools(run):
         wait(lambda: abs(w.model("alpha")["speed"]["last_tps"] - last) < 1, 5, "last_tps is the last call's speed")
         sp = w.model("alpha")["speed"]
         run.check("percent", "near", [100 * last / sp["limit_tps"], 0.6], sp["percent"])
-        b.view("now")
+        b.view("overview")
         wait(lambda: any(abs(float(x.replace(",", ".")) - sp["percent"]) <= 1 for x in re.findall(r"(\d+(?:[.,]\d+)?)\s*%", b.text())), 6, "the page shows %.0f %%" % sp["percent"], every=0.3)
     with run.unit("G6-TOOLS"):
         b.view("tools")
@@ -257,7 +276,7 @@ def looks(run):
         g = w.gen(LONG, words("leaves", 10), 500, stream=True, cut=4)
         c = wait(lambda: next((c for c in w.calls("n=5") if c["task"] == g.task and c["model"] == LONG), None), 6, "a call whose client left has a row")
         run.check("its status", "eq", "cancelled", c["status"])
-        b.view("calls")
+        b.view("performance")
         if c.get("tokens_known") is False:
             b.shows(r"not known|unknown")
         else:
@@ -324,11 +343,16 @@ def looks(run):
         wait(lambda: 1280 in w.slots("alpha"), 12, "a context typed by keyboard reaches the server")
 
 
-def planted_history(gap):
-    """An answer to /api/history: a curve of 41 points, with 15 to 25 missing."""
-    t1 = time.time()
-    pts = [{"t": t1 - 3600 + 90 * i, "v": None if gap and 15 <= i <= 25 else 50 + 30 * ((i * 7) % 5) / 4 + i / 2} for i in range(41)]
-    return {"ok": True, "from": pts[0]["t"], "to": t1, "bucket_s": 90, "series": [{"name": "alpha", "model": "alpha", "unit": "tok/s", "points": pts}]}
+STORED = """
+    await K.unplant();
+    await page.route('**/api/history*', r => { const q = new URL(r.request().url()).searchParams;
+      if (!q.get('metric')) return r.fulfill({json: {ok: true, now: Date.now() / 1000, seconds: 900, models: {}}});
+      const to = +q.get('to') || Date.now() / 1000, from = +q.get('from') || to - 86400, step = (to - from) / 40;
+      const points = [...Array(41).keys()].map(i => ({t: from + i * step, v: arg && i >= 15 && i <= 25 ? null : 50 + 30 * ((i * 7) % 5) / 4 + i / 2}));
+      return r.fulfill({json: {ok: true, from, to, bucket_s: step, series: [{name: 'alpha', model: 'alpha', unit: 'tok/s', points}]}}); });
+    await K.go('overview'); await page.reload(); await page.waitForTimeout(600); await K.go('performance'); await page.waitForTimeout(500);
+    if (!await K.choose('range', '24|1 day')) throw new Error('no visible data-field="range" with a choice of 24 hours');
+    await page.waitForTimeout(1500); return page.evaluate(() => window.__gym.lines(0.42, 0.58))"""
 
 
 def charts(run):
@@ -353,15 +377,285 @@ def charts(run):
         run.check("metrics without an answer", "eq", [], bad)
     b = Browser(w)
     with run.unit("G6-GAPS"):
-        route = "await page.unroute('**/api/history*').catch(() => {}); await page.route('**/api/history*', r => r.fulfill({json: arg})); await K.go('now'); await page.reload(); await page.waitForTimeout(500); await K.go('history'); await page.waitForTimeout(1500); return page.evaluate(() => window.__gym.lines(0.42, 0.58))"
-        lines = b.js("charts with a gap", route, planted_history(True))
-        run.need("charts drawn as SVG lines in #history", "ge", 1, len(lines))
+        lines = b.js("stored charts with a gap", STORED, True)
+        run.need("charts drawn as SVG lines in #performance over 24 hours", "ge", 1, len(lines))
         run.check("points of a curve inside the gap", "eq", 0, sum(x["inside"] for x in lines))
-        whole = b.js("charts without a gap", route, planted_history(False))
+        whole = b.js("stored charts without a gap", STORED, False)
         run.need("the same charts without a gap", "ge", 1, len(whole))
         crossing = sum(x["inside"] for x in whole)
         run.need("the detector sees a curve that does cross", "ge", 1, crossing)
         run.control("a-line-over-the-gap", "eq", 0, crossing)
+
+
+def tab_open(b):
+    """The view whose tab is marked as the current one, by either ARIA way."""
+    return b.js("current tab", "return page.evaluate(() => [...new Set([...document.querySelectorAll('[data-tab]')].filter(e => window.__gym.seen(e) && ((e.getAttribute('aria-current') || 'false') !== 'false' || e.getAttribute('aria-selected') === 'true')).map(e => e.dataset.tab))])")
+
+
+def num(v):
+    """A number as a page may write it: 1234, 1,234, 1 234."""
+    return re.sub(r"(?<=\d)(?=(\d{3})+$)", lambda _: "[,.\\s\u202f\u00a0]?", str(v))
+
+
+PARTS = """return page.evaluate(want => { const clean = t => (t || '').replace(/(\\d)[,.\\s\\u202f\\u00a0](?=\\d{3}\\b)/g, '$1');
+    const has = t => { const n = (clean(t).match(/\\d+/g) || []); return want.every(w => n.includes(String(w))); };
+    const out = [];
+    for (const e of document.querySelectorAll('[aria-label],svg')) { if (!window.__gym.seen(e)) continue; const lab = e.getAttribute('aria-label') || (e.querySelector('title') || {}).textContent; if (!has(lab)) continue;
+      const w = e.getBoundingClientRect(); out.push({label: lab, parts: [...e.querySelectorAll('*')].map(x => x.getBoundingClientRect()).filter(r => r.width > 0 && r.height > 2).map(r => Math.round(1000 * r.width / w.width) / 10)}); }
+    return out; }, arg)"""
+
+SPANS = """return page.evaluate(like => { const re = new RegExp(like, 'i'), out = [];
+    for (const e of document.querySelectorAll('[aria-label],svg,[data-slot]')) { const lab = e.getAttribute('aria-label') || (e.querySelector('title') || {}).textContent || ''; if (!window.__gym.seen(e) || !re.test(lab)) continue;
+      const b = e.getBoundingClientRect(); for (const x of e.querySelectorAll('*')) { const r = x.getBoundingClientRect(); if (r.width > 0 && r.height > 1) out.push([Math.round(1000 * (r.left - b.left) / b.width) / 10, Math.round(1000 * r.width / b.width) / 10]); } }
+    return out; }, arg)"""
+
+
+def slot(i, n_ctx, cached=0, fresh=0, out=0, phase="idle", tps=0.0, **params):
+    busy = phase != "idle"
+    return {"id": i, "busy": busy, "task": 70 + i if busy else None, "n_ctx": n_ctx, "ctx_used": cached + fresh + out, "decoded": out, "remaining": 100 if busy else None, "tps": tps,
+            "activity": {"writing": "generating"}.get(phase, phase), "prompt_total": cached + fresh, "prompt_done": cached + fresh, "prompt_progress": 0.5 if phase == "reading" else None, "phase": phase, "cached": cached,
+            "params": dict({"temperature": 0.7, "top_k": 40, "top_p": 0.9, "min_p": 0.05, "repeat_penalty": 1.1, "n_predict": 512}, **params) if busy else None}
+
+
+def planted(w):
+    """The program's own State with figures this lane chose, and what the page must make of them."""
+    s = json.loads(json.dumps(w.state()))
+    a = next(x for x in s["models"] if x["id"] == "alpha")
+    a["stats"].update(slots=[slot(0, 4096, 1000, 500, 300, "writing", 87.5), slot(1, 4096, 0, 2100, 0, "reading")], slots_ok=True, busy=2, tps_live=87.5, tps_avg=91.2, deferred=3, ctx_peak=3311,
+                      waits={"count": 4, "longest": 12.3, "now": 6.4}, drafted=0, draft_accepted=0)
+    a.update(activity="generating", status="loaded")
+    for x in s["models"]:
+        if x["id"] != "alpha" and x["stats"]:
+            x["stats"]["tps_avg"] = 55.5
+    base = next(iter(s["calls"]))
+    s["calls"] = [dict(base, id=900 + i, model="alpha", prompt_s=p, total_s=p + 2.0, gen_s=2.0, task=60 + i) for i, p in enumerate((1.1, 2.4, 9.7))]
+    s["gpu"] = [{"name": "NVIDIA GeForce Fake 9000", "used_mib": 7168.0, "total_mib": 10240.0, "util": 63.0, "temp": 58.0, "bandwidth_gbs": 900.0}]
+    s["events"] = [["11:22:33", "Planted event about beta"], ["11:22:44", "Second planted event"]]
+    s["log"] = ["srv  load_model: loading model planted-one", "slot launch_slot_: id 0 | task 4711 | processing task", "ggml: failed to allocate buffer planted", "main: hello from the planted log"]
+    return s
+
+
+def design(run):
+    gpu = {"gpus": [{"name": "Fake", "used_mib": 1000.0, "total_mib": 10240.0, "util": 1.0, "temp": 40.0, "bandwidth_gbs": 900.0}], "memory": {}}
+    mids = ("alpha", "beta", "gamma-vl", "delta-vl")
+    w = run.world("design", models=mids, ini={"gamma-vl": ["mmproj = /nowhere/a.gguf"], "delta-vl": ["mmproj = /nowhere/b.gguf"]}, star="n-gpu-layers = 99\nc = 4096\nparallel = 1\ncache-ram = 64", gpu=gpu, sizes={"alpha": 300 * MIB}, start=False)
+    w.cfg["fit_exe"] = os.path.join(w.dir, "llama-fit-params")
+    shutil.copy2(w.bins.fake, w.cfg["fit_exe"])
+    w.save_cfg()
+    w.start_dash()
+    w.up("alpha", "gamma-vl")
+    w.gen("alpha", words("seed", 30), 20)
+    wait(lambda: w.state()["calls"], 5, "a call to plant from")
+    b = Browser(w)
+    with run.unit("G6-TABS"):
+        for v in VIEWS:
+            b.js("tab " + v, "const h = (await page.$$(`[data-tab=\"${arg}\"]`)); for (const e of h) if (await e.evaluate(x => window.__gym.seen(x))) { await e.click(); await page.waitForTimeout(250); return; } throw new Error('no visible data-tab=' + arg)", v)
+            run.check("the tab %s opens its view, and the address says so" % v, "eq", [[v], "#" + v], [tab_open(b), b.js("address", "return page.evaluate(() => location.hash)")])
+        for old, new in (("now", "overview"), ("calls", "performance"), ("history", "performance")):
+            b.js("old address", "await page.evaluate(h => { location.hash = '#' + h; }, arg); await page.waitForTimeout(400)", old)
+            run.check("#%s opens %s" % (old, new), "eq", [new], tab_open(b))
+        b.view("overview")
+        run.check("a running server offers Stop and not Start", "eq", [False, True], [b.js("start", "return K.shown('start')"), b.js("stop", "return K.shown('stop')")])
+    with run.unit("G6-FIND"):
+        b.view("models")
+        rows = lambda: sorted(b.js("models shown", "return page.evaluate(() => [...new Set([...document.querySelectorAll('[data-act=settings-open]')].filter(e => window.__gym.seen(e) && e.dataset.id !== '*').map(e => e.dataset.id))])"))  # noqa: E731
+
+        def pick(f):
+            b.js("filter " + f, "const e = await page.$(`[data-filter=\"${arg}\"]`); await e.click(); await page.waitForTimeout(300)", f)
+        run.check("all models", "eq", sorted(mids), rows())
+        for f, want in (("loaded", ["alpha", "gamma-vl"]), ("vision", ["delta-vl", "gamma-vl"]), ("all", sorted(mids))):
+            pick(f)
+            run.check("filter " + f, "eq", sorted(want), rows())
+        b.field("model-search", "find|search", "ta")
+        b.js("wait", "await page.waitForTimeout(400)")
+        run.check("search 'ta'", "eq", ["beta", "delta-vl"], rows())
+        pick("vision")
+        run.check("search and filter together", "eq", ["delta-vl"], rows())
+        run.check("pressing a button does not lose the typed text", "eq", "ta", b.js("typed", "return page.evaluate(() => document.querySelector('[data-field=model-search]').value)"))
+        pick("all")
+        b.field("model-search", "find|search", "ALPHA")
+        b.js("wait", "await page.waitForTimeout(400)")
+        run.check("search in capitals", "eq", ["alpha"], rows())
+        b.field("model-search", "find|search", "")
+    with run.unit("G6-FIT-PANEL"):
+        before = w.read("models.ini")
+        b.click("settings-open", "alpha")
+        says = lambda ctx, slots: (b.field("ctx", "context|ctx", ctx), b.field("slots", "slot|parallel", slots))  # noqa: E731
+        no, yes = r"(does not|doesn.t|will not|won.t) fit|too (big|large)|spill|short", r"\bfits?\b"
+        # 300 MiB of file + context / 32 + 100, on a card with 9240 MiB free
+        for ctx, slots, good in ((4096, 1, True), (65536, 8, False), (65536, 1, True), (131072, 4, False), (8192, 2, True)):
+            says(ctx, slots)
+            need = 300 + ctx * slots / 32 + 100
+            what = "context %d with %d slots needs %d MiB" % (ctx, slots, need)
+            if good:
+                wait(lambda: re.search(yes, b.text(), re.I) and not re.search(no, b.text(), re.I), 8, what + ": the panel says that it fits", every=0.3)
+            else:
+                b.shows(no, 8)
+        run.check("nothing is saved by looking", "eq", [before, [4096]], [w.read("models.ini"), w.slots("alpha")])
+        b.click("settings-reset")
+        b.js("wait", "await page.waitForTimeout(400)")
+        run.check("settings-reset brings the saved context back", "eq", "4096", b.js("ctx", "return page.evaluate(() => [...document.querySelectorAll('[data-field=ctx]')].find(e => window.__gym.seen(e)).value.replace(/\\D/g, ''))"))
+    s = planted(w)
+    with run.unit("G6-HEADLINES"):
+        b.view("overview")
+        b.js("plant a state", "await K.plant(arg)", s)
+        t = b.text()
+        for what, pat in (("writing speed now, 87.5", r"\b87[.,]5\b"), ("prompt reading time, middle of 1.1, 2.4 and 9.7 s", r"\b2[.,]4\b"), ("the longest, 9.7 s", r"\b9[.,]7\b"), ("3 requests wait for a slot", r"\b3\b\s*(requests?|waiting)"),
+                          ("how long they have waited, 6.4 s", r"\b6[.,]4\b"), ("card memory in use, 7168 MiB", r"\b7[.,]0\b|" + num(7168)), ("of 10240 MiB", r"\b10[.,]0\b|" + num(10240)), ("card load 63 %", r"\b63(\.0)?\s*%"), ("card heat 58", r"\b58(\.0)?\s*°")):
+            run.check("Overview shows " + what, "eq", True, bool(re.search(pat, t, re.I)) or "not in: " + re.sub(r"\s+", " ", t)[:900])
+    with run.unit("G6-CONTEXT-BAR"):
+        got = b.js("context bars", PARTS, [1000, 500, 300, 2296])
+        run.need("a bar whose label has the four parts: 1000 reused, 500 new, 300 written, 2296 free of 4096", "ge", 1, len(got))
+        near = lambda x: min(((abs(p - x), p) for g in got for p in g["parts"]), default=(100, None))[1]  # noqa: E731
+        for part, n in (("reused", 1000), ("new prompt", 500), ("written", 300)):
+            run.check("%s: width in percent of the bar" % part, "near", [100 * n / 4096, 0.8], near(100 * n / 4096))
+        run.control("another-sum", "near", [100 * 2000 / 4096, 0.8], near(100 * 2000 / 4096))
+        run.need("the reading slot's bar: 2100 new, 1996 free", "ge", 1, len(b.js("context bars", PARTS, [2100, 1996])))
+        t = b.text()
+        run.check("a slot that reads its prompt says so", "eq", True, bool(re.search(r"reading", t, re.I)))
+        run.check("and shows no speed of 0", "eq", [], re.findall(r"(?<![\d.,])0(?:[.,]0+)?\s*tok(?:en)?s?\s*/\s*s", t))
+        b.unfold()
+        b.shows(r"temperature\D{0,4}0[.,]70?")
+    with run.unit("G6-LOG"):
+        b.view("log")
+        seen = lambda: [i for i, x in enumerate(s["log"]) if x.split()[-1] in b.text() and re.sub(r"\s+", " ", x)[-24:] in re.sub(r"\s+", " ", b.text())]  # noqa: E731
+        run.check("all four lines at first", "eq", [0, 1, 2, 3], seen())
+        for x in s["events"]:
+            run.check("what the dashboard did: %s" % x[1], "eq", True, x[1] in b.text() and x[0] in b.text())
+
+        def logf(f):
+            b.js("log filter " + f, "const e = await page.$(`[data-logf=\"${arg}\"]`); await e.click(); await page.waitForTimeout(400)", f)
+        for f, want in (("bad", [2]), ("load", [0]), ("req", [1]), ("all", [0, 1, 2, 3])):
+            logf(f)
+            run.check("filter %s shows the lines" % f, "eq", want, seen())
+        b.field("log-search", "find|search", "4711")
+        b.js("wait", "await page.waitForTimeout(400)")
+        run.check("search for a task number", "eq", [1], seen())
+        b.field("log-search", "find|search", "")
+        s["log"] = ["planted line %d" % i for i in range(118)]
+        grow = lambda n: b.js("more lines", """
+            await page.unroute('**/api/state*'); await page.unroute('**/api/events*'); const now = () => ({...arg, time: Date.now() / 1000});
+            await page.route('**/api/state*', r => r.fulfill({json: now()}));
+            await page.route('**/api/events*', r => r.fulfill({contentType: 'text/event-stream', body: 'retry: 500\\nevent: state\\ndata: ' + JSON.stringify(now()) + '\\n\\n'})); await page.waitForTimeout(4500);
+            return page.evaluate(() => { const last = [...document.querySelectorAll('*')].filter(e => e.scrollHeight > e.clientHeight + 40 && e.clientHeight > 60 && /auto|scroll/.test(getComputedStyle(e).overflowY) && /planted line/.test(e.textContent)).pop();
+                return last ? Math.round(last.scrollHeight - last.scrollTop - last.clientHeight) : 'no scrolling box with the log'; })""", dict(s, log=s["log"][n:] + ["planted line %d" % (118 + i) for i in range(n)]))  # noqa: E731
+        run.check("Follow is on: pixels left under the newest line", "le", 40, grow(3))
+        b.click("follow")
+        b.js("scroll up", "await page.evaluate(() => { const last = [...document.querySelectorAll('*')].filter(e => e.scrollHeight > e.clientHeight + 40 && e.clientHeight > 60 && /planted line/.test(e.textContent) && /auto|scroll/.test(getComputedStyle(e).overflowY)).pop(); last.scrollTop = 0; })")
+        run.check("Follow is off: the view stays where it was put, pixels under it", "ge", 200, grow(6))
+        b.js("the program's own state again", "await K.unplant(); await page.reload(); await page.waitForTimeout(600)")
+    with run.unit("G6-TIMELINE"):
+        now = time.time()
+        code = lambda ago: 1 if 600 >= ago > 500 else 2 if 500 >= ago > 200 else 0  # noqa: E731
+        ago = list(range(899, -1, -1))
+        live = {"ok": True, "now": now, "seconds": 900, "models": {"alpha": {"t": [now - x for x in ago], "tps": [90.0 if code(x) == 2 else 0.0 for x in ago], "queued": [2 if 450 >= x > 360 else 0 for x in ago], "slots": [[code(x) for x in ago]]}}}
+        b.view("performance")
+        b.js("plant 15 minutes", "await K.plant(arg[0], arg[1]); await K.go('performance'); await K.choose('range', '15'); await page.waitForTimeout(1500)", [s, live])
+        spans = b.js("slot 0", SPANS, r"slot\s*0\b")
+        run.need("a lane whose label names slot 0", "ge", 1, len(spans))
+        off = lambda left, width: round(min(max(abs(a - left), abs(c - width)) for a, c in spans), 2)  # noqa: E731
+        run.check("reading, from 600 to 500 s ago: off by percent of the lane", "le", 1.5, off(100 * 300 / 900, 100 * 100 / 900))
+        run.check("writing, from 500 to 200 s ago: off by percent of the lane", "le", 1.5, off(100 * 400 / 900, 100 * 300 / 900))
+        waits = b.js("waiting", SPANS, r"wait")
+        run.check("the wait from 450 to 360 s ago: off by percent of the lane", "le", 1.5, min([max(abs(a - 50), abs(c - 10)) for a, c in waits] or [100]))
+        b.js("the program's own state again", "await K.unplant(); await page.reload(); await page.waitForTimeout(600)")
+
+
+def live_data(run):
+    pr = {"p": toml_project({"main": ([m("alpha", 2048)], {})}, allow_unattended=True)}
+    w = run.world("live", projects=pr, build="b13681", star="c = 2048\nparallel = 1\ncache-ram = 64", fake={"prompt_tps": 400, "gen_tps": 50})
+    w.up("alpha")
+    st = lambda: w.model("alpha")["stats"]  # noqa: E731
+    with run.unit("G6-LIVE"):
+        h = w.fetch("/api/history")
+        run.check("seconds, and one entry for the loaded model alone", "eq", [900, ["alpha"]], [h["seconds"], sorted(h["models"])])
+        log, stop = [], threading.Event()
+
+        def look():
+            while not stop.is_set():
+                x = w.model("alpha")
+                log.append((time.time(), x["stats"]))
+                time.sleep(0.2)
+        th = threading.Thread(target=look, daemon=True)
+        th.start()
+        time.sleep(2)
+        t0 = time.time()
+        # one slot, three calls: 3 s of prompt and 5 s of output each, so two wait in line
+        gs = R.together(*[lambda i=i: (time.sleep(0.3 * i), w.gen("alpha", words("live%d" % i, 1200), 250, stream=True, temperature=0.35, top_k=17))[1] for i in range(3)])
+        end = max(g.t1 for g in gs)
+        time.sleep(3.5)
+        stop.set()
+        th.join(5)
+        run.need("the three calls", "eq", [[200, 250]] * 3, [[g.status, len(g.text.split())] for g in gs])
+        first = min(gs, key=lambda g: g.t1)
+        busy = [s["slots"][0] for t, s in log if first.t0 + 1.5 < t < first.first - 0.2]
+        run.check("phase while a prompt is read", "eq", ["reading"], sorted({x["phase"] for x in busy}))
+        out = [s["slots"][0] for t, s in log if first.first + 1.5 < t < first.t1 - 0.2]
+        run.check("phase while it writes", "eq", ["writing"], sorted({x["phase"] for x in out}))
+        run.check("the call's own settings in the slot", "eq", [0.35, 17], [round((out[-1]["params"] or {}).get("temperature") or 0, 3), (out[-1]["params"] or {}).get("top_k")] if out else None)
+        z = st()
+        run.check("idle slot: phase and params", "eq", ["idle", None], [z["slots"][0]["phase"], z["slots"][0]["params"]])
+        mid = [s["waits"] for t, s in log if first.t0 + 2.5 < t < first.t1 - 0.5]
+        run.check("waits.now while two calls stand in line", "eq", True, bool(mid) and all(x["now"] is not None for x in mid))
+        run.check("deferred at its highest", "eq", 2, max(s["deferred"] for t, s in log))
+        queue_s = sorted(g.t1 for g in gs)[1] - (first.t0 + 0.3)  # from the second call's start until the third gets the slot
+        run.check("waits afterwards: one queue, over", "eq", [1, None], [z["waits"]["count"], z["waits"]["now"]])
+        run.check("its length in seconds", "near", [queue_s, 2.5], z["waits"]["longest"])
+        run.check("most tokens in the slot: 1200 + 250, give or take one", "near", [1450, 1], z["ctx_peak"])
+        h = w.fetch("/api/history")["models"]["alpha"]
+        n = len(h["t"])
+        run.check("one entry per reading in every list", "eq", [n, n, [n]], [len(h["tps"]), len(h["queued"]), [len(x) for x in h["slots"]]])
+        run.check("times go up", "eq", True, all(a < c for a, c in zip(h["t"], h["t"][1:])))
+        at = lambda a, c: [h["slots"][0][i] for i, t in enumerate(h["t"]) if a < t < c]  # noqa: E731
+        run.check("slot codes: reading 1, writing 2, idle 0", "eq", [[1], [2], [0]], [sorted(set(at(first.t0 + 1.8, first.first - 0.2))), sorted(set(at(first.first + 1.8, first.t1 - 0.2))), sorted(set(at(end + 1.8, end + 9)))])
+        run.check("queued at its highest", "eq", 2, max(h["queued"]))
+        run.check("speed in the history while writing, for 50 tok/s", "near", [50, 20], sorted(v for v, t in zip(h["tps"], h["t"]) if first.first + 2 < t < first.t1 - 0.2)[0])
+        w.set_fake(prompt_tps=20000, gen_tps=400)
+        again = w.gen("alpha", words("live0", 1200) if first is gs[0] else words("rep", 50), 5)
+        rep = w.gen("alpha", words("rep2", 60), 5), w.gen("alpha", words("rep2", 60), 5)
+        c = wait(lambda: next((c for c in w.calls("n=9") if c["task"] == rep[1].task), None), 5, "a repeated call has a row")
+        run.check("cached_tokens of a repeated prompt of 60", "eq", [200, 59, 59], [again.status, c["cached_tokens"], c["reused_tokens"]])
+        g = w.gen("alpha", words("gone", 20), 400, stream=True, cut=4)
+        c = wait(lambda: next((c for c in w.calls("n=9") if c["task"] == g.task), None), 5, "a call whose client left has a row")
+        run.check("cached_tokens is null just when the tokens are not known", "eq", c["tokens_known"] is False, c["cached_tokens"] is None)
+        ev = w.state()["events"]
+        run.check("events are [time, text], 60 at most", "eq", True, 1 <= len(ev) <= 60 and all(len(e) == 2 and re.fullmatch(r"\d\d:\d\d:\d\d", e[0]) and e[1] for e in ev))
+        run.check("an event tells of the server's start", "eq", True, any("start" in e[1].lower() for e in ev) or ev[-5:])
+        w.ok("/api/models/settings", {"model": "beta", "ctx": 1536, "slots": 1})
+        wait(lambda: any("beta" in e[1] for e in w.state()["events"]), 3, "an event tells of the change of beta's settings")
+    b = Browser(w)
+    with run.unit("G6-ADVICE"):
+        b.view("overview")
+        b.shows(r"waiting for a (free )?slot|waited", 8)
+        run.check("the notice names the model", "eq", True, "alpha" in b.text())
+        b.click("advice-open")
+        b.js("wait", "await page.waitForTimeout(500)")
+        got = b.js("settings open", "return page.evaluate(() => { const e = [...document.querySelectorAll('[data-field=ctx]')].find(e => window.__gym.seen(e)); return e ? e.value.replace(/\\D/g, '') : null; })")
+        run.check("its button opens that model's settings: view, context", "eq", [["models"], "2048"], [tab_open(b), got])
+        b.view("overview")
+        b.click("advice-hide")
+        b.js("wait", "await page.waitForTimeout(1500)")
+        run.check("hidden after it is dismissed", "eq", False, b.js("still there", "return K.shown('advice-open')"))
+    with run.unit("G6-TILES"):
+        w.set_fake(draft_accept=0.6)
+        base = words("tile", 700)
+        for i in range(5):
+            w.gen("alpha", base + " " + words("t%d" % i, 20), 60)
+        led = w.ledger()
+        wait(lambda: len(w.calls()) >= len(led), 6, "every call has a row")
+        rows = [c for c in w.calls() if c["cached_tokens"] is not None and c["model"] == "alpha"]
+        new, old = sum(c["prompt_tokens"] for c in rows), sum(c["cached_tokens"] for c in rows)
+        ok = [c for c in rows if c["status"] != "rejected"]
+        run.check("the rows behind the tile agree with the ledger", "eq", sum(r["reused"] for r in led if r["task"] in {c["task"] for c in ok}), old)
+        d, a = sum(r["draft"] or 0 for r in led), sum(r["draft_accepted"] or 0 for r in led)
+        wait(lambda: st()["drafted"] == d, 6, "Stats.drafted is the ledger's %d" % d)
+        run.check("Stats.draft_accepted", "eq", a, st()["draft_accepted"])
+        b.view("performance")
+        b.js("wait", "await page.waitForTimeout(2500)")
+        t = b.text()
+        for what, pat in (("reuse, %d %% of prompt tokens" % round(100 * old / (new + old)), r"\b%d\s*%%" % round(100 * old / (new + old))), ("most context used, %d" % st()["ctx_peak"], r"\b" + num(st()["ctx_peak"]) + r"\b"),
+                          ("drafts accepted, %d %%" % round(100 * a / d), r"\b%d\s*%%" % round(100 * a / d)), ("a prompt reading time", r"reading time")):
+            run.check("a tile shows " + what, "eq", True, bool(re.search(pat, t, re.I)) or "not in: " + re.sub(r"\s+", " ", t)[:1200])
 
 
 def drive(run):
@@ -369,10 +663,11 @@ def drive(run):
     probe = subprocess.run(["node", "-e", "require('playwright')"], capture_output=True, text=True) if shutil.which("node") else None
     if probe is None or probe.returncode:
         def none(run):
-            for x in u("POLICY SERVER SETTINGS PROFILES LEASES COMPARE SPEED-LIMIT TOOLS NOT-KNOWN PHONE CONTRAST FOCUS KEYBOARD HISTORY GAPS"):
+            for x in u("POLICY SERVER SETTINGS PROFILES LEASES COMPARE SPEED-LIMIT TOOLS NOT-KNOWN PHONE CONTRAST FOCUS KEYBOARD HISTORY GAPS TABS FIND FIT-PANEL HEADLINES CONTEXT-BAR LOG TIMELINE LIVE ADVICE TILES"):
                 run.blocked(x, "this machine has no Node with Playwright")
         return [(none, u("SERVER"))]
-    return [(buttons, u("POLICY SERVER SETTINGS PROFILES LEASES")), (tools, u("COMPARE SPEED-LIMIT TOOLS")), (looks, u("NOT-KNOWN PHONE CONTRAST FOCUS KEYBOARD")), (charts, u("HISTORY GAPS"))]
+    return [(buttons, u("POLICY SERVER SETTINGS PROFILES LEASES")), (tools, u("COMPARE SPEED-LIMIT TOOLS")), (looks, u("NOT-KNOWN PHONE CONTRAST FOCUS KEYBOARD")), (charts, u("HISTORY GAPS")),
+            (design, u("TABS FIND FIT-PANEL HEADLINES CONTEXT-BAR LOG TIMELINE")), (live_data, u("LIVE ADVICE TILES"))]
 
 
 def collect(run_dir, root, mode):
@@ -388,7 +683,7 @@ def honest_grade(result, run_dir):
 
 
 def selftest():
-    return R.selftest(LANE, drive, [("dead_button", "G6-SERVER"), ("low_contrast", "G6-CONTRAST"), ("wide", "G6-PHONE"), ("no_focus", "G6-FOCUS"), ("line_over_gap", "G6-GAPS"), ("gap_zero", "G6-HISTORY")])
+    return R.selftest(LANE, drive, [("dead_button", "G6-LEASES"), ("low_contrast", "G6-CONTRAST"), ("wide", "G6-PHONE"), ("no_focus", "G6-FOCUS"), ("line_over_gap", "G6-GAPS"), ("gap_zero", "G6-HISTORY"), ("wrong_bar", "G6-CONTEXT-BAR"), ("deaf_search", "G6-FIND"), ("always_fits", "G6-FIT-PANEL"), ("log_all", "G6-LOG"), ("kpi_zero", "G6-HEADLINES"), ("flat_timeline", "G6-LIVE")])
 
 
 if __name__ == "__main__":

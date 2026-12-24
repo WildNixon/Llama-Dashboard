@@ -54,7 +54,7 @@ const inPage = () => {
   };
 };
 
-const VIEWS = ['now', 'projects', 'calls', 'history', 'tools'];
+const VIEWS = ['overview', 'models', 'performance', 'projects', 'tools', 'log'];
 (async () => {
   const browser = await chromium.launch();
   const context = await browser.newContext({viewport: {width: 1200, height: 900}});
@@ -101,6 +101,26 @@ const VIEWS = ['now', 'projects', 'calls', 'history', 'tools'];
         if (v === null) return false; await e.selectOption(v);
       } else await e.fill(String(value));
       return true;
+    },
+    // Give the page a State of our own (and a live history), fresh at every read, in place of the program's.
+    async plant(state, live) {
+      await K.unplant();
+      const now = () => ({...state, time: Date.now() / 1000});
+      await page.route('**/api/state*', r => r.fulfill({json: now()}));
+      await page.route('**/api/events*', r => r.fulfill({contentType: 'text/event-stream', body: 'retry: 500\nevent: state\ndata: ' + JSON.stringify(now()) + '\n\n'}));
+      if (live) await page.route('**/api/history*', r => r.request().url().includes('metric=') ? r.continue() : r.fulfill({json: {...live, now: Date.now() / 1000}}));
+      const v = K.view || 'overview'; await page.reload(); await page.waitForTimeout(900); await K.go(v); await page.waitForTimeout(700);
+    },
+    async unplant() { await page.unrouteAll({behavior: 'ignoreErrors'}); },
+    // Choose in a data-field that is a drop-down or a row of buttons, by a piece of its text.
+    async choose(name, like) {
+      const re = new RegExp(like, 'i');
+      for (const h of await page.$$(`[data-field="${name}"], [data-field="${name}"] button, button[data-${name}]`)) {
+        if (!await h.evaluate(e => window.__gym.seen(e))) continue;
+        const t = await h.evaluate(e => e.tagName === 'SELECT' ? [...e.options].map(o => [o.value, o.textContent.trim()]) : e.tagName === 'BUTTON' || e.type === 'radio' ? (window.__gym.label(e) + ' ' + e.textContent).trim() : null);
+        if (Array.isArray(t)) { const o = t.find(o => re.test(o[1])); if (o) { await h.selectOption(o[0]); return true; } } else if (t && re.test(t)) { await h.click(); return true; }
+      }
+      return false;
     },
     async tabTo(test, arg, max = 200) { for (let i = 0; i < max; i++) { await page.keyboard.press('Tab'); if (await page.evaluate(`((e, a) => !!e && !!(${test}))(document.activeElement, ${JSON.stringify(arg === undefined ? null : arg)})`)) return true; } return false; }};
   console.log(JSON.stringify({value: 'ready'}));

@@ -18,16 +18,16 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dash_rig as R  # noqa: E402
 from dash_rig import call, together, wait, words  # noqa: E402
 
-LANE, TITLE, GRADER_VERSION = "G2", "Same as today, in Rust: old paths, quick Stop, models outlive the dashboard", "g2-v1"
+LANE, TITLE, GRADER_VERSION = "G2", "Same as today, in Rust: old paths, quick Stop, models outlive the dashboard", "g2-v2"
 
 OLD = {  # every field launcher.py gives, by place
-    "": "ok ready time server models gpu watched log profile calls defaults",
+    "": "ok ready time server models gpu watched log profile calls defaults events",
     "server": "phase pid port responsive uptime message models_max exe url children",
-    "model": "id path size status exit_code missing ctx slots_conf vision stats",
-    "stats": "slots slots_ok tps_live busy tps_avg prompt_tps_avg tokens_out tokens_in deferred",
-    "slot": "id busy task n_ctx ctx_used decoded remaining tps",
+    "model": "id path size status exit_code missing ctx slots_conf vision stats memory",
+    "stats": "slots slots_ok tps_live busy tps_avg prompt_tps_avg tokens_out tokens_in deferred waits ctx_peak busy_per_decode drafted draft_accepted",
+    "slot": "id busy task n_ctx ctx_used decoded remaining tps phase cached params",
     "watched": "port name up llama model pid stats note", "profile": "names active applying check",
-    "call": "time ts model profile prompt_tokens prompt_s out_tokens gen_s total_s gen_tps"}
+    "call": "time ts model profile prompt_tokens prompt_s out_tokens gen_s total_s gen_tps cached_tokens"}
 OLD = {k: v.split() for k, v in OLD.items()}
 
 
@@ -138,6 +138,8 @@ def basics(run):
         run.check("old fields that are missing from /api/state", "eq", [], bad)
         run.check("port, url, exe, models_max", "eq", [w.rport, w.router, w.bins.fake, 2], [s["server"][k] for k in ("port", "url", "exe", "models_max")])
         run.check("the log's tail is there, 120 lines at most", "eq", True, 1 <= len(s["log"]) <= 120)
+        h = w.fetch("/api/history")
+        run.check("/api/history without a metric, as /classic asks", "eq", [900, ["alpha"]], [h["seconds"], sorted(h["models"])])
         cs = w.fetch("/api/calls")["calls"]
         run.check("/api/calls holds the two calls, oldest first", "eq", [600, 300], [c["out_tokens"] for c in cs])
         run.check("/api/calls?n=1", "eq", [300], [c["out_tokens"] for c in w.calls("n=1")])

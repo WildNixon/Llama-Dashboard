@@ -32,7 +32,7 @@ paths = ["gym/lanes/g4_projects_leases_and_fit.py", "gym/prereg/G4.json", "gym/c
 paths = ["gym/lanes/g5_overnight.py", "gym/prereg/G5.json", "gym/contracts/G5-artifacts.md"]
 
 [lanes.G6]
-paths = ["gym/lanes/g6_the_new_page.py", "gym/prereg/G6.json", "gym/contracts/G6-artifacts.md", "gym/lanes/page_driver.js"]
+paths = ["gym/lanes/g6_the_new_page.py", "gym/prereg/G6.json", "gym/contracts/G6-artifacts.md", "gym/lanes/page_driver.js", "index.html", "docs/DESIGN.md"]
 
 [lanes.G7]
 paths = ["gym/lanes/g7_diagnosis_and_speed.py", "gym/prereg/G7.json", "gym/contracts/G7-artifacts.md"]
