@@ -3,6 +3,7 @@ pub mod app;
 pub mod bench;
 pub mod config;
 mod db;
+mod estimates;
 pub mod gateway;
 pub mod holding;
 pub mod leases;
