@@ -39,7 +39,8 @@ async fn fit_and_probe() {
     assert!(
         tokens
             .iter()
-            .all(|t| t["top"].as_array().unwrap().len() <= 5 && t["entropy"].as_f64() >= Some(0.0))
+            .all(|t| t["alternatives"].as_array().unwrap().len() <= 5
+                && t["entropy"].as_f64() >= Some(0.0))
     );
 }
 

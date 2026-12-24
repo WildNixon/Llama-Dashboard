@@ -5,18 +5,18 @@ use futures_util::{StreamExt, future::join_all};
 use serde_json::{Value, json};
 use std::{collections::HashMap, time::Duration};
 
-/// (model, new prompt tokens, output) of each call that reached a model, sorted.
-type Truth = Vec<(String, u64, u64)>;
+/// Model, how it ended, and new prompt tokens, reused ones and output of every call, sorted.
+type Truth = Vec<(String, String, [u64; 3])>;
 
-fn truth(d: &Dash) -> Truth {
-    let n = |c: &Value, k: &str| c[k].as_u64().unwrap();
-    let ok = d.ledger().into_iter().filter(|c| c["status"] == 200);
-    let mut out: Truth = ok
+fn rows(calls: &[Value], keys: [&str; 3]) -> Truth {
+    let text = |c: &Value, k: &str| c[k].as_str().unwrap().to_string();
+    let mut out: Truth = calls
+        .iter()
         .map(|c| {
             (
-                c["model"].as_str().unwrap().into(),
-                n(&c, "prompt"),
-                n(&c, "out"),
+                text(c, "model"),
+                text(c, "status"),
+                keys.map(|k| c[k].as_u64().unwrap()),
             )
         })
         .collect();
@@ -24,21 +24,15 @@ fn truth(d: &Dash) -> Truth {
     out
 }
 
+fn truth(d: &Dash) -> Truth {
+    rows(&d.ledger(), ["prompt", "reused", "out"])
+}
+
 async fn seen(d: &Dash) -> Truth {
-    let n = |c: &Value, k: &str| c[k].as_u64().unwrap();
-    let calls = d.calls().await;
-    let ok = calls.iter().filter(|c| c["status"] == "ok");
-    let mut out: Truth = ok
-        .map(|c| {
-            (
-                c["model"].as_str().unwrap().into(),
-                n(c, "prompt_tokens"),
-                n(c, "out_tokens"),
-            )
-        })
-        .collect();
-    out.sort();
-    out
+    rows(
+        &d.calls().await,
+        ["prompt_tokens", "reused_tokens", "out_tokens"],
+    )
 }
 
 async fn agree(d: &Dash, what: &str) {
@@ -108,7 +102,7 @@ async fn refused_and_cancelled_calls() {
             calls.iter().any(|c| {
                 c["status"] == "rejected"
                     && c["model"] == A
-                    && !c["error"].as_str().unwrap_or_default().is_empty()
+                    && !c["reason"].as_str().unwrap_or_default().is_empty()
             })
         })
         .await;

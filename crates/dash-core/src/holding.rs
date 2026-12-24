@@ -174,6 +174,7 @@ impl App {
             }
             must_be_ready(&app.set_up(&plan).await?)?;
             app.book().ready(&id, util::now());
+            app.save_leases();
             Ok(())
         })
         .await

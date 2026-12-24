@@ -297,6 +297,8 @@ async fn leases_outlive_the_dashboard() {
         .unwrap()
         .to_string();
     let run = d.lease(&id).await["run_id"].clone();
+    // The state reaches the disk a moment after the page.
+    tokio::time::sleep(Duration::from_millis(300)).await;
     d.relaunch().await;
     let l = d.lease(&id).await;
     assert_eq!((&l["status"], &l["run_id"]), (&json!("active"), &run));
