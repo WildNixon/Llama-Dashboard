@@ -520,3 +520,16 @@ async fn after_stop_nothing_waiting_starts_by_itself() {
     d.act("/api/server/start", json!({})).await;
     d.lease_is(&ids[1], "active").await;
 }
+
+#[tokio::test]
+async fn a_lease_lives_a_day_at_most() {
+    let d = Dash::new(json!({})).await;
+    d.project("one", "", "");
+    let ask = |ttl: u64| json!({"project": "one", "profile": "p", "ttl_s": ttl});
+    let (status, no) = d.post("/api/lease", ask(86_401)).await;
+    assert_eq!((status, &no["ok"]), (400, &json!(false)), "{no}");
+    assert!(no["error"].as_str().unwrap().contains("86400"), "{no}");
+    assert_eq!(d.state().await["lease"]["queue"], json!([]));
+    let yes = d.act("/api/lease", ask(86_400)).await;
+    assert_eq!(yes["lease"]["ttl_s"], 86_400);
+}
