@@ -1,0 +1,30 @@
+[package]
+name = "dash-ui"
+version = "0.9.0"
+edition = "2024"
+license = "MIT"
+description = "The web page of llama-dash, compiled to WebAssembly"
+
+# Built on its own, for the browser. See build.sh.
+[workspace]
+
+[dependencies]
+dash-types = { path = "../dash-types" }
+futures-channel = "0.3"
+js-sys = "0.3"
+leptos = { version = "0.8", features = ["csr"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+web-sys = { version = "0.3", features = [
+  "AbortSignal", "Document", "DomRect", "Element", "EventSource", "Headers", "HtmlDialogElement", "HtmlElement",
+  "HtmlInputElement", "Location", "MessageEvent", "Request", "RequestCache", "RequestInit", "Response", "Window",
+] }
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = "debuginfo" # wasm-bindgen reads a section that a full strip would remove, and strips the names itself

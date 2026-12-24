@@ -1,0 +1,78 @@
+// Every action, by mouse and by keyboard, in Chromium, against tests/mock.mjs.  Run after build.sh:  node --test tests/*.test.mjs
+// Needs the `playwright` package, found the usual way or through NODE_PATH.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { SIZES, WRITER, SMALL, act, api, complaints, open, page, posted, tabTo, until } from "./common.mjs";
+
+// Each action: where it is, what it must send. `free` drops the lease first, so that nothing asks to confirm.
+const ACTIONS = [
+  { view: "now", act: "start", path: "/api/server/start", body: {}, patch: { "server.phase": "stopped" } },
+  { view: "now", act: "stop", path: "/api/server/stop", body: {} },
+  { view: "now", act: "load", id: SMALL, path: "/api/models/load", body: { model: SMALL } },
+  { view: "now", act: "unload", id: WRITER, path: "/api/models/unload", body: { model: WRITER } },
+  { view: "now", act: "unload-all", path: "/api/models/unload-all", body: {} },
+  { view: "now", act: "rescan", path: "/api/models/rescan", body: {} },
+  { view: "now", act: "profile-apply", id: "novel-foundry/foundry-e2b", path: "/api/profile/apply", body: { name: "novel-foundry/foundry-e2b" } },
+  { view: "projects", act: "profile-apply", id: "chat/helper", path: "/api/profile/apply", body: { name: "chat/helper" } },
+  { view: "now", act: "watched-stop", id: "8090", path: "/api/watched/stop", body: { port: 8090 } },
+  { view: "calls", act: "allow", id: "L2", path: "/api/lease/allow", body: { id: "L2" } },
+  { view: "history", act: "deny", id: "L2", path: "/api/lease/deny", body: { id: "L2" } },
+  { view: "now", act: "release", id: "L1", path: "/api/lease/release", body: { id: "L1" }, keep: true },
+  { view: "projects", act: "projects-import", path: "/api/projects/import", body: {} },
+  { view: "projects", act: "fit", id: "chat/helper", path: "/api/fit", body: { profile: "chat/helper" } },
+  { view: "tools", act: "bench-start", path: "/api/bench/start", body: { project: "novel-foundry", profile: "foundry-e2b", model: WRITER, n_predict: 200, repeats: 3 } },
+  { view: "tools", act: "bench-cancel", path: "/api/bench/cancel", body: {}, patch: { bench: { id: 1, status: "running", project: "chat", profile: "helper", model: SMALL, step: "x", done: 1, total: 9, results: [], advice: "" } } },
+];
+for (const width of SIZES) for (const how of ["mouse", "keyboard"]) {
+  test(`every simple action works at ${width} px by ${how}`, async () => {
+    for (const a of ACTIONS) {
+      await api.set({ scene: "rich" });
+      await api.set({ patch: { ...(a.keep ? {} : { "lease.holder": null }), ...a.patch } });
+      await open(a.view, width);
+      if (how === "mouse") await act(a.act, a.id).click();
+      else { await tabTo(a.act, a.id); await page.keyboard.press("Enter"); }
+      await until(`${a.act} was sent`, async () => (await posted(a.path)).length === 1);
+      assert.deepEqual((await posted(a.path))[0], a.body, a.act);
+    }
+    assert.deepEqual(complaints, []);
+  });
+
+  test(`check, settings, probe and compare work at ${width} px by ${how}`, async () => {
+    const press = async (name, id) => {
+      if (how === "mouse") return act(name, id).click();
+      await tabTo(name, id);
+      await page.keyboard.press("Enter");
+    };
+    await open("now", width);
+    await press("profile-check", "novel-foundry/foundry-e2b");
+    await page.getByText("novel-foundry/foundry-e2b: not ready").waitFor();
+    await page.getByText("failed: 14.2 tok/s, needs 20").waitFor();
+
+    await press("settings-open", SMALL);
+    await page.locator("[name=ctx]:focus").waitFor(); // focus goes into the form
+    await page.keyboard.type("12288");               // and its contents are selected
+    await page.locator("[name=slots]").selectOption("2");
+    await page.getByText("2 × 12,288 = 24,576 tokens of memory.").waitFor();
+    await press("fit", SMALL);
+    await page.getByText("Fits").waitFor();
+    assert.deepEqual((await posted("/api/fit"))[0], { model: SMALL, ctx: 12288, slots: 2 });
+    await press("settings-save", SMALL);
+    await page.getByText(`${SMALL}: context 12,288 per request, 2 slots.`).waitFor();
+    assert.deepEqual((await posted("/api/models/settings"))[0], { model: SMALL, ctx: 12288, slots: 2 });
+    assert.equal(await page.locator("tr.editor").count(), 0);
+    assert.deepEqual(await page.evaluate(() => [document.activeElement.dataset.act, document.activeElement.dataset.id]), ["settings-open", SMALL]);
+
+    await open("tools", width);
+    await page.locator("[name=probe-prompt]").fill("Once upon a time");
+    await press("probe");
+    await page.getByText("Average doubt: 1.34 bits").waitFor();
+    assert.deepEqual((await posted("/api/probe"))[0], { model: WRITER, prompt: "Once upon a time", n_predict: 64, top: 10 });
+
+    await open("history", width);
+    await page.locator("[name=run-a] option").nth(2).waitFor({ state: "attached" });
+    await press("compare");
+    await page.locator("#compare-result").getByText("+65.4%").waitFor();
+    assert.match(await page.locator("#compare-result").innerText(), /23.1 tok\/s[\s\S]*38.2 tok\/s[\s\S]*run 14/);
+    assert.deepEqual(complaints, []);
+  });
+}
