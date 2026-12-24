@@ -1,5 +1,5 @@
 //! Whether the server's process is there: adopts one that appeared, notices one that died.
-use crate::{app::App, readers::models::up, server, util};
+use crate::{app::App, server, util};
 use dash_platform::{Look, Platform, ProcId};
 use dash_types::Phase;
 use std::{collections::HashMap, time::Duration};
@@ -91,10 +91,12 @@ impl App {
         }
     }
 
-    /// Whether there are more or fewer model processes than models that should have one, or it is time to look anyway.
+    /// Whether there are more or fewer model processes than models that may have one, or it is time to look anyway. One
+    /// that unloads or sleeps still has its process: left out, it would hide that of a model that loads meanwhile.
     pub(crate) fn children_may_differ(&self) -> bool {
         let l = self.live();
-        up(l.models.iter().map(|m| m.status.as_str())) != l.children.len()
+        let has_none = |s: &str| matches!(s, "unloaded" | "failed");
+        l.models.iter().filter(|m| !has_none(&m.status)).count() != l.children.len()
             || util::steady() - l.children_at > LIST_AGAIN_S
     }
 

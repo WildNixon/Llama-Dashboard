@@ -31,13 +31,16 @@ enum Ours {
 
 type Owners = HashMap<u64, Option<(u32, PathBuf)>>;
 
+/// A socket without an owner may be on its way to another process, so it is looked up again after this time.
+const OWNERS_AGAIN: Duration = Duration::from_secs(5);
+
 #[derive(Default)]
 pub struct Linux {
     children: Mutex<HashMap<u32, Ours>>,
     gpu: gpu::Reader,
     /// Who holds each listening socket: the pid, and the entry in /proc that proves it. None for a socket of a process
     /// that we may not look at.
-    owners: Mutex<Owners>,
+    owners: Mutex<(Option<Instant>, Owners)>,
 }
 
 impl Linux {
@@ -63,15 +66,18 @@ impl Platform for Linux {
 
     fn listeners(&self) -> Option<HashMap<u16, u32>> {
         let sockets = listening_sockets(&fs::read_to_string("/proc/net/tcp").ok()?);
-        let mut owners = self.owners.lock().unwrap_or_else(|e| e.into_inner());
+        let mut kept = self.owners.lock().unwrap_or_else(|e| e.into_inner());
+        let (looked, owners) = &mut *kept;
+        let fresh = looked.is_some_and(|t| t.elapsed() < OWNERS_AGAIN);
         let still = |inode, owner: &Option<(u32, PathBuf)>| match owner {
             Some((_, link)) => socket(link) == Some(inode),
-            None => true,
+            None => fresh,
         };
         // Going through all files of all processes is slow, so only when a socket is new or has changed hands.
         let known = |inode: &u64| owners.get(inode).is_some_and(|o| still(*inode, o));
         if !sockets.keys().all(known) {
             *owners = find_owners(&sockets)?;
+            *looked = Some(Instant::now());
         }
         let mut out = HashMap::new();
         for (inode, port) in &sockets {
@@ -314,6 +320,23 @@ fn code(status: ExitStatus) -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_socket_without_an_owner_is_looked_up_again() {
+        let ours = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = ours.local_addr().unwrap().port();
+        let sockets = listening_sockets(&fs::read_to_string("/proc/net/tcp").unwrap());
+        let nobody: Owners = sockets.keys().map(|inode| (*inode, None)).collect();
+        let owner_after = |t: Duration| {
+            let l = Linux::default();
+            *l.owners.lock().unwrap() = (Instant::now().checked_sub(t), nobody.clone());
+            l.listeners().unwrap().get(&port).copied()
+        };
+        assert_eq!(owner_after(OWNERS_AGAIN), Some(std::process::id()));
+        // Other tests open sockets too, and a new one makes all be looked up.
+        let mut looks = (0..20).map(|_| owner_after(Duration::ZERO));
+        assert!(looks.any(|o| o.is_none()));
+    }
 
     #[test]
     fn stat_with_an_awkward_name() {

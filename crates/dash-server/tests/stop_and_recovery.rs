@@ -480,3 +480,62 @@ async fn a_model_that_opens_its_port_late_is_not_dead() {
     let log = d.read("logs/launcher.log");
     assert!(!log.contains("died while loading"), "{log}");
 }
+
+/// The process of the closing model must not pass for that of the loading one.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_model_that_loads_while_another_closes_ends_with_its_server() {
+    let freeze = |pid: u32| {
+        let done = std::process::Command::new("kill")
+            .args(["-STOP", &pid.to_string()])
+            .status();
+        assert!(done.unwrap().success());
+    };
+    let kids = |router: u64| -> Vec<u32> {
+        let all = dash_platform::native().processes().unwrap();
+        let of = all.values().filter(|p| u64::from(p.parent) == router);
+        of.map(|p| p.pid).collect()
+    };
+    let d = Dash::new(json!({"models_max": 0})).await;
+    d.act("/api/server/start", json!({})).await;
+    d.load(A).await;
+    d.state_where("one", 5, |s| s["server"]["children"] == 1)
+        .await;
+    let router = d.pid().await;
+    let a = kids(router)[0];
+    freeze(a);
+    d.act("/api/models/unload", json!({"model": A})).await;
+    d.fake(json!({"load_ms": 30000}));
+    let to = d.router_url("/models/load");
+    let ask = d.http.post(to).json(&json!({"model": B}));
+    ask.send().await.unwrap();
+    d.until_status(B, "loading").await;
+    d.state_where("both are known", 4, |s| s["server"]["children"] == 2)
+        .await;
+    let b = *kids(router).iter().find(|p| **p != a).unwrap();
+    // So that it cannot end by itself.
+    freeze(b);
+    kill(router);
+    d.state_where("crashed", 5, |s| s["server"]["phase"] == "crashed")
+        .await;
+    d.until("both have ended", 4, async || {
+        !alive(a.into()) && !alive(b.into())
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_file_changed_twice_at_once_shows_its_last_state() {
+    let d = Dash::new(json!({})).await;
+    for i in 0..4 {
+        d.project("one", "", &format!("description = \"a{i}\""));
+        tokio::time::sleep(Duration::from_millis(170)).await;
+        // As long as the first, so that only its time tells them apart.
+        d.project("one", "", &format!("description = \"b{i}\""));
+        let want = format!("b{i}");
+        d.state_where("the last text", 4, |s| {
+            s["projects"].to_string().contains(&want)
+        })
+        .await;
+    }
+}

@@ -1,6 +1,6 @@
 /logs/
 __pycache__/
-# Shiro Foundry: the crew office, built pages, run folders and crew worktrees
+# Shiro Foundry: the crew's worktrees
 /.claude/worktrees/
 
 /target/
