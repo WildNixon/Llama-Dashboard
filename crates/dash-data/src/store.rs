@@ -28,6 +28,8 @@ pub struct CallFilter {
     pub model: Option<String>,
     pub status: Option<CallStatus>,
     pub run: Option<i64>,
+    /// Only calls that ended at this time or later, in unix seconds.
+    pub since: Option<f64>,
     /// Only calls older than the call with this id.
     pub before: Option<i64>,
 }

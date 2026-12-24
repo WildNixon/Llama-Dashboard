@@ -403,7 +403,7 @@ impl App {
         );
         self.every(Duration::from_secs(1), |a| async move { a.beat().await });
         self.every(
-            Duration::from_secs(5),
+            Duration::from_secs(2),
             |a| async move { a.diagnose().await },
         );
         self.every(Duration::from_secs(6 * 3600), |a| async move {

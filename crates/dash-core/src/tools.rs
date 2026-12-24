@@ -168,11 +168,11 @@ impl App {
         let models: Vec<String> = state.models.iter().map(|m| m.id.clone()).collect();
         let since = util::now() - FINDINGS_S;
         let read = self.db.run(move |s| {
-            let mut calls = s.calls(&CallFilter {
+            let calls = s.calls(&CallFilter {
                 n: 5000,
+                since: Some(since),
                 ..CallFilter::default()
             })?;
-            calls.retain(|c| c.ts >= since);
             let mut medians = vec![];
             for m in models {
                 if calls.iter().any(|c| c.model == m)
