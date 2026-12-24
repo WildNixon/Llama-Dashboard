@@ -22,6 +22,7 @@ SATURATED is never used: a behaviour check has no scale to be pinned on.
 """
 from __future__ import annotations
 
+import atexit
 import contextlib
 import hashlib
 import http.client
@@ -44,7 +45,8 @@ import uuid
 LANES_DIR = os.path.dirname(os.path.abspath(__file__))
 GYM = os.path.dirname(LANES_DIR)
 CHECKS = "checks.jsonl"
-MARK = "GYM_RIG_MARK"
+MARK = "GYM_RIG_MARK"      # which world a program belongs to
+RUNNER = "GYM_RIG_RUNNER"  # which runner started it: its process number and when that process began
 BUILDS = ("b9524", "b13681")
 MIB = 1048576
 SCENARIO_S = {"heavy": 3600}  # a scenario's longest time, by its function's name; 420 s for the rest
@@ -563,6 +565,82 @@ def alive(pid):
         return False
 
 
+def began(pid):
+    """When a process began, in ticks since the machine's start: with the number, one process and no later one."""
+    try:
+        with open("/proc/%d/stat" % pid) as fh:
+            return fh.read().rsplit(")", 1)[1].split()[19]
+    except (OSError, IndexError):
+        return None
+
+
+def runner_tag():
+    return "%d:%s" % (os.getpid(), began(os.getpid()))
+
+
+def started_by_rig():
+    """{pid: runner tag} of every live program that some runner of this rig started. Others are never looked at twice."""
+    out, key = {}, (RUNNER + "=").encode()
+    for d in os.listdir("/proc"):
+        if d.isdigit() and int(d) != os.getpid():
+            try:
+                with open("/proc/%s/environ" % d, "rb") as fh:
+                    tag = next((x[len(key):] for x in fh.read().split(b"\0") if x.startswith(key)), None)
+            except OSError:
+                continue
+            if tag:
+                out[int(d)] = tag.decode("ascii", "replace")
+    return out
+
+
+def orphaned(tag):
+    pid, _, at = tag.partition(":")
+    return not pid.isdigit() or not alive(int(pid)) or began(int(pid)) != at
+
+
+def end_programs(which, rounds=40):
+    """End the rig's programs whose runner tag passes `which`. Returns how many there were."""
+    n = set()
+    for _ in range(rounds):
+        left = [p for p, tag in started_by_rig().items() if which(tag) and alive(p)]
+        if not left:
+            break
+        n.update(left)
+        for p in left:
+            for sig in (signal.SIGKILL, signal.SIGCONT):
+                with contextlib.suppress(OSError):
+                    os.kill(p, sig)
+        time.sleep(0.05)
+    return len(n)
+
+
+_guarded = []
+
+
+def guard():
+    """Called before anything is started: clear away what a runner that is gone left behind, and see to it that this
+    runner ends its own programs however it ends. Only SIGKILL gets past that, and then the next start clears up."""
+    if _guarded or threading.current_thread() is not threading.main_thread():
+        return
+    _guarded.append(True)
+    n = end_programs(orphaned)
+    if n:
+        print("cleared away %d programs of a runner that is gone" % n, flush=True)
+    mine = runner_tag()
+    atexit.register(end_programs, lambda tag: tag == mine)
+
+    def stop(sig, frame):
+        for x in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
+            signal.signal(x, signal.SIG_IGN)
+        end_programs(lambda tag: tag == mine)
+        signal.signal(sig, signal.SIG_DFL)
+        if sig == signal.SIGINT:
+            raise KeyboardInterrupt()  # gym/run.py answers it with exit code 130
+        os.kill(os.getpid(), sig)
+    for sig in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
+        signal.signal(sig, stop)
+
+
 def end_all(mark):
     for _ in range(50):
         left = marked(mark)
@@ -577,6 +655,7 @@ def end_all(mark):
 
 def run_command(cmd, cwd, log_path, timeout, env=None):
     """(exit code or None, output). Its whole process group ends with it."""
+    env = dict(os.environ if env is None else env, **{RUNNER: runner_tag()})
     with open(log_path, "wb") as fh:
         try:
             p = subprocess.Popen(cmd, cwd=cwd, stdout=fh, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, env=env, start_new_session=True)
@@ -701,7 +780,7 @@ class World:
         for pid, body in (projects or {}).items():
             self.project(pid, body)
         self.env = {k: v for k, v in os.environ.items() if not k.startswith(("LLAMA_", "FAKE_LLAMA", "STANDIN_"))}
-        self.env.update({MARK: self.mark, "FAKE_LLAMA_CONFIG": self.fake_cfg, "FAKE_LLAMA_LEDGER": self.ledger_path,
+        self.env.update({MARK: self.mark, RUNNER: runner_tag(), "FAKE_LLAMA_CONFIG": self.fake_cfg, "FAKE_LLAMA_LEDGER": self.ledger_path,
                          "LLAMA_DASH_AWAKE_FILE": self.awake_path, "NO_PROXY": "*", "no_proxy": "*", "PYTHONDONTWRITEBYTECODE": "1"})
         if self.bins.bug:
             self.env["STANDIN_BUG"] = self.bins.bug
@@ -929,6 +1008,7 @@ def toml_project(profiles, name="P", **kw):
 
 def collect(run_dir, root, drive, bins=None, only=None):
     """Build, drive every scenario, end every process. `drive(run)` returns the list of (function, units)."""
+    guard()
     only = only or [x for x in os.environ.get("GYM_ONLY", "").split(",") if x]
     facts, t0 = {}, time.time()
     if bins is None:
@@ -967,6 +1047,7 @@ def live(lane, drive, bug="", only=None, root=None):
 def selftest(lane, drive, bugs, contract_only=(), p1_bugs=()):
     """Every word a lane can say, on planted records; then the whole lane on the honest stand-in (must PASS) and on
     stand-ins with one planted bug each (the named unit must fail). bugs: [(bug, unit that must fail)]; p1_bugs: the same for P1 units."""
+    guard()
     pre, bad = load_prereg(lane), [0]
     units = [u for u in pre.get("units") or [] if not u.get("optional")]
     p1 = [u["id"] for u in units if u.get("p") == "P1"]
