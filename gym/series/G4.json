@@ -1,6 +1,19 @@
 {
  "meta": {
-  "lane": "G4"
+  "lane": "G4",
+  "grader": "g4-v5",
+  "prereg": "G4-v1-projects-leases-fit"
  },
- "points": []
+ "points": [
+  {
+   "run_id": "20261224-091822-d074",
+   "verdict": "PASS",
+   "n": 21,
+   "why": "all 21 registered behaviours hold (163 checks), and 1 controls failed as they must",
+   "headline": 100.0,
+   "commit": "0cf597a47e2e9602d3585edcb18ee1dc65b7b5a0",
+   "run_dir": "out/gym/G4/20261224-091822-d074",
+   "ts": 1798103973.499927
+  }
+ ]
 }
