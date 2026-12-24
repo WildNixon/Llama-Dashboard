@@ -7,18 +7,20 @@ with llama-server's own for the same request. Selftest: run with no argument.
 """
 from __future__ import annotations
 
+import configparser
 import math
 import os
 import re
 import signal
 import sys
 import time
+import tomllib
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dash_rig as R  # noqa: E402
-from dash_rig import MIB, call, generate, toml_project, wait, words  # noqa: E402
+from dash_rig import MIB, Miss, call, generate, toml_project, wait, words  # noqa: E402
 
-LANE, TITLE, GRADER_VERSION = "G7", "Diagnosis and speed: findings, probe, speed test, reuse, gateway", "g7-v6"
+LANE, TITLE, GRADER_VERSION = "G7", "Diagnosis and speed: findings, probe, speed test, reuse, gateway", "g7-v7"
 m = lambda i, ctx=1024, slots=1, **k: dict({"id": i, "ctx": ctx, "slots": slots}, **k)  # noqa: E731
 
 
@@ -180,6 +182,31 @@ def draft(run):
         run.control("accepted-for-drafted", "eq", drafted, [[a, d] for d, a in drafted])
 
 
+def paste(text, keep):
+    """The project's text after `keep` was pasted in, by the shape it has: a profile, a profile's models, or keys of one model."""
+    doc, new = tomllib.loads(text), tomllib.loads(keep)
+    main = doc["profile"]["main"]
+    if "profile" in new:
+        main.update(new["profile"].get("main") or {})
+    elif "models" in new:
+        main["models"] = new["models"]
+    elif new:
+        main["models"] = [dict(x, **dict(new, flags=dict(x.get("flags") or {}, **(new.get("flags") or {})))) for x in main["models"]]
+    else:
+        raise Miss("Bench.keep", "TOML with a profile, its models or a model's keys", keep)
+    return toml_project({"main": (main["models"], {k: v for k, v in main.items() if k != "models"})}, **{k: v for k, v in doc.items() if k != "profile"})
+
+
+def preset_of(w, mid):
+    """What the running llama-server was told about a model: its section in the preset file, over [*]."""
+    path = next((re.search(r"--models-preset[ =](\S+)", c).group(1) for c in w.pids().values() if "--models-preset" in c), None)
+    cp = configparser.ConfigParser(interpolation=None, strict=False)
+    cp.optionxform = str
+    with open(path) as fh:
+        cp.read_string("[__top__]\n" + fh.read())
+    return dict(cp.items("*") if cp.has_section("*") else [], **dict(cp.items(mid)))
+
+
 def bench(kind):
     def go(run):
         pr = {"p": toml_project({"main": ([m("alpha", 1024, role="writer")], {})}, allow_unattended=True)}
@@ -240,6 +267,23 @@ def bench(kind):
                 run.check("the change was really set: contexts seen on the server", "has", 768, sorted(seen))
                 run.check("recommended", "eq", ["ctx", "768"], [str((b["recommended"] or {}).get(k)) for k in ("setting", "value")])
                 back(f, "after a recommendation")
+                run.check("keep_where says where the text goes", "eq", True, bool(b["keep_where"]))
+                new = paste(w.read("projects/p.toml"), b["keep"])
+                w.project("p", new)
+                w.set_fake(gen_tps=400)
+                time.sleep(1.5)
+                w.ok("/api/profile/apply", {"name": "p/main", "confirm": True})
+                run.check("Bench.keep in the project's file gives the tested setup: contexts", "eq", [768], w.slots("alpha"))
+                f = begin(tests=[{"setting": "cache-type", "value": "q8_0"}])
+                wait(changed, 40, "the second baseline is measured", every=0.03)
+                w.set_fake(gen_tps=1600)
+                b = end(60, "done")
+                run.need("the cache types are recommended", "eq", True, bool(b["recommended"]))
+                run.check("keep has llama-server's own flags, never cache-type", "eq", [True, True, False], [bool(re.search(p, b["keep"])) for p in (r"cache-type-k", r"cache-type-v", r"cache-type(?!-[kv])")])
+                w.project("p", paste(w.read("projects/p.toml"), b["keep"]))
+                time.sleep(1.5)
+                w.ok("/api/profile/apply", {"name": "p/main", "confirm": True})
+                run.check("pasted in, llama-server gets both, and the context stays", "eq", ["q8_0", "q8_0", [768]], [preset_of(w, "alpha").get("cache-type-k"), preset_of(w, "alpha").get("cache-type-v"), w.slots("alpha")])
         elif kind == "cancel":
             with run.unit("G7-BENCH-CANCEL"):
                 f = begin(tests=[{"setting": "ctx", "value": "768"}], n_predict=400, repeats=5)
@@ -399,7 +443,7 @@ def honest_grade(result, run_dir):
 
 
 def selftest():
-    return R.selftest(LANE, drive, [("always_finding", "G7-HEALTHY"), ("hasty_finding", "G7-SLOW"), ("bench_recommends", "G7-BENCH-KEEP"), ("bench_leaves_setting", "G7-BENCH-CANCEL"), ("gw_double", "G7-GW-ROWS"), ("gw_dotdot", "G7-GW-PATHS"), ("bench_anything", "G7-BENCH-REFUSES"), ("gw_alters", "G7-GW-BYTES"), ("entropy_nats", "G7-PROBE")], p1_bugs=[("draft_zero", "G7-DRAFT")])
+    return R.selftest(LANE, drive, [("always_finding", "G7-HEALTHY"), ("hasty_finding", "G7-SLOW"), ("bench_recommends", "G7-BENCH-KEEP"), ("bench_leaves_setting", "G7-BENCH-CANCEL"), ("gw_double", "G7-GW-ROWS"), ("gw_dotdot", "G7-GW-PATHS"), ("bench_anything", "G7-BENCH-REFUSES"), ("keep_wrong", "G7-BENCH-BETTER"), ("gw_alters", "G7-GW-BYTES"), ("entropy_nats", "G7-PROBE")], p1_bugs=[("draft_zero", "G7-DRAFT")])
 
 
 if __name__ == "__main__":
