@@ -99,12 +99,12 @@ impl App {
 
     /// Once a second: note calls in progress, end leases nobody uses, and pass the card on.
     pub(crate) fn keep_leases(&self, now: f64) {
-        let steady = util::steady();
+        let (steady, silence) = (util::steady(), self.options.silence_s);
         let holder = self.book().holder().map(|h| h.id.clone());
         let busy = {
             let l = self.live();
-            l.call_in_progress(steady) || l.recovering
-        } || holder.is_some_and(|h| lock(&self.passes).under_way(&h, steady));
+            l.call_in_progress(steady, silence) || l.recovering
+        } || holder.is_some_and(|h| lock(&self.passes).under_way(&h, steady, silence));
         let ended = {
             let mut book = self.book();
             if busy {

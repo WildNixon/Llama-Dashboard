@@ -1,11 +1,12 @@
 //! Calls: adding, importing, reading.
 use super::{CallFilter, LogKey, Store, from_word, word, write_value};
 use crate::stats;
-use anyhow::{Context, bail};
+use anyhow::{Context, anyhow, bail};
 use dash_types::*;
 use rusqlite::{Connection, OptionalExtension, Row, params, params_from_iter, types::Value};
 use std::collections::HashMap;
 use std::io::{Read, Seek, SeekFrom};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
 
 const COLUMNS: &str = "id, ts, time, model, profile, project, run_id, engine, task, status, reason, prompt_tokens, \
@@ -86,6 +87,34 @@ impl Store {
         write_value(&tx, key, Some(value))?;
         tx.commit()?;
         Ok(ids)
+    }
+
+    /// As `commit_calls`, but goes on without the rows that are at fault themselves: None in their place, and the
+    /// reasons. Fails as a whole when the database is what does not work.
+    pub fn commit_what_can_be(
+        &mut self,
+        calls: &[(Call, LogKey)],
+        key: &str,
+        value: &str,
+    ) -> anyhow::Result<(Vec<Option<i64>>, Vec<String>)> {
+        let tx = self.db.transaction()?;
+        let (mut ids, mut refused) = (vec![], vec![]);
+        for (call, at) in calls {
+            let one = AssertUnwindSafe(|| insert(&tx, call, Some(at)));
+            let done = catch_unwind(one)
+                .unwrap_or_else(|_| Err(anyhow!("The program failed on this call.")));
+            ids.push(match done {
+                Ok((id, _)) => Some(id),
+                Err(e) if fault_of_the_row(&e) => {
+                    refused.push(format!("{e:#}"));
+                    None
+                }
+                Err(e) => return Err(e),
+            });
+        }
+        write_value(&tx, key, Some(value))?;
+        tx.commit()?;
+        Ok((ids, refused))
     }
 
     /// Adds what the gateway knows (project, first-token time) to the row the log made, found by model, task and time.
@@ -220,6 +249,18 @@ impl Where {
         } else {
             format!("WHERE {}", self.parts.join(" AND "))
         }
+    }
+}
+
+/// Whether another row could still be stored after this error. A full disk or a missing table is no fault of the row.
+fn fault_of_the_row(e: &anyhow::Error) -> bool {
+    use rusqlite::{Error, ErrorCode::*};
+    match e.downcast_ref::<Error>() {
+        Some(Error::SqliteFailure(f, _)) => {
+            matches!(f.code, ConstraintViolation | TypeMismatch | TooBig)
+        }
+        Some(Error::SqlInputError { .. }) => false,
+        _ => true,
     }
 }
 

@@ -34,6 +34,8 @@ pub struct Reading {
     pub activity: Activity,
     /// When readings began to fail, by `util::steady`.
     pub failing_since: Option<f64>,
+    /// When a figure of the slots last changed, by `util::steady`. A busy slot that stands still is stuck.
+    pub moved: f64,
     pub port: Option<u16>,
     /// By slot and task: when, how many tokens, and the speed worked out then.
     pub decoded: HashMap<(i64, Option<i64>), (f64, u64, f64)>,
@@ -113,9 +115,6 @@ pub struct Live {
     pub notices: Vec<(String, String)>,
     pub recovering: bool,
 }
-
-/// A server that has given no answer for this long is stuck, not busy.
-pub const STUCK_S: f64 = 900.0;
 
 impl Live {
     /// The active profile, while the server it was set up on still runs.
@@ -214,16 +213,32 @@ impl Live {
             .find(|w| w.from <= ts && w.to.is_none_or(|t| ts <= t))
     }
 
-    /// Whether some call is in progress, as far as the readings tell. `now` is by `util::steady`.
-    pub fn call_in_progress(&self, now: f64) -> bool {
+    /// Whether some call has moved in the last `silence` seconds, as far as the readings tell. `now` is by
+    /// `util::steady`.
+    pub fn call_in_progress(&self, now: f64, silence: f64) -> bool {
         self.models
             .iter()
             .filter(|m| m.status == "loaded")
             .filter_map(|m| self.readings.get(&m.id))
-            .any(|r| match r.failing_since {
-                Some(t) => now - t < STUCK_S,
-                None => r.stats.busy > 0,
+            .filter_map(|r| match r.failing_since {
+                _ if r.stats.busy > 0 => Some(r.moved),
+                // It may have taken a call since it last answered.
+                since => since.map(|t| t.max(r.moved)),
             })
+            .any(|t| now - t < silence)
+    }
+
+    /// The log says how far a prompt has been read, also while the model does not answer about its slots.
+    pub fn prompt_read(&mut self, model: String, task: i64, progress: f64) {
+        if self.progress.len() > 1000 {
+            self.progress.clear();
+        }
+        let old = self.progress.insert((model.clone(), task), progress);
+        if old != Some(progress)
+            && let Some(r) = self.readings.get_mut(&model)
+        {
+            r.moved = util::steady();
+        }
     }
 
     /// A model's figures, with what only the last minutes and the calls can tell.
@@ -428,6 +443,13 @@ impl Reading {
                 cached: s.prompt_cached.min(s.ctx_used),
                 params: s.params.clone(),
             });
+        }
+        let figures = |all: &[Slot]| -> Vec<_> {
+            let one = |s: &Slot| (s.id, s.task, s.busy, s.decoded, s.prompt_done, s.ctx_used);
+            all.iter().map(one).collect()
+        };
+        if figures(&out) != figures(&self.stats.slots) {
+            self.moved = util::steady();
         }
         self.decoded = kept;
         self.failing_since = None;

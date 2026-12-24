@@ -1,7 +1,6 @@
 //! Stop at every bad moment, and what happens after a crash.
 mod common;
 use common::*;
-use dash_core::{App, Options, config::Config};
 use dash_platform::{Look, Platform, Proc, ProcId, Spawn};
 use serde_json::{Value, json};
 use std::{
@@ -210,49 +209,26 @@ async fn an_old_style_setup_recovers_only_when_its_project_says_so() {
     assert_eq!(d.state().await["server"]["phase"], "crashed");
 }
 
-const SETTINGS: &str = "FAKE_LLAMA_CONFIG";
-
-/// The dashboard runs inside this test, so the waits between restarts can be short. The fake server then takes its
-/// settings from this process's environment, so the test starts itself again with that set.
 #[test]
 fn three_failed_restarts_and_then_no_more() {
-    if std::env::var_os(SETTINGS).is_some() {
-        let runtime = tokio::runtime::Runtime::new().unwrap();
-        return runtime.block_on(three_failed_restarts());
-    }
-    let dir = tempfile::tempdir().unwrap();
-    let again = std::process::Command::new(std::env::current_exe().unwrap())
-        .args([
-            "--exact",
-            "three_failed_restarts_and_then_no_more",
-            "--nocapture",
-        ])
-        .env(SETTINGS, dir.path().join("fake.json"))
-        .status();
-    assert!(again.unwrap().success());
+    in_own_process(
+        "three_failed_restarts_and_then_no_more",
+        three_failed_restarts(),
+    );
 }
 
 async fn three_failed_restarts() {
-    let set =
-        |c: Value| std::fs::write(std::env::var_os(SETTINGS).unwrap(), c.to_string()).unwrap();
-    set(json!({"load_ms": 50, "gen_tps": 400}));
+    fake_here(json!({"load_ms": 50, "gen_tps": 400}));
     let d = Dash::folder(json!({}));
     d.project("one", "allow_unattended = true\nauto_restart = true", "");
-    let (cfg, _) = Config::load(&d.path("config.json"));
-    let listener = tokio::net::TcpListener::bind(("127.0.0.1", d.port))
-        .await
-        .unwrap();
-    let options = Options {
-        restart_waits_s: vec![0.1, 0.2, 0.3],
-        ..Options::new(d.dir.path())
-    };
-    let app = App::boot(options, cfg, vec![], dash_platform::native())
-        .await
-        .unwrap();
-    tokio::spawn(dash_server::serve(app, listener));
+    d.inside(
+        |o| o.restart_waits_s = vec![0.1, 0.2, 0.3],
+        dash_platform::native(),
+    )
+    .await;
 
     let id = d.leased("one", json!({})).await;
-    set(json!({"fail_load": [A]}));
+    fake_here(json!({"fail_load": [A]}));
     kill(d.pid().await);
     let l = d.lease_is(&id, "failed").await;
     assert!(l["message"].as_str().unwrap().contains("3 restarts"), "{l}");
@@ -321,18 +297,11 @@ impl Platform for SometimesBlind {
 async fn a_failed_look_at_the_processes_is_not_a_crash() {
     let d = Dash::folder(json!({}));
     d.project("one", "allow_unattended = true", "");
-    let (cfg, _) = Config::load(&d.path("config.json"));
-    let listener = tokio::net::TcpListener::bind(("127.0.0.1", d.port))
-        .await
-        .unwrap();
     let system = Arc::new(SometimesBlind {
         system: dash_platform::native(),
         blind: AtomicBool::new(false),
     });
-    let app = App::boot(Options::new(d.dir.path()), cfg, vec![], system.clone())
-        .await
-        .unwrap();
-    tokio::spawn(dash_server::serve(app, listener));
+    d.inside(|_| {}, system.clone()).await;
     let id = d.leased("one", json!({"ttl_s": 60})).await;
     let pid = d.pid().await;
 

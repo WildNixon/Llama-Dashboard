@@ -18,6 +18,7 @@ struct Point {
 #[derive(Default)]
 pub struct Recent {
     points: VecDeque<Point>,
+    last_read: f64,
     waiting_since: Option<f64>,
     /// Times when calls had to queue: when it ended, and how long it was.
     waits: VecDeque<(f64, f64)>,
@@ -28,8 +29,21 @@ pub struct Recent {
 impl Recent {
     /// Takes in a reading, once.
     pub fn add(&mut self, s: &Stats) {
-        if !s.slots_ok || self.points.back().is_some_and(|p| p.t >= s.read_at) {
+        if !s.slots_ok || self.last_read == s.read_at {
             return;
+        }
+        // Kept as it is shown, so that two readings never show the same time.
+        let t = util::round(s.read_at, 1);
+        if s.read_at < self.last_read {
+            // The clock was set back. The old points go back with it, to just before this one.
+            let by = self.points.back().map_or(0.0, |p| p.t - t + 1.0);
+            for p in &mut self.points {
+                p.t = util::round(p.t - by, 1);
+            }
+        }
+        self.last_read = s.read_at;
+        if self.points.back().is_some_and(|p| p.t == t) {
+            self.points.pop_back();
         }
         let code = |s: &Slot| match s.phase {
             SlotPhase::Idle => 0,
@@ -37,7 +51,7 @@ impl Recent {
             SlotPhase::Writing => 2,
         };
         self.points.push_back(Point {
-            t: s.read_at,
+            t,
             tps: s.tps_live,
             queued: s.deferred,
             slots: s.slots.iter().map(code).collect(),
@@ -79,7 +93,7 @@ impl Recent {
         let width = points.clone().map(|p| p.slots.len()).max().unwrap_or(0);
         out.slots = vec![vec![]; width];
         for p in points {
-            out.t.push(util::round(p.t, 1));
+            out.t.push(p.t);
             out.tps.push(p.tps);
             out.queued.push(p.queued);
             for (i, line) in out.slots.iter_mut().enumerate() {
@@ -143,6 +157,29 @@ mod tests {
         r.add(&failed);
         assert_eq!(r.view(951.0).t.len(), 2);
         assert_eq!(r.view(1400.5).t, [950.0]);
+    }
+
+    #[test]
+    fn the_times_always_rise() {
+        let read = |times: &[f64]| {
+            let mut r = Recent::default();
+            for t in times {
+                r.add(&stats(*t, &[SlotPhase::Idle]));
+            }
+            let v = r.view(*times.last().unwrap());
+            assert!(v.t.is_sorted_by(|a, b| a < b), "{:?}", v.t);
+            assert_eq!(
+                v.t.last().copied(),
+                times.last().map(|t| util::round(*t, 1))
+            );
+            (v.t.len(), v.tps.last().copied())
+        };
+        // Within one tenth of a second the later reading counts.
+        assert_eq!(read(&[10.0, 11.01, 11.04]), (2, Some(11.04)));
+        assert_eq!(read(&[10.94, 10.96, 11.04]), (2, Some(11.04)));
+        // The clock was set back, by little and by much.
+        assert_eq!(read(&[10.0, 11.0, 10.5, 11.5]).0, 4);
+        assert_eq!(read(&[5000.0, 5001.0, 1000.0, 1001.0]).0, 4);
     }
 
     #[test]

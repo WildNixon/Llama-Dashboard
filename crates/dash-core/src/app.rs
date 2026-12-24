@@ -13,7 +13,7 @@ use dash_engine::{client::Client, ini::Ini};
 use dash_platform::Platform;
 use dash_types::*;
 use std::{
-    collections::VecDeque,
+    collections::{HashMap, VecDeque},
     future::Future,
     path::{Path, PathBuf},
     sync::{Arc, Mutex, MutexGuard, Weak, atomic::AtomicBool},
@@ -26,6 +26,8 @@ pub struct Options {
     pub dir: PathBuf,
     /// Seconds to wait before each restart after a crash. Its length is the number of tries.
     pub restart_waits_s: Vec<f64>,
+    /// A call that has not moved for so many seconds no longer keeps its lease.
+    pub silence_s: f64,
 }
 
 impl Options {
@@ -33,6 +35,7 @@ impl Options {
         Self {
             dir: dir.into(),
             restart_waits_s: vec![2.0, 10.0, 30.0],
+            silence_s: 900.0,
         }
     }
 }
@@ -72,6 +75,9 @@ impl<T: Into<Fail>> From<T> for No {
     }
 }
 
+/// Most bytes of launcher.log, and as much again in launcher.log.old.
+const OWN_LOG_MOST: u64 = 5_000_000;
+const DB_TROUBLE: &str = "dash.db: ";
 /// Lines of our own log that the page shows.
 const EVENTS_KEPT: usize = 60;
 
@@ -102,6 +108,8 @@ pub struct App {
     pub(crate) estimates: crate::estimates::Estimates,
     /// What went into our own log last, for the page.
     events: Mutex<VecDeque<(String, String)>>,
+    own_log: Mutex<()>,
+    troubles: Mutex<Troubles>,
     pub(crate) awake: AtomicBool,
     pub(crate) passes: Mutex<crate::gateway::Passes>,
     publishing: Mutex<()>,
@@ -158,6 +166,8 @@ impl App {
                 gateway: Default::default(),
                 estimates: Default::default(),
                 events: Default::default(),
+                own_log: Mutex::default(),
+                troubles: Mutex::default(),
                 awake: AtomicBool::new(false),
                 passes: Mutex::default(),
                 publishing: Mutex::default(),
@@ -169,7 +179,6 @@ impl App {
                 me: me.clone(),
             }
         });
-        app.trim_own_log();
         for p in problems {
             app.log(&p);
             app.live().notice(&p.clone(), p);
@@ -332,21 +341,35 @@ impl App {
                 events.pop_front();
             }
         }
-        let file = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(self.logs.join("launcher.log"));
-        if let Ok(mut f) = file {
-            let _ = f.write_all(line.as_bytes());
+        {
+            let _one_at_a_time = lock(&self.own_log);
+            let _ = add_line(&self.logs.join("launcher.log"), &line, OWN_LOG_MOST);
         }
         let _ = std::io::stdout().write_all(line.as_bytes());
     }
 
-    /// Our own log is small, but a program that runs for years still needs a limit.
-    fn trim_own_log(&self) {
-        let path = self.logs.join("launcher.log");
-        if std::fs::metadata(&path).is_ok_and(|m| m.len() > 5_000_000) {
-            let _ = std::fs::rename(&path, self.logs.join("launcher.log.old"));
+    /// For what can go wrong many times a second: said once, and again when it comes back after a while.
+    fn log_trouble(&self, msg: &str) {
+        if lock(&self.troubles).is_new(msg, util::steady()) {
+            self.log(msg);
+        }
+    }
+
+    /// Says so when the database can be written again.
+    async fn look_after_troubles(&self) {
+        let over = lock(&self.troubles).over(util::steady());
+        let of_db = |t: &String| t.starts_with(DB_TROUBLE);
+        if !over.iter().any(of_db) || lock(&self.troubles).open.keys().any(of_db) {
+            return;
+        }
+        let stamp = util::stamp(util::now());
+        // No failure can also mean that nothing was written.
+        match self.db.run(move |s| s.set("written", Some(&stamp))).await {
+            Ok(()) => {
+                self.live().clear_notice("db");
+                self.log("dash.db can be written again.");
+            }
+            Err(e) => self.store_failed(&format!("{e:#}")),
         }
     }
 
@@ -364,7 +387,7 @@ impl App {
     }
 
     pub(crate) fn store_failed(&self, e: &str) {
-        self.log(&format!("dash.db: {e}"));
+        self.log_trouble(&format!("{DB_TROUBLE}{e}"));
         self.live().notice(
             "db",
             format!("dash.db could not be written ({e}). Check the disk. Some history is lost."),
@@ -445,7 +468,12 @@ impl App {
                 let Some(app) = me.upgrade() else { return };
                 // On a task of its own, so a fault in one pass is logged and the next still comes.
                 if let Err(e) = tokio::spawn(pass(app.clone())).await {
-                    app.log(&format!("a reader failed: {e}"));
+                    let what = e.try_into_panic().ok().and_then(|p| {
+                        let text = p.downcast_ref::<&str>().map(|s| s.to_string());
+                        text.or_else(|| p.downcast_ref::<String>().cloned())
+                    });
+                    let what = what.unwrap_or("no reason given".into());
+                    app.log_trouble(&format!("a reader failed and goes on: {what}"));
                 }
             }
         });
@@ -457,6 +485,7 @@ impl App {
         self.keep_leases(now);
         self.watch_the_run(now).await;
         self.keep_awake_if_needed().await;
+        self.look_after_troubles().await;
         let log = util::tail(&self.server_log(), 120, 65536);
         self.live().log = log;
         self.publish();
@@ -465,6 +494,41 @@ impl App {
     /// Key under which a watched port's readings are kept.
     pub(crate) fn watch_key(port: u16) -> String {
         format!("{WATCH_KEY}{port}")
+    }
+}
+
+/// Adds to a log file. A program that runs for years still needs a limit, so a full one makes room for a new one.
+fn add_line(path: &Path, line: &str, most: u64) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut f = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)?;
+    f.write_all(line.as_bytes())?;
+    let size = f.metadata()?.len();
+    drop(f);
+    if size > most {
+        std::fs::rename(path, path.with_extension("log.old"))?;
+    }
+    Ok(())
+}
+
+/// What goes wrong at the moment: the line in the log, and when it was last heard of, by `util::steady`.
+#[derive(Default)]
+struct Troubles {
+    open: HashMap<String, f64>,
+}
+
+impl Troubles {
+    fn is_new(&mut self, line: &str, now: f64) -> bool {
+        self.open.insert(line.into(), now).is_none()
+    }
+
+    /// Those not heard of for a while. They are new when they come back.
+    fn over(&mut self, now: f64) -> Vec<String> {
+        const QUIET_S: f64 = 30.0;
+        let gone = self.open.extract_if(|_, last| now - *last >= QUIET_S);
+        gone.map(|(line, _)| line).collect()
     }
 }
 
@@ -480,5 +544,29 @@ pub(crate) fn settle<T>(r: Result<Act<T>, Cut>) -> Act<T> {
             "Internal error: the action failed unexpectedly. See logs/launcher.log and try again."
                 .into(),
         ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_log_has_a_limit_and_trouble_is_said_once() {
+        let d = tempfile::tempdir().unwrap();
+        let path = d.path().join("launcher.log");
+        for i in 0..100 {
+            add_line(&path, &format!("line {i}\n"), 200).unwrap();
+        }
+        let read = |p: &Path| std::fs::read_to_string(p).unwrap();
+        let (new, old) = (read(&path), read(&path.with_extension("log.old")));
+        assert!(new.len() <= 200 && old.len() <= 210, "{new}{old}");
+        assert!((old + &new).ends_with("line 98\nline 99\n"));
+
+        let mut t = Troubles::default();
+        assert!(t.is_new("full", 1.0) && !t.is_new("full", 20.0));
+        assert!(t.over(49.0).is_empty());
+        assert_eq!(t.over(50.0), ["full"]);
+        assert!(t.is_new("full", 51.0));
     }
 }
