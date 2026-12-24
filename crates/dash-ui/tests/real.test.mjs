@@ -29,7 +29,7 @@ async function story(how) {
   };
   const says = (text, where = page) => where.getByText(text).first().waitFor();
 
-  await open("now");
+  await open("models");
   await press("start", null, async () => (await state()).server.phase === "running" && (await state()).server.responsive);
   await press("load", "model-a", async () => (await model("model-a")).status === "loaded");
   await press("unload", "model-a", async () => (await model("model-a")).status === "unloaded");
@@ -41,10 +41,14 @@ async function story(how) {
 
   await press("settings-open", "model-b");
   await page.locator("[data-field=ctx]:focus").waitFor();
-  await page.keyboard.type("5120");
+  const ctx = how === "mouse" ? 5120 : 6144;
+  await page.keyboard.type(String(ctx));
   await page.locator("[data-field=slots]").selectOption("2");
-  await press("fit", "model-b", () => page.locator("tr.editor .answer").count());
-  await press("settings-save", "model-b", async () => { const m = await model("model-b"); return m.ctx === 5120 && m.slots_conf === 2; });
+  await page.locator("#live-fit", { hasText: process.platform === "win32" ? /about/ : /This model about 0\.\d GB[\s\S]*Fits, with 5\.\d GB to spare/ }).waitFor();
+  await page.locator("#editor summary").focus();
+  await page.keyboard.press("Enter");
+  await press("fit", "model-b", () => page.locator("#editor .answer").count());
+  await press("settings-save", "model-b", async () => { const m = await model("model-b"); return m.ctx === ctx && m.slots_conf === 2; });
 
   await open("projects");
   if (how === "mouse") {
@@ -57,7 +61,7 @@ async function story(how) {
   // Two projects have a profile `p`. Only one of them is set up.
   await until("the page says which", async () => (await page.locator(".profile", { hasText: "set up now" }).evaluateAll(l => l.map(e => e.dataset.id))).join() === "one/p");
 
-  await open("now");
+  await open();
   await page.locator("[data-field=profile]").selectOption("one/p").catch(() => {});
   await press("profile-check", null, async () => (await state()).profile.check?.profile.endsWith("p"));
   const since = Date.now() / 1000 - 1; // times read from the log can be a tenth of a second off
@@ -66,7 +70,7 @@ async function story(how) {
   await until("calls are listed", async () => (await state()).calls.some(c => !c.tokens_known && c.profile === "p" && c.ts > since));
 
   // Both read a long prompt slowly, then write. No reading of the page may say 0 while they do.
-  await open("now");
+  await open();
   await api.fake({ prompt_tps: 600, gen_tps: 60 });
   const long = Array.from({ length: 1800 }, (_, i) => `${how}${i}`).join(" ");
   const work = Promise.all([api.complete("model-a", long, 120), api.watchedWork(long, 120)]);
@@ -74,18 +78,31 @@ async function story(how) {
   work.finally(() => { done = true; });
   const seen = { a: new Set(), w: new Set() };
   while (!done) {
-    const text = await page.evaluate(port => [document.querySelector(".live[data-id=model-a]")?.innerText ?? "", document.querySelector(`tr[data-id='${port}']`).innerText, document.body.innerText], api.watched);
-    assert.doesNotMatch(text[2], /(^|[^\d.,])0(\.0+)? tok\/s/m);
+    const text = await page.evaluate(port => [document.querySelector(".live[data-id=model-a]")?.innerText ?? "", document.querySelector(`li[data-id='${port}']`).innerText, document.body.innerText], api.watched);
+    assert.doesNotMatch(text[2].replace(/0\.0\s*tokens \/ s\s*All slots idle/, ""), /(^|[^\d.,])0(\.0+)?\s*(tok\/s|tokens \/ s)/m);
     [seen.a, seen.w].forEach((set, i) => ["reading", "no output yet", "tok/s"].forEach(w => text[i].includes(w) && set.add(w)));
     await page.waitForTimeout(100);
   }
   assert.deepEqual(await work, [200, 200]);
   await api.fake({});
+  // The bar of the call that is there now, against what the program says.
+  const slot = (await model("model-a")).stats.slots[0];
+  await page.locator(".live[data-id=model-a] details.slot summary").click();
+  await until("the bar agrees", async () => {
+    const [cached, fresh, written, free] = await page.locator(".live[data-id=model-a] [data-part]").evaluateAll(l => l.map(e => +e.innerText.replace(/\D/g, "")));
+    return cached + fresh + written === slot.ctx_used && free === slot.n_ctx - slot.ctx_used;
+  });
   for (const set of [seen.a, seen.w]) assert.ok(set.has("reading") && set.has("tok/s"), JSON.stringify([[...seen.a], [...seen.w]]));
 
-  await open("calls");
-  await page.locator("tbody tr[data-status=ok]").nth(2).waitFor();
-  await page.locator("tbody tr[data-status=cancelled]", { hasText: "Tokens not known: the client left before the end." }).first().waitFor();
+  await open("performance");
+  await page.locator("[data-perf=model-a]").click();
+  await page.locator("[data-lane='Slot 0'] rect.f-read").first().waitFor();
+  await page.locator("[data-lane='Slot 0'] rect.f-write").first().waitFor();
+  assert.match(await page.locator("[data-tile=reading]").innerText(), /typical/);
+  assert.match(await page.locator("[data-tile=reuse]").innerText(), /of prompt tokens/);
+  assert.match(await page.locator("[data-tile=context]").innerText(), /of 4,096 tokens/);
+  await page.locator("table.calls tr[data-status=ok]").nth(2).waitFor();
+  await page.locator("table.calls tr[data-status=cancelled]", { hasText: "Tokens not known: the client left before the end." }).first().waitFor();
 
   await open("tools");
   await page.locator("[data-field=model]").selectOption("model-a");
@@ -107,7 +124,7 @@ async function story(how) {
   await press("bench-cancel", null, async () => (await state()).bench?.status === "cancelled");
 
   // The queue: one project asks, is refused, asks again, is let in, and gives the card back.
-  await open("now");
+  await open();
   const ask = project => api.post("/api/lease", { project, profile: "p", ttl_s: 60 });
   const queued = async id => (await state()).lease.queue.find(l => l.id === id);
   if (!(await holder())) { const { lease } = await ask("one"); if ((await queued(lease.id))?.status === "needs_allow") await press("allow", lease.id); await until("one holds the card", async () => (await holder())?.project === "one" && (await holder()).status === "active"); }
@@ -119,7 +136,8 @@ async function story(how) {
   await press("allow", lease.id, async () => (await holder())?.id === lease.id && (await holder()).status === "active");
   await press("release", lease.id, async () => !(await holder()));
 
-  await open("history");
+  await open("performance");
+  await page.locator("[data-field=range]").selectOption("6");
   await page.locator("[data-metric=calls] :is(.line, .lone)").first().waitFor();
   await page.locator("[data-field=a] option").nth(1).waitFor({ state: "attached" });
   await press("compare");
@@ -128,7 +146,13 @@ async function story(how) {
   await report.locator("h1").first().waitFor();
   await report.close();
 
-  await open("now");
+  await open("log");
+  await page.locator("#log > div").nth(5).waitFor();
+  await page.locator("[data-logf=load]").click();
+  await page.locator("#log", { hasText: "model-a" }).waitFor();
+  await page.locator("#events", { hasText: "started llama-server" }).waitFor();
+
+  await open();
   await press("watched-stop", String(api.watched), async () => !(await state()).watched[0].up);
   await press("stop", null, async () => (await state()).server.phase === "stopped");
   await until("the page says so", async () => (await act("start").getAttribute("aria-disabled")) !== "true");
@@ -144,7 +168,7 @@ function differ(real, mock, at, out) {
     // Lists are compared as one entry that has every field any entry has.
     const all = l => l.every(v => kind(v) === "object") ? l.reduce((a, v) => { for (const k in v) a[k] ??= v[k]; return a; }, {}) : l[0];
     if (real.length && mock.length) differ(all(real), all(mock), at + "[]", out);
-  } else if (kind(real) === "object" && !/(flags|settings|record)$/.test(at)) {
+  } else if (kind(real) === "object" && !/(flags|settings|record|history\.models)$/.test(at)) {
     for (const k of new Set([...Object.keys(real), ...Object.keys(mock)])) {
       if (!(k in real)) out.add(`${at}.${k}: only in the mock`);
       else if (!(k in mock)) out.add(`${at}.${k}: only really`);
@@ -195,6 +219,9 @@ async function sameWords() {
       const [x, y] = await both(`/api/history?metric=${metric}&from=${to - 600}&to=${to}&points=50`);
       if (x.series[0] && x.series[0].unit !== y.series[0].unit) out.add(`${metric}: "${x.series[0].unit}" really, "${y.series[0].unit}" in the mock`);
     }
+    const old = await both("/api/history?points=50");
+    differ(Object.values(old[0].models)[0], Object.values(old[1].models)[0], "a model's history", out);
+    await both("/api/fit", { model: m, ctx: 4096, slots: 1 }, { model: w, ctx: 4096, slots: 1 });
     const [x] = await both("/api/runs?n=5");
     for (const p of [`/api/runs/compare?a=${x.runs[0].id}&b=${x.runs[1].id}`, "/api/reuse?days=7", "/api/calls?n=5", "/api/projects", "/api/profile/ready?name=one/p", "/api/ping"]) await both(p);
     await both("/api/server/stop", {}, {});
