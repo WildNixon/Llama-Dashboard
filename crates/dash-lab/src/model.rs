@@ -115,13 +115,10 @@ impl Norm {
 }
 
 enum Projections {
-    Separate {
-        q: Linear,
-        k: Linear,
-        v: Linear,
-    },
+    /// Queries, keys and values.
+    Separate(Box<[Linear; 3]>),
     /// Phi-3 stores the three as one matrix.
-    Joined(Linear),
+    Joined(Box<Linear>),
 }
 
 struct Attention {
@@ -143,13 +140,14 @@ impl Attention {
         device: &Device,
     ) -> Result<Self> {
         let projections = if file.has(&format!("{prefix}.attn_qkv.weight")) {
-            Projections::Joined(Linear::load(file, &format!("{prefix}.attn_qkv"), device)?)
+            let all = Linear::load(file, &format!("{prefix}.attn_qkv"), device)?;
+            Projections::Joined(Box::new(all))
         } else {
-            Projections::Separate {
-                q: Linear::load(file, &format!("{prefix}.attn_q"), device)?,
-                k: Linear::load(file, &format!("{prefix}.attn_k"), device)?,
-                v: Linear::load(file, &format!("{prefix}.attn_v"), device)?,
-            }
+            Projections::Separate(Box::new([
+                Linear::load(file, &format!("{prefix}.attn_q"), device)?,
+                Linear::load(file, &format!("{prefix}.attn_k"), device)?,
+                Linear::load(file, &format!("{prefix}.attn_v"), device)?,
+            ]))
         };
         let norms = if config.arch == Arch::Lfm2 {
             let eps = config.norm_eps;
@@ -179,7 +177,8 @@ impl Attention {
         } = pass;
         let (tokens, _) = x.dims2()?;
         let (q, k, v) = match &self.projections {
-            Projections::Separate { q, k, v } => {
+            Projections::Separate(parts) => {
+                let [q, k, v] = parts.as_ref();
                 (q.forward(x, *a)?, k.forward(x, *a)?, v.forward(x, *a)?)
             }
             Projections::Joined(all) => {
@@ -278,7 +277,7 @@ impl ShortConv {
 }
 
 enum Mixer {
-    Attention(Attention),
+    Attention(Box<Attention>),
     ShortConv(ShortConv),
 }
 
@@ -359,7 +358,8 @@ impl Model {
             let prefix = format!("blk.{index}");
             let eps = config.norm_eps;
             let mixer = if *kv_heads > 0 {
-                Mixer::Attention(Attention::load(f, &config, &prefix, *kv_heads, &device)?)
+                let attention = Attention::load(f, &config, &prefix, *kv_heads, &device)?;
+                Mixer::Attention(Box::new(attention))
             } else {
                 Mixer::ShortConv(ShortConv::load(f, &config, &prefix, &device)?)
             };

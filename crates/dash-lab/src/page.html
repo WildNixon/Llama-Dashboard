@@ -1,2 +1,430 @@
-{{TITLE}}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Lab: {{TITLE}}</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --page: #f9f9f9; --surface: #ffffff; --ink: #191919; --ink-2: #666666;
+  --line: #e7e7e7; --axis: #c2c2c2; --good: #0aac23; --mark: #191919;
+  --ramp: #ffffff #cce3fd #9dc8f7 #6aabf1 #338ced #2370cd #1757ac #0e3d7e;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #0b0b0b; --surface: #191919; --ink: #efefef; --ink-2: #9c9c9c;
+    --line: #303030; --axis: #474747; --mark: #efefef;
+    --ramp: #191919 #0e3d7e #1757ac #2370cd #338ced #6aabf1 #9dc8f7 #cce3fd;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; padding: 24px; background: var(--page); color: var(--ink);
+  font: 14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+main { max-width: 1280px; margin: 0 auto; display: grid; gap: 16px; }
+h1 { font-size: 22px; line-height: 1.3; margin: 0; overflow-wrap: anywhere; }
+h2 { font-size: 16px; margin: 0 0 4px; }
+p { margin: 0; max-width: 75ch; }
+.quiet { color: var(--ink-2); }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 16px; min-width: 0; }
+.note { border-left: 3px solid var(--axis); padding-left: 12px; }
+.pass { font-weight: 600; }
+.pass::before { content: "\2713"; color: var(--good); margin-right: 6px; }
+.scroll { overflow: auto; margin-top: 12px; }
+.controls { display: flex; flex-wrap: wrap; gap: 12px 16px; align-items: end; position: sticky; top: 0; z-index: 5; }
+.controls label { display: grid; gap: 2px; color: var(--ink-2); font-size: 12px; }
+select, button { font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--axis);
+  border-radius: 6px; padding: 5px 8px; max-width: 260px; }
+:focus-visible { outline: 2px solid var(--mark); outline-offset: 1px; }
+table { border-collapse: separate; border-spacing: 2px; font-variant-numeric: tabular-nums; }
+th { font-weight: 400; color: var(--ink-2); font-size: 12px; text-align: right; padding: 0 6px; white-space: nowrap; }
+.plain td, .plain th { text-align: right; padding: 3px 12px 3px 0; border-bottom: 1px solid var(--line); }
+.plain .word { text-align: left; }
+.plain { border-spacing: 0; }
+.grid td { padding: 0; text-align: center; font-size: 11px; border-radius: 3px; }
+.grid thead th { position: sticky; top: 0; background: var(--surface); z-index: 1; text-align: center; }
+.grid tbody th { position: sticky; left: 0; background: var(--surface); z-index: 1; }
+#entropy td button { all: unset; box-sizing: border-box; display: block; width: 30px; height: 24px; line-height: 24px;
+  cursor: pointer; border-radius: 3px; text-align: center; }
+#entropy td button:hover, #entropy td button:focus-visible, #entropy td button[aria-pressed=true] { box-shadow: 0 0 0 2px var(--mark); }
+#entropy .none { color: var(--ink-2); text-align: left; padding: 0 6px; height: 24px; }
+#lens { table-layout: fixed; }
+#lens td { height: 26px; overflow: hidden; white-space: pre; text-overflow: ellipsis; padding: 0 5px; cursor: default; }
+#lens td:hover, #lens td.at { box-shadow: 0 0 0 2px var(--mark); }
+#lens thead th { overflow: hidden; text-overflow: ellipsis; }
+#lens thead th.at { color: var(--ink); font-weight: 600; }
+.pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 340px); gap: 24px; }
+@media (max-width: 960px) { .pair { grid-template-columns: minmax(0, 1fr); } }
+#map { display: block; cursor: crosshair; }
+#sources { max-height: 560px; overflow: auto; margin-top: 12px; }
+#sources table { width: 100%; }
+#sources .bar { height: 6px; background: #338ced; border-radius: 0 4px 4px 0; }
+#sources td.track { width: 90px; }
+.legend { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 12px; color: var(--ink-2); }
+.legend canvas { border: 1px solid var(--line); border-radius: 3px; }
+#tip { position: fixed; z-index: 10; pointer-events: none; background: var(--surface); border: 1px solid var(--axis);
+  border-radius: 6px; padding: 8px 10px; box-shadow: 0 4px 16px rgb(0 0 0 / .2); max-width: 320px; font-size: 13px; }
+#tip b { font-size: 15px; }
+#tip div { overflow-wrap: anywhere; white-space: pre-wrap; }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1 id="name"></h1>
+    <p class="quiet" id="facts"></p>
+  </header>
+
+  <section class="card">
+    <h2>Checked against llama.cpp</h2>
+    <p class="pass" id="verdict"></p>
+    <p class="quiet" id="how"></p>
+    <div class="scroll"><table class="plain" id="check"></table></div>
+  </section>
+
+  <p class="note">Attention shows where a head looked, not why the model answered as it did. A head can look at a token and make little use of it, and much of the work happens in the layers' other half, which is not shown here.</p>
+
+  <div class="card controls">
+    <label>Layer <select id="layer"></select></label>
+    <label>Head <select id="head"></select></label>
+    <label>Token that looks <select id="token"></select></label>
+    <span class="quiet">Layers, heads and tokens count from 0.</span>
+  </div>
+
+  <section class="card">
+    <h2>How widely each head looks</h2>
+    <p class="quiet" id="entropy-text"></p>
+    <div class="scroll"><table class="grid" id="entropy"></table></div>
+    <div class="legend" id="entropy-legend"></div>
+  </section>
+
+  <section class="card">
+    <h2 id="map-title"></h2>
+    <p class="quiet">Each row is a token that looks, each column a token it can look at: itself and those before it. Each row adds up to 100%. Click a row, or focus the picture and use the arrow keys.</p>
+    <div class="pair">
+      <div>
+        <div class="scroll"><canvas id="map" tabindex="0" role="img"></canvas></div>
+        <div class="legend" id="map-legend"></div>
+      </div>
+      <div>
+        <h2 id="sources-title"></h2>
+        <div id="sources" tabindex="0"><table class="plain"></table></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>What each layer would predict (logit lens)</h2>
+    <p class="quiet">Each layer's output is read as if it were the last one. A cell shows the token that layer finds most likely to come after the column's token; the colour shows how sure it is. The last row is the model's real prediction. Early layers are often meaningless when read this way.</p>
+    <div class="scroll" style="max-height: 640px"><table class="grid" id="lens"></table></div>
+    <div class="legend" id="lens-legend"></div>
+    <div id="choices" class="scroll"></div>
+  </section>
+</main>
+<div id="tip" role="status" hidden></div>
+
 {{DATA}}
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const data = JSON.parse($("data").textContent);
+const n = data.tokens.length;
+const rowsPerHead = n * (n + 1) / 2;
+const withAttention = data.entropy.map((heads, i) => heads.length ? i : -1).filter(i => i >= 0);
+const state = { layer: withAttention.at(-1) ?? 0, head: 0, token: -1 };
+// The token whose row is listed: the chosen one, or the last when all are on show.
+const row = () => state.token < 0 ? n - 1 : state.token;
+
+function make(tag, text, attributes = {}) {
+  const e = document.createElement(tag);
+  if (text !== undefined) e.textContent = text;
+  for (const [k, v] of Object.entries(attributes)) e.setAttribute(k, v);
+  return e;
+}
+const visible = t => t.replace(/ /g, "\u2423").replace(/\n/g, "\\n").replace(/\r/g, "\\r").replace(/\t/g, "\\t")
+  .replace(/[\x00-\x1f\x7f]/g, c => "\\x" + c.charCodeAt(0).toString(16).padStart(2, "0"));
+const word = i => visible(data.token_texts[i]);
+const textOf = id => visible(data.texts[id]);
+const percent = p => p > 0 && p < 0.001 ? "<0.1%" : (p * 100).toFixed(1) + "%";
+
+// ---- colour: one blue, from the surface (nothing) to its far end (most) ----
+let ramp = [];
+function readRamp() {
+  const stops = getComputedStyle(document.documentElement).getPropertyValue("--ramp").trim().split(/\s+/)
+    .map(h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)));
+  ramp = Array.from({ length: 256 }, (_, i) => {
+    const at = i / 255 * (stops.length - 1), low = Math.min(Math.floor(at), stops.length - 2);
+    return stops[low].map((c, k) => Math.round(c + (stops[low + 1][k] - c) * (at - low)));
+  });
+}
+const step = share => Math.round(Math.max(0, Math.min(1, share)) * 255);
+function paint(element, share) {
+  const [r, g, b] = ramp[step(share)];
+  const light = [r, g, b].map(c => (c /= 255) <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+  const luminance = 0.2126 * light[0] + 0.7152 * light[1] + 0.0722 * light[2];
+  element.style.background = `rgb(${r} ${g} ${b})`;
+  element.style.color = luminance > 0.18 ? "#0b0b0b" : "#ffffff";
+}
+function legend(id, ticks) {
+  const holder = $(id), canvas = make("canvas");
+  canvas.width = 160; canvas.height = 10;
+  const c = canvas.getContext("2d");
+  for (let x = 0; x < 160; x++) { c.fillStyle = `rgb(${ramp[step(x / 159)]})`; c.fillRect(x, 0, 1, 10); }
+  holder.replaceChildren(make("span", ticks[0]), canvas, make("span", ticks[1]));
+  if (ticks[2]) holder.append(make("span", ticks[2]));
+}
+
+// ---- attention of one layer, unpacked when it is first shown ----
+const unpacked = new Map();
+function layerBytes(layer) {
+  if (!unpacked.has(layer)) {
+    if (unpacked.size > 3) unpacked.delete(unpacked.keys().next().value);
+    const text = atob($("attention-" + layer).textContent), bytes = new Uint8Array(text.length);
+    for (let i = 0; i < text.length; i++) bytes[i] = text.charCodeAt(i);
+    unpacked.set(layer, bytes);
+  }
+  return unpacked.get(layer);
+}
+// Stored as the square root of the share, in 255 steps.
+let shown = new Float32Array(rowsPerHead);
+function readHead() {
+  shown = new Float32Array(rowsPerHead);
+  const bytes = layerBytes(state.layer);
+  const heads = state.head < 0 ? [...Array(data.heads).keys()] : [state.head];
+  for (const h of heads) {
+    const start = h * rowsPerHead;
+    for (let i = 0; i < rowsPerHead; i++) shown[i] += (bytes[start + i] / 255) ** 2 / heads.length;
+  }
+}
+const share = (to, from) => shown[to * (to + 1) / 2 + from];
+
+// ---- heatmap ----
+const cell = Math.max(1, Math.min(26, Math.floor(620 / n)));
+const words = cell >= 13;
+const left = words ? 110 : 44, bottom = words ? 100 : 26;
+const cursor = { to: -1, from: -1 };
+const picture = document.createElement("canvas");
+picture.width = picture.height = n;
+function drawPicture() {
+  const c = picture.getContext("2d"), image = c.createImageData(n, n);
+  for (let to = 0; to < n; to++) for (let from = 0; from <= to; from++) {
+    const at = (to * n + from) * 4, colour = ramp[step(Math.sqrt(share(to, from)))];
+    image.data.set(colour, at); image.data[at + 3] = 255;
+  }
+  c.putImageData(image, 0, 0);
+}
+function clip(text, most) { const c = [...text]; return c.length > most ? c.slice(0, most - 1).join("") + "\u2026" : text; }
+function drawMap() {
+  const canvas = $("map"), size = n * cell, scale = window.devicePixelRatio || 1;
+  const width = left + size + 2, height = size + bottom + 2;
+  canvas.width = width * scale; canvas.height = height * scale;
+  canvas.style.width = width + "px"; canvas.style.height = height + "px";
+  const c = canvas.getContext("2d"), css = getComputedStyle(document.documentElement);
+  const ink = css.getPropertyValue("--ink"), quiet = css.getPropertyValue("--ink-2");
+  c.scale(scale, scale);
+  c.imageSmoothingEnabled = false;
+  c.drawImage(picture, left, 1, size, size);
+  c.strokeStyle = css.getPropertyValue("--axis"); c.lineWidth = 1;
+  c.beginPath(); c.moveTo(left - .5, 1); c.lineTo(left - .5, size + 1.5); c.lineTo(left + size, size + 1.5); c.stroke();
+  c.font = "11px system-ui, sans-serif"; c.textBaseline = "middle";
+  const every = words ? 1 : [5, 10, 20, 50, 100].find(e => e * cell >= 30) || 100;
+  for (let i = 0; i < n; i += every) {
+    const middle = i * cell + cell / 2 + 1;
+    c.fillStyle = i === row() ? ink : quiet;
+    c.textAlign = "right";
+    c.fillText(words ? clip(word(i), 11) + " " + i : i, left - 6, middle);
+    c.fillStyle = quiet;
+    if (words) {
+      c.save(); c.translate(left + i * cell + cell / 2, size + 8); c.rotate(-Math.PI / 2);
+      c.fillText(clip(word(i), 11), 0, 0); c.restore();
+    } else {
+      c.textAlign = "center"; c.fillText(i, left + i * cell + cell / 2, size + 14);
+    }
+  }
+  c.strokeStyle = ink; c.lineWidth = 1.5;
+  c.strokeRect(left - .5, row() * cell + .5, (row() + 1) * cell + 1, cell + 1);
+  if (cursor.to >= 0) c.strokeRect(left + cursor.from * cell - .5, cursor.to * cell + .5, cell + 1, cell + 1);
+  canvas.setAttribute("aria-label", `Attention of ${headName()} for ${n} tokens. The values of the chosen token are in the table beside it.`);
+}
+const headName = () => `layer ${state.layer}, ` + (state.head < 0 ? "average of all heads" : `head ${state.head}`);
+
+function drawSources() {
+  const to = row();
+  $("sources-title").textContent = `Where token ${to} \u201c${word(to)}\u201d looks`;
+  const head = make("thead"), top = make("tr");
+  top.append(make("th", "Token"), make("th", "Text", { class: "word" }), make("th", "Share"), make("th", ""));
+  head.append(top);
+  const body = make("tbody");
+  for (let from = 0; from <= to; from++) {
+    const line = make("tr"), track = make("td", undefined, { class: "track" }), bar = make("div", undefined, { class: "bar" });
+    bar.style.width = share(to, from) * 100 + "%"; track.append(bar);
+    line.append(make("td", from), make("td", clip(word(from), 16), { class: "word" }), make("td", percent(share(to, from))), track);
+    body.append(line);
+  }
+  $("sources").firstElementChild.replaceChildren(head, body);
+}
+
+// ---- entropy grid ----
+const widest = Math.max(Math.log2(n), 1);
+function entropyOf(layer, head) {
+  const bits = data.entropy[layer][head];
+  return (state.token < 0 ? bits.reduce((a, b) => a + b, 0) / n : bits[state.token]) / 100;
+}
+function drawEntropy() {
+  const who = state.token < 0 ? "Average over all tokens." : `For token ${state.token} \u201c${word(state.token)}\u201d.`;
+  $("entropy-text").textContent = `Entropy in bits: 0 means the head looks at one token only; each bit more doubles how many tokens share its attention. ${who} Rows are layers, columns are heads. Choose a cell to see that head below.`;
+  const table = $("entropy"), head = make("thead"), top = make("tr"), body = make("tbody");
+  top.append(make("th", "Layer"));
+  for (let h = 0; h < data.heads; h++) top.append(make("th", h, { scope: "col" }));
+  head.append(top);
+  for (let l = 0; l < data.layers; l++) {
+    const line = make("tr");
+    line.append(make("th", l, { scope: "row" }));
+    if (!data.entropy[l].length) line.append(make("td", "no attention: a convolution layer", { class: "none", colspan: data.heads }));
+    for (let h = 0; h < data.entropy[l].length; h++) {
+      const bits = entropyOf(l, h), box = make("td"), button = make("button", bits.toFixed(1), {
+        "aria-label": `Layer ${l}, head ${h}: ${bits.toFixed(2)} bits`,
+        "aria-pressed": l === state.layer && h === state.head, "data-layer": l, "data-head": h });
+      paint(button, bits / widest); box.append(button); line.append(box);
+    }
+    body.append(line);
+  }
+  table.replaceChildren(head, body);
+}
+function markEntropy() {
+  for (const b of $("entropy").querySelectorAll("button"))
+    b.setAttribute("aria-pressed", +b.dataset.layer === state.layer && +b.dataset.head === state.head);
+}
+
+// ---- logit lens ----
+function drawLens() {
+  const table = $("lens"), widths = make("colgroup"), head = make("thead"), top = make("tr"), body = make("tbody");
+  widths.append(make("col", undefined, { style: "width:56px" }));
+  top.append(make("th", "Layer"));
+  for (let t = 0; t < n; t++) {
+    widths.append(make("col", undefined, { style: "width:76px" }));
+    top.append(make("th", `${t} ${word(t)}`, { scope: "col", "data-to": t }));
+  }
+  head.append(top);
+  data.lens.forEach((tokens, l) => {
+    const line = make("tr");
+    line.append(make("th", l, { scope: "row" }));
+    tokens.forEach((choices, t) => {
+      const box = make("td", textOf(choices[0][0]), { "data-layer": l, "data-to": t });
+      paint(box, choices[0][1] / 10000); line.append(box);
+    });
+    body.append(line);
+  });
+  table.style.width = 56 + 78 * n + 4 + "px";
+  table.replaceChildren(widths, head, body);
+}
+function markLens() {
+  for (const e of $("lens").querySelectorAll(".at")) e.classList.remove("at");
+  $("lens").querySelector(`thead [data-to="${row()}"]`).classList.add("at");
+  // The same numbers as the tooltips, as a table for the chosen token.
+  const table = make("table", undefined, { class: "plain" }), caption = make("caption", `The five most likely tokens after token ${row()} \u201c${word(row())}\u201d, layer by layer`);
+  caption.style.cssText = "text-align:left;color:var(--ink-2);padding:8px 0";
+  table.append(caption);
+  data.lens.forEach((tokens, l) => {
+    const line = make("tr");
+    line.append(make("th", "Layer " + l, { scope: "row" }));
+    for (const [id, p] of tokens[row()]) line.append(make("td", `${clip(textOf(id), 16)} ${percent(p / 10000)}`, { class: "word" }));
+    table.append(line);
+  });
+  $("choices").replaceChildren(table);
+}
+
+// ---- tooltip ----
+function tip(x, y, strong, lines) {
+  const t = $("tip"); t.replaceChildren(make("b", strong), ...lines.map(l => make("div", l))); t.hidden = false;
+  const box = t.getBoundingClientRect();
+  t.style.left = Math.max(4, Math.min(x + 14, innerWidth - box.width - 8)) + "px";
+  t.style.top = Math.max(4, y + 14 + box.height > innerHeight ? y - box.height - 10 : y + 14) + "px";
+}
+const hideTip = () => { $("tip").hidden = true; };
+function tipForCursor() {
+  const box = $("map").getBoundingClientRect(), { to, from } = cursor;
+  tip(box.left + left + (from + 1) * cell, box.top + (to + 1) * cell, percent(share(to, from)),
+    [`Token ${to} \u201c${word(to)}\u201d looks at token ${from} \u201c${word(from)}\u201d`]);
+}
+
+// ---- wiring ----
+function showHead() { readHead(); drawPicture(); $("map-title").textContent = "Where the tokens look: " + headName(); drawMap(); drawSources(); }
+function choose(change) {
+  Object.assign(state, change);
+  $("layer").value = state.layer; $("head").value = state.head; $("token").value = state.token;
+  if ("token" in change) { drawEntropy(); markLens(); drawMap(); drawSources(); }
+  if ("layer" in change || "head" in change) { markEntropy(); showHead(); }
+}
+function drawAll() {
+  readRamp();
+  drawLens(); markLens();
+  legend("lens-legend", ["0%", "100% sure"]);
+  if (withAttention.length) {
+    drawEntropy(); showHead();
+    legend("entropy-legend", ["0 bits", widest.toFixed(1) + " bits (all tokens alike)"]);
+    legend("map-legend", ["0%", "100%", "Small shares are drawn stronger: a quarter of the share has half the colour."]);
+  }
+}
+
+$("name").textContent = data.model;
+$("facts").textContent = `${data.architecture}, ${data.layers} layers, ${data.heads} heads, ${n} tokens`;
+const check = data.check;
+$("verdict").textContent = `The predictions match. Largest difference ${check.max_difference.toFixed(4)}, allowed ${check.tolerance} (natural logarithm of the probability).`;
+$("how").textContent = `The top ${check.rows.length} predictions for the token after the prompt, compared with llama.cpp${data.reference_build ? " " + data.reference_build : ""}. Calculated ${data.arithmetic === "full precision" ? "at full precision" : data.arithmetic}. Nothing on this page is drawn when they differ by more than the limit.`;
+{
+  const top = make("tr");
+  for (const t of ["Token", "Text", "llama.cpp", "dash-lab", "Difference"]) top.append(make("th", t, t === "Text" ? { class: "word" } : {}));
+  $("check").append(top);
+  for (const r of check.rows) {
+    const line = make("tr");
+    line.append(make("td", r.token), make("td", textOf(r.token), { class: "word" }), make("td", r.llama_cpp.toFixed(4)), make("td", r.dash_lab.toFixed(4)), make("td", r.difference.toFixed(4)));
+    $("check").append(line);
+  }
+}
+for (const l of withAttention) $("layer").append(make("option", l, { value: l }));
+$("head").append(make("option", "average of all heads", { value: -1 }));
+for (let h = 0; h < data.heads; h++) $("head").append(make("option", h, { value: h }));
+$("token").append(make("option", "all tokens", { value: -1 }));
+for (let t = 0; t < n; t++) $("token").append(make("option", `${t}: ${clip(word(t), 24)}`, { value: t }));
+$("layer").value = state.layer; $("head").value = state.head; $("token").value = -1;
+for (const id of ["layer", "head", "token"]) $(id).onchange = e => choose({ [id]: +e.target.value });
+
+$("entropy").onclick = e => { const b = e.target.closest("button"); if (b) choose({ layer: +b.dataset.layer, head: +b.dataset.head }); };
+$("map").onpointermove = e => {
+  const box = $("map").getBoundingClientRect();
+  const from = Math.floor((e.clientX - box.left - left) / cell), to = Math.floor((e.clientY - box.top - 1) / cell);
+  const inside = to >= 0 && to < n && from >= 0 && from <= to;
+  if (inside && to === cursor.to && from === cursor.from) return;
+  cursor.to = inside ? to : -1; cursor.from = inside ? from : -1;
+  drawMap(); if (inside) tipForCursor(); else hideTip();
+};
+$("map").onpointerleave = $("map").onblur = () => { cursor.to = cursor.from = -1; hideTip(); drawMap(); };
+$("map").onclick = () => { if (cursor.to >= 0) choose({ token: cursor.to }); };
+$("map").onkeydown = e => {
+  const move = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] }[e.key];
+  if (e.key === "Enter" && cursor.to >= 0) return choose({ token: cursor.to });
+  if (!move) return;
+  e.preventDefault();
+  if (cursor.to < 0) { cursor.to = row(); cursor.from = 0; }
+  else {
+    cursor.to = Math.max(0, Math.min(n - 1, cursor.to + move[0]));
+    cursor.from = Math.max(0, Math.min(cursor.to, cursor.from + move[1]));
+  }
+  drawMap(); tipForCursor();
+};
+$("lens").onpointermove = e => {
+  const box = e.target.closest("td"); if (!box) return hideTip();
+  const l = +box.dataset.layer, t = +box.dataset.to;
+  tip(e.clientX, e.clientY, textOf(data.lens[l][t][0][0]) + "  " + percent(data.lens[l][t][0][1] / 10000),
+    [`Layer ${l}, after token ${t} \u201c${word(t)}\u201d`, ...data.lens[l][t].slice(1).map(([id, p]) => `${textOf(id)}  ${percent(p / 10000)}`)]);
+};
+$("lens").onpointerleave = hideTip;
+$("lens").onclick = e => { const box = e.target.closest("[data-to]"); if (box) choose({ token: +box.dataset.to }); };
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", drawAll);
+drawAll();
+</script>
+</body>
+</html>

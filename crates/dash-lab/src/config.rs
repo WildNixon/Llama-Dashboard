@@ -143,6 +143,7 @@ impl ModelConfig {
         let norm_eps = file
             .real(&format!("{name}.attention.layer_norm_rms_epsilon"))
             .ok_or_else(|| anyhow!("The file does not give {name}.attention.layer_norm_rms_epsilon. It may be damaged."))?;
+        let rope = read_rope(file, arch, &name, head_dim, context, server_context)?;
         let vocab = match file.shape("token_embd.weight")? {
             [vocab, width] if *width == embedding => *vocab,
             other => bail!(
@@ -160,7 +161,7 @@ impl ModelConfig {
             vocab,
             context,
             norm_eps: norm_eps as f32,
-            rope: read_rope(file, arch, &name, head_dim, context, server_context)?,
+            rope,
             conv_width: if arch == Arch::Lfm2 {
                 need("shortconv.l_cache")?
             } else {
