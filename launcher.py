@@ -18,6 +18,7 @@ import subprocess
 import sys
 import threading
 import time
+from collections import deque
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -51,6 +52,10 @@ DEFAULT_CONFIG = {
 
 def log(msg):
     line = time.strftime("%Y-%m-%d %H:%M:%S ") + msg
+    try:
+        APP.events.append([time.strftime("%H:%M:%S"), msg])
+    except Exception:
+        pass
     try:
         with open(os.path.join(APP.logs, "launcher.log"), "a", encoding="utf-8") as f:
             f.write(line + "\n")
@@ -191,6 +196,35 @@ def kill_pid(pid, tree=True):
 
 
 CTX_KEYS = ("c", "ctx-size")
+SLOT_PARAMS = ("temperature", "top_k", "top_p", "min_p", "repeat_penalty", "n_predict")
+HISTORY_SECONDS = 900
+
+
+def memory_summary(mem):
+    """Graphics memory a model needs, from the `memory` field newer llama.cpp
+    routers put on each model in GET /models. None when the server has none."""
+    if not isinstance(mem, dict):
+        return None
+
+    def gpu(part, keys):
+        if not isinstance(part, dict):
+            return None
+        total = 0
+        for d in part.get("devices") or []:
+            if isinstance(d, dict) and d.get("kind") == "device":
+                total += sum(d.get(k) or 0 for k in keys)
+        return total / 1048576
+
+    out = {"status": mem.get("status"), "loaded_mib": None, "fixed_mib": None, "mib_per_token": None}
+    eff = gpu(mem.get("effective"), ("model", "context", "compute"))
+    if eff:
+        out["loaded_mib"] = round(eff)
+    low = mem.get("min")
+    n_ctx = low.get("n_ctx") if isinstance(low, dict) else None
+    if n_ctx:
+        out["fixed_mib"] = round(gpu(low, ("model", "compute")))
+        out["mib_per_token"] = gpu(low, ("context",)) / n_ctx
+    return out
 SLOT_KEYS = ("parallel", "np")
 
 
@@ -262,6 +296,12 @@ class App:
         self.poll_lock = threading.Lock()
         self.dead_since = {}                  # (model id, port) -> first seen dead
         self.local_failed = set()             # ids whose load died (see reap_dead_loaders)
+        self.events = deque(maxlen=60)        # [clock time, message] of what the launcher did
+        self.history = {}                     # model id -> deque of [t, tok/s, queued, [slot phase]]
+        self.wait_since = {}                  # model id -> when requests started queueing
+        self.waits = deque(maxlen=200)        # finished queueing spells: (end time, model id, seconds)
+        self.slot_cache = {}                  # model id -> {task: prompt tokens reused from cache}
+        self.done_cache = {}                  # model id -> (time, tokens reused by the call just finished)
 
     # ---- config and preset
 
@@ -1182,6 +1222,9 @@ class App:
                         "out_tokens": int(d[2]), "gen_s": round(d[3], 3),
                         "total_s": round(d[1] + d[3], 3),
                         "gen_tps": round(d[2] / d[3], 1) if d[3] > 0 else None}
+                done = self.done_cache.pop(e["id"], None)
+                if done and now - done[0] <= 3.0:
+                    call["cached_tokens"] = int(done[1])
                 self.counters[key] = raw
                 self.calls = (self.calls + [call])[-200:]
                 try:
@@ -1244,11 +1287,16 @@ class App:
             else:
                 self.prev_decoded.pop(key, None)
             live += tps
+            shown = busy or s.get("id_task") is not None
+            par = s.get("params") if isinstance(s.get("params"), dict) else {}
             out.append({"id": s.get("id"), "busy": busy, "task": s.get("id_task"),
-                        "n_ctx": n_ctx, "ctx_used": used if (busy or s.get("id_task") is not None) else 0,
+                        "n_ctx": n_ctx, "ctx_used": used if shown else 0,
                         "decoded": decoded if busy else 0,
                         "remaining": nt.get("n_remain") if busy else None,
-                        "tps": round(tps, 1)})
+                        "tps": round(tps, 1),
+                        "phase": ("writing" if decoded > 0 else "reading") if busy else "idle",
+                        "cached": min(used, s.get("n_prompt_tokens_cache") or 0) if shown else 0,
+                        "params": {k: par[k] for k in SLOT_PARAMS if k in par} if busy else None})
         return out, round(live, 1), fresh
 
     @staticmethod
@@ -1290,6 +1338,10 @@ class App:
                 "tokens_out": int(met.get("tokens_predicted_total", 0)),
                 "tokens_in": int(met.get("prompt_tokens_total", 0)),
                 "deferred": int(met.get("requests_deferred", 0)),
+                "ctx_peak": int(met.get("n_tokens_max", 0)),
+                "busy_per_decode": round(met.get("n_busy_slots_per_decode", 0.0), 2),
+                "drafted": int(met.get("spec_decode_num_draft_tokens_total", 0)),
+                "draft_accepted": int(met.get("spec_decode_num_accepted_tokens_total", 0)),
                 "raw": [met.get("prompt_tokens_total", 0.0), met.get("prompt_seconds_total", 0.0),
                         met.get("tokens_predicted_total", 0.0),
                         met.get("tokens_predicted_seconds_total", 0.0)] if st2 == 200 else None}
@@ -1318,6 +1370,7 @@ class App:
                 "exit_code": st.get("exit_code"), "missing": size is None,
                 "ctx": conf_ctx, "slots_conf": conf_slots,
                 "vision": bool(arg("--mmproj")), "stats": None,
+                "memory": memory_summary(m.get("memory")),
                 "port": int(iport) if iport and iport.isdigit() and iport != "0" else None}
 
     def reap_dead_loaders(self, raw, models, now):
@@ -1378,6 +1431,51 @@ class App:
             entry["note"] = "not answering"
         entry["stats"] = self.stats_for(base, None, now, f"watch{port}")
         return entry
+
+    def track(self, models, now):
+        """Keep the last 15 minutes of speed, queue and slot activity per loaded
+        model, time how long requests queue, and note how much of a finished
+        call's prompt came from the cache."""
+        live = set()
+        for e in models:
+            st = e.get("stats")
+            if e["status"] != "loaded" or not st:
+                continue
+            mid = e["id"]
+            live.add(mid)
+            slots = st.get("slots") or []
+            hist = self.history.setdefault(mid, deque())
+            hist.append([round(now, 1), st.get("tps_live") or 0, st.get("deferred") or 0,
+                         [{"reading": 1, "writing": 2}.get(s.get("phase"), 0) for s in slots]])
+            while hist and now - hist[0][0] > HISTORY_SECONDS:
+                hist.popleft()
+            if st.get("deferred"):
+                self.wait_since.setdefault(mid, now)
+            elif mid in self.wait_since:
+                self.waits.append((now, mid, round(now - self.wait_since.pop(mid), 1)))
+            recent = [w[2] for w in self.waits if w[1] == mid and now - w[0] <= 300]
+            st["waits"] = {"count": len(recent), "longest": max(recent) if recent else 0,
+                           "now": round(now - self.wait_since[mid], 1) if mid in self.wait_since else None}
+            if st.get("slots_ok"):
+                cur = {s["task"]: s.get("cached") or 0 for s in slots if s.get("busy")}
+                prev = self.slot_cache.get(mid, {})
+                gone = [t for t in prev if t not in cur]
+                if gone:
+                    self.done_cache[mid] = (now, sum(prev[t] for t in gone))
+                self.slot_cache[mid] = cur
+        for d in (self.history, self.wait_since, self.slot_cache, self.done_cache):
+            for mid in [k for k in d if k not in live]:
+                del d[mid]
+
+    def history_view(self):
+        out = {}
+        with self.poll_lock:
+            for mid, hist in self.history.items():
+                rows = list(hist)
+                width = max((len(r[3]) for r in rows), default=0)
+                out[mid] = {"t": [r[0] for r in rows], "tps": [r[1] for r in rows], "queued": [r[2] for r in rows],
+                            "slots": [[r[3][i] if i < len(r[3]) else 0 for r in rows] for i in range(width)]}
+        return {"ok": True, "now": time.time(), "seconds": HISTORY_SECONDS, "models": out}
 
     def poll_once(self):
         with self.poll_lock:
@@ -1441,6 +1539,7 @@ class App:
                             e["stats"] = futs[e["id"]].result(timeout=6)
                         except Exception:
                             e["stats"] = None
+                self.track(models, now)
                 self.record_calls(models, now)
                 with self.lock:
                     for e in models:
@@ -1494,6 +1593,7 @@ class App:
                             "applying": self.applying, "check": self.last_check},
                 "calls": self.calls[-15:],
                 "defaults": self.default_settings(),
+                "events": list(self.events)[-30:],
             }
             self.snapshot = snap
         return snap
@@ -1569,6 +1669,8 @@ class Handler(BaseHTTPRequestHandler):
                 except Exception:
                     pass
             return self.send_json({"ok": True, "calls": rows})
+        if path == "/api/history":
+            return self.send_json(APP.history_view())
         if path == "/api/ping":
             return self.send_json({"ok": True, "app": "llama-dashboard"})
         self.send_json({"ok": False, "error": "not found"}, 404)
