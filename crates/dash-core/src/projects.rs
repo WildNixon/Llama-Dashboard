@@ -35,7 +35,8 @@ pub struct Target {
     pub auto_restart: bool,
     pub allow_unattended: bool,
     pub blocked_by: Vec<String>,
-    file: Option<PathBuf>,
+    /// The TOML file it came from; none for profiles.json.
+    pub(crate) file: Option<PathBuf>,
 }
 
 #[derive(Default)]
