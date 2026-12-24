@@ -127,12 +127,15 @@ async fn t04_t05_t06_load_and_activity() {
     let mut readings = vec![];
     let run = d.generate(A, 50, 1200);
     tokio::pin!(run);
+    let t0 = std::time::Instant::now();
     loop {
         tokio::select! {
             r = &mut run => { assert_eq!(r.0, 200); break }
             () = tokio::time::sleep(Duration::from_millis(100)) => {
+                let asked = t0.elapsed().as_millis();
                 let m = d.model(A).await;
                 let (st, slot) = (&m["stats"], &m["stats"]["slots"][0]);
+                eprintln!("T asked {asked} took {} busy {} {} decoded {}", t0.elapsed().as_millis() - asked, st["busy"], m["activity"], slot["decoded"]);
                 if st["busy"] == 1 {
                     let number = |v: &Value| v.as_f64().unwrap();
                     readings.push((m["activity"].as_str().unwrap().to_string(), number(&st["tps_live"]),

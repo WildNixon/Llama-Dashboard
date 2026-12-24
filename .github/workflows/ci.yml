@@ -1,13 +1,13 @@
-name: Setup trial
+name: Timing trial
 on:
   push:
     branches: [claude/setup-trial]
 permissions:
   contents: read
 jobs:
-  setup:
+  timing:
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: actions/cache@v4
@@ -15,10 +15,12 @@ jobs:
           path: |
             ~/.cargo/registry
             target
-          key: trial-${{ hashFiles('Cargo.lock') }}
+          key: timing-${{ hashFiles('Cargo.lock') }}
       - run: rustup toolchain install 1.101.0 --profile minimal; rustup default 1.101.0
-      - run: cargo build --locked -p dash-server -p dash-setup --bin llama-dash --bin llama-dash-setup
-      - run: python crates/dash-setup/pack.py out/pack target/debug/llama-dash.exe target/debug/llama-dash-setup.exe
-      - env:
-          PYTHONUTF8: 1
-        run: python crates/dash-setup/tests/on_windows.py out/pack
+      - run: cargo build --locked -p dash-server -p fake-llama; cargo test --locked -p dash-server --test same_as_before --no-run
+      - name: Alone, 10 times
+        shell: bash
+        run: for i in $(seq 10); do echo "ROUND alone $i"; cargo test -q --locked -p dash-server --test same_as_before t04 -- --nocapture 2>&1 | grep -aE "^T |never|test result" || true; done
+      - name: All together, 6 times
+        shell: bash
+        run: for i in $(seq 6); do echo "ROUND together $i"; cargo test -q --locked -p dash-server --test same_as_before -- --nocapture 2>&1 | grep -aE "^T |never|test result|panicked" || true; done
