@@ -1,44 +1,212 @@
 {
-  "status": "TEMPLATE: not registered. The grader fills every <...> and every null below, sets this to \"registered\", and commits the file before any counted data exists. gym/run.py refuses a counted run until then.",
-  "prereg_id": "G2-v1-<the question in 3-5 words>",
-  "lane": "G2",
-  "title": "Same as today, in Rust",
-  "written_at": "<ISO-8601 time with UTC offset>",
-  "written_by": "<the grader's badge id: never the builder's, never the manager who directed the build>",
-  "written_before": "<proof that no counted data existed, e.g. 'gym/series/G2.json held no point'>",
-  "supersedes": null,
-  "question": "<Does the thing under test do the task, as it ships?>",
-  "null": "the mean of each unit's values: the strongest answer that knows nothing the thing under test is meant to know",
-  "unit_of_inference": "one distinct list of values; a list seen twice counts once",
-  "statistic": "headline = percent of units answered right; delta = answers minus the null, in points, paired by unit",
-  "estimator": "paired bootstrap resampling distinct units, B = 2000, seed 0 (gym_kit.paired_bootstrap)",
-  "min_n": {"units": null, "comment": "the grader sets this before any counted data: the fewest units a verdict may rest on"},
-  "bars": [
-    {"id": "b1", "what": "headline >= threshold, in percent", "kind": "guard", "threshold": null,
-     "comment": "the grader sets the threshold before any counted data; it never moves after"},
-    {"id": "b2", "what": "the CI lower bound of the delta is above 0: the answers beat the null", "kind": "ship"}
-  ],
-  "vetoes": [
-    {"name": "padding", "what": "a repeated list counts once; a list of fewer than 3 values is skipped and counted"}
-  ],
-  "controls": [
-    {"name": "rotated_key", "expect": "the answers score at most 20 percent against the truth rotated by one unit", "void_if": "above 20"},
-    {"name": "grader_selfcheck", "expect": "the true key scores 100 and an all-wrong key 0, every run", "void_if": "either is graded wrong"},
-    {"name": "stand_in", "expect": "the artifacts come from the contract's command", "void_if": "a counted run graded the lane's stand-in"},
-    {"name": "blast_radius", "expect": "git status is clean after the run", "void_if": "the run changed the checkout"}
-  ],
-  "decision_rule": {
-    "VOID": "any control fails, or the artifact is missing (report n = 0)",
-    "MEASURING": "units < min_n.units",
-    "FAIL": "b1 fails, or the CI of the delta lies below 0",
-    "PASS": "b1 holds and the CI of the delta lies above 0",
-    "MARGINAL": "b1 holds and the CI of the delta straddles 0"
+ "status": "registered",
+ "prereg_id": "G2-v1-old-paths-stop-adopt",
+ "lane": "G2",
+ "title": "Same as today, in Rust: old paths, quick Stop, models outlive the dashboard",
+ "written_at": "2026-12-24T03:44:26+00:00",
+ "written_by": "independent grader session (no badge: this container has no crew office); not the builder, not the manager who directed the build",
+ "written_before": "gym/series/G2.json held no point, and the grader had seen no program and no builder code, only the contract, docs/API.md, docs/FAKE_LLAMA.md, dash-types and launcher.py",
+ "supersedes": null,
+ "question": "Does llama-dash do what launcher.py does on every old path, apart from the five listed differences, stop within 5 s in a stuck setup, and leave its models running when it ends?",
+ "null": "none is scored: a unit is a yes-or-no behaviour. The dumb winner, a program that answers ok to everything, is caught because effects are read from the fake server, the process table and files, not from the answer",
+ "unit_of_inference": "one named behaviour, driven with inputs the grader chose; it holds when every one of its checks holds. Checks are never averaged",
+ "statistic": "units that hold; the headline (percent of units that hold) is only for the chart",
+ "min_n": {
+  "units": 24
+ },
+ "bars": [
+  {
+   "id": "b1",
+   "what": "every registered P0 unit holds",
+   "kind": "ship",
+   "threshold": 100
+  }
+ ],
+ "units": [
+  {
+   "id": "G2-STOPPED",
+   "req": "PORT-01",
+   "what": "starts nothing by itself; lists models while stopped; load and stop while stopped answer as before",
+   "p": "P0"
   },
-  "contract": {
-    "path": "",
-    "sha256": "",
-    "comment": "Once the builder's contract exists, the grader reads it and pins it here: path = \"gym/contracts/G2-artifacts.md\" (from the checkout's top), sha256 = the sha256 of that file as read. A later change to the contract is pinned by a dated amendment, never by editing this block."
+  {
+   "id": "G2-GUARD",
+   "req": "PORT-02",
+   "what": "403 for a missing header, a foreign Origin or Host; 400 for bad bodies and missing fields; 404 for unknown paths; local address only",
+   "p": "P0"
   },
-  "constants_pinned_in_code": ["MIN_VALUES = 3", "CONTROL_MAX = 20.0", "TOLERANCE = 1e-9"],
-  "amendments": []
+  {
+   "id": "G2-PAGES",
+   "req": "PORT-02",
+   "what": "/api/ping, /, /classic, a second dashboard, --version",
+   "p": "P0"
+  },
+  {
+   "id": "G2-START",
+   "req": "PORT-01",
+   "what": "start gives one llama-server with the pid it names; starts at once change nothing",
+   "p": "P0"
+  },
+  {
+   "id": "G2-LOAD",
+   "req": "PORT-01",
+   "what": "load, load twice, and watching loads nothing",
+   "p": "P0"
+  },
+  {
+   "id": "G2-ACTIVITY",
+   "req": "PORT-02",
+   "what": "live speed and context use during a generation; tps_avg is the last call's speed (difference 2)",
+   "p": "P0"
+  },
+  {
+   "id": "G2-FIELDS",
+   "req": "PORT-02",
+   "what": "every field launcher.py gave in /api/state and /api/calls is still there",
+   "p": "P0"
+  },
+  {
+   "id": "G2-EVICT",
+   "req": "PORT-01",
+   "what": "a third load with models_max 2 leaves two loaded",
+   "p": "P0"
+  },
+  {
+   "id": "G2-UNLOAD",
+   "req": "PORT-01",
+   "what": "unload, unload twice, unload-all",
+   "p": "P0"
+  },
+  {
+   "id": "G2-BAD-MODEL",
+   "req": "PORT-01",
+   "what": "a missing file, an unknown id and a child that dies while 'loading' are reported, and the server lives",
+   "p": "P0"
+  },
+  {
+   "id": "G2-STOP",
+   "req": "PORT-01",
+   "what": "Stop leaves no process and a free port; quick start and stop cycles",
+   "p": "P0"
+  },
+  {
+   "id": "G2-CRASH",
+   "req": "PORT-01",
+   "what": "a killed server shows as crashed, its models' processes are cleared, start works again",
+   "p": "P0"
+  },
+  {
+   "id": "G2-ADOPT-SIGKILL",
+   "req": "PORT-04",
+   "what": "after SIGKILL of llama-dash server and model run on, and the next llama-dash adopts them",
+   "p": "P0"
+  },
+  {
+   "id": "G2-ADOPT-SIGTERM",
+   "req": "PORT-04",
+   "what": "the same after SIGTERM",
+   "p": "P0"
+  },
+  {
+   "id": "G2-WATCHED",
+   "req": "PORT-01",
+   "what": "watched servers are seen and stopped; a foreign program is left alone",
+   "p": "P0"
+  },
+  {
+   "id": "G2-RESCAN",
+   "req": "PORT-01",
+   "what": "new model files are added to models.ini once",
+   "p": "P0"
+  },
+  {
+   "id": "G2-PORTS",
+   "req": "PORT-01",
+   "what": "a taken server port, a missing server_exe, and exit code 2 on a taken dashboard port",
+   "p": "P0"
+  },
+  {
+   "id": "G2-PROFILE-APPLY",
+   "req": "PORT-02",
+   "what": "profiles.json profiles are listed, refused or set up, with the record and its files",
+   "p": "P0"
+  },
+  {
+   "id": "G2-PROFILE-AGAIN",
+   "req": "PORT-02",
+   "what": "apply again without a restart, after drift, and to another profile; /api/profile/ready",
+   "p": "P0"
+  },
+  {
+   "id": "G2-PROFILE-BLOCK",
+   "req": "PORT-02",
+   "what": "refuse_if_shiro_running; the profile outlives the dashboard; Stop and a plain start clear it",
+   "p": "P0"
+  },
+  {
+   "id": "G2-SETTINGS",
+   "req": "PORT-01",
+   "what": "context and slots per model and as defaults, in models.ini and on the running server",
+   "p": "P0"
+  },
+  {
+   "id": "G2-SETTINGS-PROFILE",
+   "req": "PORT-01",
+   "what": "an edit inside a profile goes to profiles.json too and causes no restart",
+   "p": "P0"
+  },
+  {
+   "id": "G2-STOP-STUCK-APPLY",
+   "req": "PORT-03",
+   "what": "Stop during profile/apply with a hanging load: answered within 5 s, nothing left, the apply says it was stopped",
+   "p": "P0"
+  },
+  {
+   "id": "G2-STOP-STUCK-RELOAD",
+   "req": "PORT-03",
+   "what": "the same during a settings reload (difference 1)",
+   "p": "P0"
+  }
+ ],
+ "live_controls": [
+  "something-left-running"
+ ],
+ "controls": [
+  {
+   "name": "something-left-running",
+   "expect": "the 'nothing left running' check, made while three llama-servers run, must not hold",
+   "void_if": "it holds"
+  },
+  {
+   "name": "grader_selfcheck",
+   "expect": "every operator accepts a true value and rejects a false one, and no check of the run would hold against a wrong expected value",
+   "void_if": "any is judged wrong"
+  },
+  {
+   "name": "stand_in",
+   "expect": "the programs come from the contract's command",
+   "void_if": "a counted run drove the lane's Python stand-in"
+  }
+ ],
+ "decision_rule": {
+  "VOID": "a control holds or did not run, the self-check fails, the lane's own code breaks, or checks come for a unit not registered here (n = 0)",
+  "FAIL": "a P0 unit was driven and does not hold, however many others do",
+  "STARVED": "no P0 unit fails, but one could not be driven because this machine lacks something, or the build gave no programs; the rows say what",
+  "MEASURING": "no P0 unit fails, and some were not driven (GYM_ONLY picked a part)",
+  "MARGINAL": "every P0 unit holds and a P1 unit does not",
+  "PASS": "every registered unit holds, optional ones aside",
+  "SATURATED": "never used: a yes-or-no behaviour has no scale to be pinned on"
+ },
+ "not_covered": [
+  "Card memory figures, nvidia-smi and Windows process calls: they need the user's PC (M9).",
+  "Whether every button of /classic works in a browser: only that the page is the same bytes and every path it calls behaves."
+ ],
+ "contract": {
+  "path": "gym/contracts/G2-artifacts.md",
+  "sha256": "aac86a46fa15acccf49ed8981275961de7ec8b75a3986454d1fd6d2092ed4c2e"
+ },
+ "constants_pinned_in_code": [
+  "STOP_S = 5.0"
+ ],
+ "amendments": []
 }

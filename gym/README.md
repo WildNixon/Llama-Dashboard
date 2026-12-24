@@ -102,7 +102,16 @@ One point per counted run, oldest first. A file with no point is a lane that has
 never changes grader version or prereg in place: a new instrument starts a new file, and the old one is moved
 aside, not deleted.
 
-## The example lane
+## The lanes here
 
-`lanes/g1_example.py` is a whole lane on a toy task, to copy and replace. Until its `COLLECT` names the
-contract's command it grades its own stand-in, and a counted run on the stand-in is VOID.
+G1 to G8 check behaviour, not a score: a unit is one named behaviour from the contract, registered in the prereg, and a
+P0 behaviour that fails is a FAIL. They share `lanes/dash_rig.py` (build, start and stop the programs, record, grade).
+Each check is one line of `checks.jsonl` in the run folder with what was expected and what was seen.
+
+`lanes/standin*.py` are small Python stand-ins for the programs. Only the selftests use them: an honest one must PASS, and
+one with a planted bug must FAIL at the named behaviour. A counted run on them is VOID.
+
+    GYM_ONLY=G3-COUNTS,G3-STATES python3 gym/run.py dev G3    a part of a lane (says MEASURING, or FAIL)
+    GYM_KEEP=1 python3 gym/lanes/g3_true_numbers.py            a selftest that keeps its folders
+
+Where a contract could be read two ways, `contracts/GRADER-QUESTIONS.md` says which reading a lane uses.

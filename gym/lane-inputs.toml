@@ -14,13 +14,13 @@
 version = 1
 
 [always]   # paths that can change every lane
-paths = ["gym/gym_kit.py", "gym/run.py"]
+paths = ["gym/gym_kit.py", "gym/run.py", "gym/lanes/dash_rig.py", "gym/lanes/standin*.py", "Cargo.toml", "Cargo.lock", "crates/"]
 
 [lanes.G1]
-paths = ["gym/lanes/g1_example.py", "gym/prereg/G1.json", "gym/contracts/G1-artifacts.md"]
+paths = ["gym/lanes/g1_foundations.py", "gym/prereg/G1.json", "gym/contracts/G1-artifacts.md", ".github/workflows/ci.yml", "docs/FAKE_LLAMA.md"]
 
 [lanes.G2]
-paths = ["gym/lanes/g2_same_as_today_in_rust.py", "gym/prereg/G2.json", "gym/contracts/G2-artifacts.md"]
+paths = ["gym/lanes/g2_same_as_today_in_rust.py", "gym/prereg/G2.json", "gym/contracts/G2-artifacts.md", "index.html"]
 
 [lanes.G3]
 paths = ["gym/lanes/g3_true_numbers.py", "gym/prereg/G3.json", "gym/contracts/G3-artifacts.md"]
@@ -32,10 +32,10 @@ paths = ["gym/lanes/g4_projects_leases_and_fit.py", "gym/prereg/G4.json", "gym/c
 paths = ["gym/lanes/g5_overnight.py", "gym/prereg/G5.json", "gym/contracts/G5-artifacts.md"]
 
 [lanes.G6]
-paths = ["gym/lanes/g6_the_new_page.py", "gym/prereg/G6.json", "gym/contracts/G6-artifacts.md"]
+paths = ["gym/lanes/g6_the_new_page.py", "gym/prereg/G6.json", "gym/contracts/G6-artifacts.md", "gym/lanes/page_driver.js"]
 
 [lanes.G7]
 paths = ["gym/lanes/g7_diagnosis_and_speed.py", "gym/prereg/G7.json", "gym/contracts/G7-artifacts.md"]
 
 [lanes.G8]
-paths = ["gym/lanes/g8_several_engines_and_the.py", "gym/prereg/G8.json", "gym/contracts/G8-artifacts.md"]
+paths = ["gym/lanes/g8_several_engines_and_the.py", "gym/prereg/G8.json", "gym/contracts/G8-artifacts.md", "gym/lanes/tiny_gguf.py", "gym/lanes/g3_true_numbers.py"]

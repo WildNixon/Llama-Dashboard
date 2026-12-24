@@ -1,44 +1,195 @@
 {
-  "status": "TEMPLATE: not registered. The grader fills every <...> and every null below, sets this to \"registered\", and commits the file before any counted data exists. gym/run.py refuses a counted run until then.",
-  "prereg_id": "G1-v1-<the question in 3-5 words>",
-  "lane": "G1",
-  "title": "Example: the answers are the medians, and beat the mean",
-  "written_at": "<ISO-8601 time with UTC offset>",
-  "written_by": "<the grader's badge id: never the builder's, never the manager who directed the build>",
-  "written_before": "<proof that no counted data existed, e.g. 'gym/series/G1.json held no point'>",
-  "supersedes": null,
-  "question": "<Does the thing under test do the task, as it ships?>",
-  "null": "the mean of each unit's values: the strongest answer that knows nothing the thing under test is meant to know",
-  "unit_of_inference": "one distinct list of values; a list seen twice counts once",
-  "statistic": "headline = percent of units answered right; delta = answers minus the null, in points, paired by unit",
-  "estimator": "paired bootstrap resampling distinct units, B = 2000, seed 0 (gym_kit.paired_bootstrap)",
-  "min_n": {"units": null, "comment": "the grader sets this before any counted data: the fewest units a verdict may rest on"},
-  "bars": [
-    {"id": "b1", "what": "headline >= threshold, in percent", "kind": "guard", "threshold": null,
-     "comment": "the grader sets the threshold before any counted data; it never moves after"},
-    {"id": "b2", "what": "the CI lower bound of the delta is above 0: the answers beat the null", "kind": "ship"}
-  ],
-  "vetoes": [
-    {"name": "padding", "what": "a repeated list counts once; a list of fewer than 3 values is skipped and counted"}
-  ],
-  "controls": [
-    {"name": "rotated_key", "expect": "the answers score at most 20 percent against the truth rotated by one unit", "void_if": "above 20"},
-    {"name": "grader_selfcheck", "expect": "the true key scores 100 and an all-wrong key 0, every run", "void_if": "either is graded wrong"},
-    {"name": "stand_in", "expect": "the artifacts come from the contract's command", "void_if": "a counted run graded the lane's stand-in"},
-    {"name": "blast_radius", "expect": "git status is clean after the run", "void_if": "the run changed the checkout"}
-  ],
-  "decision_rule": {
-    "VOID": "any control fails, or the artifact is missing (report n = 0)",
-    "MEASURING": "units < min_n.units",
-    "FAIL": "b1 fails, or the CI of the delta lies below 0",
-    "PASS": "b1 holds and the CI of the delta lies above 0",
-    "MARGINAL": "b1 holds and the CI of the delta straddles 0"
+ "status": "registered",
+ "prereg_id": "G1-v1-tests-fake-windows",
+ "lane": "G1",
+ "title": "Foundations: tests without a card, a faithful fake server, a Windows build",
+ "written_at": "2026-12-24T03:42:00+00:00",
+ "written_by": "independent grader session (no badge: this container has no crew office); not the builder, not the manager who directed the build",
+ "written_before": "gym/series/G1.json held no point, and the grader had seen no program and no builder code, only the contract, docs/API.md, docs/FAKE_LLAMA.md, dash-types and launcher.py",
+ "supersedes": null,
+ "question": "Do the project's tests pass without a card or Windows, does the fake server do what docs/FAKE_LLAMA.md says for both builds, and does the Windows program build?",
+ "null": "none is scored: a unit is a yes-or-no behaviour. The dumb winner, a program that answers ok to everything, is caught because effects are read from the fake server, the process table and files, not from the answer",
+ "unit_of_inference": "one named behaviour, driven with inputs the grader chose; it holds when every one of its checks holds. Checks are never averaged",
+ "statistic": "units that hold; the headline (percent of units that hold) is only for the chart",
+ "min_n": {
+  "units": 20
+ },
+ "bars": [
+  {
+   "id": "b1",
+   "what": "every registered P0 unit holds",
+   "kind": "ship",
+   "threshold": 100
+  }
+ ],
+ "units": [
+  {
+   "id": "G1-TESTS",
+   "req": "BASE-01",
+   "what": "cargo test --workspace exits 0, nothing fails, and at least one test ran",
+   "p": "P0"
   },
-  "contract": {
-    "path": "",
-    "sha256": "",
-    "comment": "Once the builder's contract exists, the grader reads it and pins it here: path = \"gym/contracts/G1-artifacts.md\" (from the checkout's top), sha256 = the sha256 of that file as read. A later change to the contract is pinned by a dated amendment, never by editing this block."
+  {
+   "id": "G1-ROUTER-b9524",
+   "req": "BASE-02",
+   "what": "as a router it lists, loads and unloads models, each in its own child process on its own port (b9524)",
+   "p": "P0"
   },
-  "constants_pinned_in_code": ["MIN_VALUES = 3", "CONTROL_MAX = 20.0", "TOLERANCE = 1e-9"],
-  "amendments": []
+  {
+   "id": "G1-COUNTS-b9524",
+   "req": "BASE-02",
+   "what": "one word is one token; output length, repeatable text, prompt reuse, /metrics and the ledger equal the grader's arithmetic (b9524)",
+   "p": "P0"
+  },
+  {
+   "id": "G1-LIMITS-b9524",
+   "req": "BASE-02",
+   "what": "n_ctx tokens are refused with 400 and llama-server's message, n_ctx - 1 are not; output stops when the context is full, truncated = 1 (b9524)",
+   "p": "P0"
+  },
+  {
+   "id": "G1-STREAM-b9524",
+   "req": "BASE-02",
+   "what": "streaming gives the same text over time; chat ends with [DONE]; n_probs works; a client that leaves ends the call (b9524)",
+   "p": "P0"
+  },
+  {
+   "id": "G1-BUSY-b9524",
+   "req": "BASE-02",
+   "what": "calls queue for a free slot; /slots during a prompt is blocked on b9524 and answers on b13681 (b9524)",
+   "p": "P0"
+  },
+  {
+   "id": "G1-LOG-b9524",
+   "req": "BASE-02",
+   "what": "its request lines have the shapes of the real log samples of that build (b9524)",
+   "p": "P0"
+  },
+  {
+   "id": "G1-FAULTS-b9524",
+   "req": "BASE-02",
+   "what": "fail_load, hang_load, die_load, no_output, load_ms and crash_after_calls do what they say, and the file is read again (b9524)",
+   "p": "P0"
+  },
+  {
+   "id": "G1-ROUTER-b13681",
+   "req": "BASE-02",
+   "what": "as a router it lists, loads and unloads models, each in its own child process on its own port (b13681)",
+   "p": "P0"
+  },
+  {
+   "id": "G1-COUNTS-b13681",
+   "req": "BASE-02",
+   "what": "one word is one token; output length, repeatable text, prompt reuse, /metrics and the ledger equal the grader's arithmetic (b13681)",
+   "p": "P0"
+  },
+  {
+   "id": "G1-LIMITS-b13681",
+   "req": "BASE-02",
+   "what": "n_ctx tokens are refused with 400 and llama-server's message, n_ctx - 1 are not; output stops when the context is full, truncated = 1 (b13681)",
+   "p": "P0"
+  },
+  {
+   "id": "G1-STREAM-b13681",
+   "req": "BASE-02",
+   "what": "streaming gives the same text over time; chat ends with [DONE]; n_probs works; a client that leaves ends the call (b13681)",
+   "p": "P0"
+  },
+  {
+   "id": "G1-BUSY-b13681",
+   "req": "BASE-02",
+   "what": "calls queue for a free slot; /slots during a prompt is blocked on b9524 and answers on b13681 (b13681)",
+   "p": "P0"
+  },
+  {
+   "id": "G1-LOG-b13681",
+   "req": "BASE-02",
+   "what": "its request lines have the shapes of the real log samples of that build (b13681)",
+   "p": "P0"
+  },
+  {
+   "id": "G1-FAULTS-b13681",
+   "req": "BASE-02",
+   "what": "fail_load, hang_load, die_load, no_output, load_ms and crash_after_calls do what they say, and the file is read again (b13681)",
+   "p": "P0"
+  },
+  {
+   "id": "G1-ENV",
+   "req": "BASE-02",
+   "what": "settings from FAKE_LLAMA_* variables work, lists by comma, and the file wins",
+   "p": "P0"
+  },
+  {
+   "id": "G1-SINGLE",
+   "req": "BASE-02",
+   "what": "with -m it is a single-model server",
+   "p": "P0"
+  },
+  {
+   "id": "G1-FIT",
+   "req": "BASE-02",
+   "what": "as llama-fit-params it prints file size, c / 32 and 100 MiB",
+   "p": "P0"
+  },
+  {
+   "id": "G1-WINDOWS",
+   "req": "BASE-03",
+   "what": "the x86_64-pc-windows-gnu build of dash-server gives a PE program for x86-64",
+   "p": "P0"
+  },
+  {
+   "id": "G1-CI",
+   "req": "BASE-03",
+   "what": ".github/workflows/ci.yml builds and tests on Windows and Linux runners, on push or pull request",
+   "p": "P0"
+  }
+ ],
+ "live_controls": [
+  "repeat-counted-as-new-b9524",
+  "wrong-shape-b9524",
+  "repeat-counted-as-new-b13681",
+  "wrong-shape-b13681"
+ ],
+ "controls": [
+  {
+   "name": "repeat-counted-as-new-*",
+   "expect": "the ledger's real row for a repeated prompt must not match the counts of an unrepeated one",
+   "void_if": "it holds"
+  },
+  {
+   "name": "wrong-shape-*",
+   "expect": "an invented release line must not match the real sample's shapes",
+   "void_if": "it holds"
+  },
+  {
+   "name": "grader_selfcheck",
+   "expect": "every operator accepts a true value and rejects a false one, and no check of the run would hold against a wrong expected value",
+   "void_if": "any is judged wrong"
+  },
+  {
+   "name": "stand_in",
+   "expect": "the programs come from the contract's command",
+   "void_if": "a counted run drove the lane's Python stand-in"
+  }
+ ],
+ "decision_rule": {
+  "VOID": "a control holds or did not run, the self-check fails, the lane's own code breaks, or checks come for a unit not registered here (n = 0)",
+  "FAIL": "a P0 unit was driven and does not hold, however many others do",
+  "STARVED": "no P0 unit fails, but one could not be driven because this machine lacks something, or the build gave no programs; the rows say what",
+  "MEASURING": "no P0 unit fails, and some were not driven (GYM_ONLY picked a part)",
+  "MARGINAL": "every P0 unit holds and a P1 unit does not",
+  "PASS": "every registered unit holds, optional ones aside",
+  "SATURATED": "never used: a yes-or-no behaviour has no scale to be pinned on"
+ },
+ "not_covered": [
+  "What the tests assert, or how many there should be: only that they pass.",
+  "Whether GitHub runs the workflow green, and whether the .exe runs on Windows.",
+  "Log lines other than the six kinds about requests."
+ ],
+ "contract": {
+  "path": "gym/contracts/G1-artifacts.md",
+  "sha256": "9b5bc21bf85efa9a0d49a7794c0deb159e19a36aa697294c53a3012eaaecb2c0"
+ },
+ "constants_pinned_in_code": [],
+ "amendments": []
 }
