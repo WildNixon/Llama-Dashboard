@@ -204,11 +204,32 @@ impl Client {
     ) -> Result<Generation, HttpError> {
         let body = json!({
             "model": model, "prompt": prompt, "n_predict": n_predict, "n_probs": n_probs, "ignore_eos": ignore_eos,
-            "temperature": 0, "seed": 42, "cache_prompt": false, "stream": false,
+            "temperature": 0, "seed": 42, "cache_prompt": false,
+            // Streamed, because the b9524 router notices that a client has left only when it has something to pass on.
+            "stream": true,
         });
         // No time limit of its own: a long answer on a slow model is not an error.
-        let text = answer(HTTP.post(self.url("/completion")).json(&body)).await?;
-        generation(&parse(&text)?)
+        let mut response = send(HTTP.post(self.url("/completion")).json(&body)).await?;
+        let mut out = Generation::default();
+        let mut waiting = Vec::new();
+        loop {
+            let piece = response.chunk().await.map_err(failed)?;
+            let ended = piece.is_none();
+            // The last line may come without a line end.
+            waiting.extend_from_slice(piece.as_deref().unwrap_or(b"\n"));
+            while let Some(end) = waiting.iter().position(|b| *b == b'\n') {
+                let line: Vec<u8> = waiting.drain(..=end).collect();
+                if add_streamed(&mut out, &line)? {
+                    return Ok(out);
+                }
+            }
+            if ended {
+                return Err(HttpError {
+                    code: 0,
+                    text: "llama-server ended the answer early. See the end of its log".into(),
+                });
+            }
+        }
     }
 
     /// /slots and /metrics are tasks inside llama-server, and b9524 answers them only between batches. Going away early
@@ -283,28 +304,34 @@ fn encode(text: &str) -> String {
         .collect()
 }
 
-async fn answer(request: reqwest::RequestBuilder) -> Answer {
-    let failed = |e: reqwest::Error| {
-        let place = e.url().map(ToString::to_string).unwrap_or_default();
-        let text = if e.is_timeout() {
-            format!("no answer from {place} in time")
-        } else if e.is_connect() {
-            return no_answer(&place);
-        } else {
-            format!("the answer from {place} broke off: {}", e.without_url())
-        };
-        HttpError { code: 0, text }
+fn failed(e: reqwest::Error) -> HttpError {
+    let place = e.url().map(ToString::to_string).unwrap_or_default();
+    let text = if e.is_connect() {
+        return no_answer(&place);
+    } else if e.is_timeout() {
+        format!("no answer from {place} in time")
+    } else {
+        format!("the answer from {place} broke off: {}", e.without_url())
     };
+    HttpError { code: 0, text }
+}
+
+/// Err for every status but success.
+async fn send(request: reqwest::RequestBuilder) -> Result<reqwest::Response, HttpError> {
     let response = request.send().await.map_err(failed)?;
     let status = response.status();
-    let text = response.text().await.map_err(failed)?;
     if status.is_success() {
-        return Ok(text);
+        return Ok(response);
     }
+    let text = response.text().await.map_err(failed)?;
     Err(HttpError {
         code: status.as_u16(),
         text: error_text(&text, status.as_u16()),
     })
+}
+
+async fn answer(request: reqwest::RequestBuilder) -> Answer {
+    send(request).await?.text().await.map_err(failed)
 }
 
 /// llama-server's own words, wherever this build puts them.
@@ -430,25 +457,39 @@ fn parse_metrics(text: &str) -> Metrics {
     out
 }
 
-fn generation(v: &Value) -> Result<Generation, HttpError> {
-    let text = v["content"]
-        .as_str()
-        .ok_or_else(not_understood)?
-        .to_string();
-    let timings = &v["timings"];
-    let number = |v: &Value| v.as_u64().unwrap_or(0);
+/// Adds one line of a streamed answer. True at the last one, which has the numbers.
+fn add_streamed(out: &mut Generation, line: &[u8]) -> Result<bool, HttpError> {
+    let line = String::from_utf8_lossy(line);
+    let Some((_, data)) = line
+        .split_once(": ")
+        .filter(|(kind, _)| matches!(*kind, "data" | "error"))
+    else {
+        return Ok(false);
+    };
+    let v = parse(data)?;
+    if v["error"].is_object() || line.starts_with("error") {
+        let code = v["error"]["code"]
+            .as_u64()
+            .or(v["code"].as_u64())
+            .unwrap_or(500) as u16;
+        let message = v["message"].as_str().map(String::from);
+        let text = message.unwrap_or_else(|| error_text(data, code));
+        return Err(HttpError { code, text });
+    }
+    out.text += v["content"].as_str().ok_or_else(not_understood)?;
     let probs = v["completion_probabilities"].as_array();
-    Ok(Generation {
-        text,
-        prompt_tokens: number(&v["tokens_evaluated"]),
-        cached_tokens: number(&timings["cache_n"]),
-        out_tokens: number(&v["tokens_predicted"]),
-        prompt_ms: timings["prompt_ms"].as_f64().unwrap_or(0.0),
-        gen_ms: timings["predicted_ms"].as_f64().unwrap_or(0.0),
-        probs: probs
-            .map(|p| p.iter().map(token).collect())
-            .unwrap_or_default(),
-    })
+    out.probs.extend(probs.into_iter().flatten().map(token));
+    if v["stop"] != true {
+        return Ok(false);
+    }
+    let number = |v: &Value| v.as_u64().unwrap_or(0);
+    let timings = &v["timings"];
+    out.prompt_tokens = number(&v["tokens_evaluated"]);
+    out.cached_tokens = number(&timings["cache_n"]);
+    out.out_tokens = number(&v["tokens_predicted"]);
+    out.prompt_ms = timings["prompt_ms"].as_f64().unwrap_or(0.0);
+    out.gen_ms = timings["predicted_ms"].as_f64().unwrap_or(0.0);
+    Ok(true)
 }
 
 fn token(t: &Value) -> TokenProbs {
@@ -523,6 +564,22 @@ mod tests {
         assert_eq!(error_text(r#"{"error":"plain"}"#, 400), "plain");
         assert_eq!(error_text("proxy error: x\n", 500), "proxy error: x");
         assert!(error_text("", 500).contains("500"));
+    }
+
+    #[test]
+    fn a_stream_that_fails_halfway() {
+        let mut out = Generation::default();
+        assert_eq!(
+            add_streamed(&mut out, b"data: {\"content\":\"a\",\"stop\":false}\n"),
+            Ok(false)
+        );
+        assert_eq!(add_streamed(&mut out, b"\n"), Ok(false));
+        let line = b"data: {\"error\":{\"code\":500,\"message\":\"Compute error.\"}}\n";
+        let error = add_streamed(&mut out, line).unwrap_err();
+        assert_eq!(
+            (error.code, error.text.as_str(), out.text.as_str()),
+            (500, "Compute error.", "a")
+        );
     }
 
     #[test]
