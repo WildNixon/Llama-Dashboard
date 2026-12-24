@@ -23,6 +23,11 @@ const SPILL_MIB: f64 = 300.0;
 const LOW_VRAM_MIB: f64 = 300.0;
 /// Under this share of its usual speed a model is slow.
 const SLOW: f64 = 0.5;
+/// A slowdown is judged by this many of the latest calls. The middle of all 15 minutes would hide it until half of
+/// them were slow.
+const LATEST: usize = 5;
+/// Reading a shorter prompt is mostly fixed cost, and reusing it would save next to nothing.
+const LONG_PROMPT: u64 = 500;
 const NEAR_CONTEXT_PCT: f64 = 90.0;
 /// Older builds cannot answer while they read a large piece of prompt, so a short silence is normal.
 const SILENT_S: f64 = 10.0;
@@ -433,14 +438,27 @@ fn usual(f: &Facts, model: &str) -> Option<f64> {
         .filter(|m| m.is_finite() && *m > 0.0)
 }
 
+/// The earlier values, and the latest few.
+fn latest<T>(values: &[T]) -> (&[T], &[T]) {
+    values.split_at(values.len().saturating_sub(LATEST))
+}
+
+/// The median of enough values to mean something.
+fn middle_of_some(values: &[f64]) -> Option<f64> {
+    stats::percentile(values, 50.0).filter(|_| values.len() >= 3)
+}
+
 fn slow_output(f: &Facts, model: &str, calls: &[&Call], out: &mut Vec<Finding>) {
     let Some(usual) = usual(f, model) else { return };
     let speeds = steady_speeds(f.calls, calls);
+    let (before, latest) = latest(&speeds);
     // One slow call is often just the first after loading.
-    if speeds.len() < 3 {
+    if latest.len() < 3 {
         return;
     }
-    let Some(now) = stats::percentile(&speeds, 50.0).filter(|n| *n < usual * SLOW) else {
+    // On a new model the slow calls soon are most of all its calls, and its median with them.
+    let usual = middle_of_some(before).map_or(usual, |b| b.max(usual));
+    let Some(now) = stats::percentile(latest, 50.0).filter(|n| *n < usual * SLOW) else {
         return;
     };
     let mut x = finding(
@@ -451,7 +469,7 @@ fn slow_output(f: &Facts, model: &str, calls: &[&Call], out: &mut Vec<Finding>) 
         format!(
             "{} tokens per second over the last {}; its usual speed is {}.",
             short(now),
-            times(speeds.len(), "call", "calls"),
+            times(latest.len(), "call", "calls"),
             short(usual)
         ),
         "Check whether another program is using the graphics card, or whether part of the model has spilled into \
@@ -462,40 +480,46 @@ fn slow_output(f: &Facts, model: &str, calls: &[&Call], out: &mut Vec<Finding>) 
 }
 
 fn slow_prompt(model: &str, calls: &[&Call], out: &mut Vec<Finding>) {
-    // Reading a short prompt is mostly fixed cost, so its speed says nothing.
-    let long: Vec<&&Call> = calls
+    let mut long: Vec<&&Call> = calls
         .iter()
         .filter(|c| c.status == CallStatus::Ok && c.source != CallSource::Counter)
-        .filter(|c| c.prompt_tokens >= 500 && c.prompt_s > 0.0)
+        .filter(|c| c.prompt_tokens >= LONG_PROMPT && c.prompt_s > 0.0)
         .collect();
     if long.len() < 3 {
         return;
     }
+    long.sort_by(|a, b| a.ts.total_cmp(&b.ts));
     let speeds: Vec<f64> = long
         .iter()
         .map(|c| c.prompt_tokens as f64 / c.prompt_s)
         .collect();
-    let waits: Vec<f64> = long.iter().map(|c| c.prompt_s).collect();
+    let (before, now) = latest(&speeds);
+    let waits: Vec<f64> = latest(&long).1.iter().map(|c| c.prompt_s).collect();
     let (Some(speed), Some(wait)) = (
-        stats::percentile(&speeds, 50.0),
+        stats::percentile(now, 50.0),
         stats::percentile(&waits, 50.0),
     ) else {
         return;
     };
     // A card reads many hundreds of tokens a second. Slower only matters when somebody has to wait for it.
-    if speed >= 200.0 || wait < 5.0 {
+    let slow = speed < 200.0 && wait >= 5.0;
+    let earlier = middle_of_some(before).filter(|b| speed < b * SLOW && wait >= 1.0);
+    if !slow && earlier.is_none() {
         return;
     }
+    let was = earlier.map_or(String::new(), |b| {
+        format!(" Before that it was {}.", short(b))
+    });
     let mut x = finding(
         "slow_prompt",
         Severity::Warning,
         Some(model),
         format!("{model} takes long to read its prompts"),
         format!(
-            "{} tokens per second, so a prompt took {} s before the first word ({} with 500 tokens or more).",
+            "{} tokens per second, so a prompt took {} s before the first word (the last {} with 500 tokens or more).{was}",
             short(speed),
             short(wait),
-            times(long.len(), "call", "calls")
+            times(now.len(), "call", "calls")
         ),
         "Check that the whole model is on the graphics card: remove any gpu-layers limit from its flags, and lower the \
          context if it has spilled.",
@@ -515,14 +539,11 @@ fn low_reuse(model: &str, calls: &[&Call], out: &mut Vec<Finding>) {
     }
     let new: u64 = known.iter().map(|c| c.prompt_tokens).sum();
     let reused: u64 = known.iter().map(|c| c.reused_tokens).sum();
-    let reading: f64 = known.iter().map(|c| c.prompt_s).sum();
-    let total: f64 = known.iter().map(|c| c.total_s).sum();
     let size = (new + reused) / known.len() as u64;
     let Some(pct) = stats::reuse_pct(new, reused) else {
         return;
     };
-    // Only worth saying when prompts are long and reading them takes a real share of the time.
-    if pct >= 10.0 || size < 1000 || total <= 0.0 || reading / total < 0.2 {
+    if pct >= 10.0 || size < LONG_PROMPT {
         return;
     }
     let mut x = finding(
@@ -531,10 +552,10 @@ fn low_reuse(model: &str, calls: &[&Call], out: &mut Vec<Finding>) {
         Some(model),
         format!("{model} reads nearly every prompt from the start"),
         format!(
-            "Only {} of {} prompt tokens were reused ({pct:.0}%), and {:.0}% of the time went into reading prompts.",
+            "Only {} of {} prompt tokens were reused ({pct:.0}%), in {}.",
             thousands(reused),
             thousands(new + reused),
-            reading / total * 100.0
+            times(known.len(), "call", "calls")
         ),
         "If the prompts share fixed instructions, put them first, word for word the same each time, and put the text \
          that changes last.",

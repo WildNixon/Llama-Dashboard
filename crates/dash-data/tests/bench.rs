@@ -30,14 +30,24 @@ fn result(setting: &str, value: &str, tps: &[f64]) -> BenchResult {
 }
 
 #[test]
-fn default_tests_skip_what_changes_nothing() {
+fn default_tests_say_why_one_cannot_be_measured() {
     let all = [
         change("ctx", "12288"),
         change("cache-type", "q8_0"),
         change("spec-type", "ngram-mod"),
         change("slots", "2"),
     ];
-    assert_eq!(default_tests(&model()), all);
+    let named = |m: &ProfileModel| -> Vec<BenchChange> {
+        default_tests(m).into_iter().map(|t| t.0).collect()
+    };
+    let measured = |m: &ProfileModel| -> Vec<BenchChange> {
+        let can = default_tests(m).into_iter().filter(|t| t.1.is_none());
+        can.map(|t| t.0).collect()
+    };
+    assert_eq!(
+        (named(&model()), measured(&model())),
+        (all.to_vec(), all.to_vec())
+    );
     // Every one of them really changes the model, and one thing at a time.
     for t in &all {
         assert_ne!(apply(&model(), t).unwrap(), model());
@@ -46,16 +56,14 @@ fn default_tests_skip_what_changes_nothing() {
     for t in &all[1..] {
         done = apply(&done, t).unwrap();
     }
-    done.ctx = None;
-    assert!(
-        default_tests(&done).is_empty(),
-        "{:?}",
-        default_tests(&done)
-    );
+    for ctx in [None, Some(1024)] {
+        done.ctx = ctx;
+        assert_eq!((named(&done).len(), measured(&done).len()), (4, 0));
+    }
     let mut half = model();
     half.flags.insert("ctk".into(), "q8_0".into());
     assert!(
-        default_tests(&half).contains(&all[1]),
+        measured(&half).contains(&all[1]),
         "only one of the two is compressed"
     );
 }

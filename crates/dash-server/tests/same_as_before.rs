@@ -132,17 +132,29 @@ async fn t04_t05_t06_load_and_activity() {
         tokio::select! {
             r = &mut run => { assert_eq!(r.0, 200); break }
             () = tokio::time::sleep(Duration::from_millis(100)) => {
-                let st = d.model(A).await["stats"].clone();
-                if st["busy"] == 1 { readings.push((st["tps_live"].as_f64().unwrap(), st["slots"][0]["ctx_used"].as_u64().unwrap())) }
+                let m = d.model(A).await;
+                let (st, slot) = (&m["stats"], &m["stats"]["slots"][0]);
+                if st["busy"] == 1 {
+                    let number = |v: &Value| v.as_f64().unwrap();
+                    readings.push((m["activity"].as_str().unwrap().to_string(), number(&st["tps_live"]),
+                        number(&slot["decoded"]), number(&slot["ctx_used"])));
+                }
             }
         }
     }
     assert!(readings.len() > 5, "never seen busy: {readings:?}");
     assert!(
-        readings.iter().all(|r| r.0 > 1.0),
-        "busy readings that showed 0 tok/s: {readings:?}"
+        readings.iter().all(|r| match r.0.as_str() {
+            "reading" => r.2 == 0.0,
+            "generating" => r.2 > 0.0 && r.1 > 1.0,
+            _ => false,
+        }),
+        "a speed of 0 is only right while the prompt is read: {readings:?}"
     );
-    assert!(readings.iter().any(|r| r.1 > 100), "{readings:?}");
+    assert!(
+        readings.iter().any(|r| r.0 == "generating" && r.3 > 100.0),
+        "{readings:?}"
+    );
     let s = d
         .state_where("idle again with token totals", 10, |s| {
             let st = &find(&s["models"], "id", A)["stats"];

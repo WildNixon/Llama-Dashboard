@@ -198,17 +198,7 @@ impl App {
             };
             self.store(move |s| s.add_sample(&sample));
         }
-        let spill: f64 = loaded.iter().filter_map(|m| m.vram_shared_mib).sum();
-        let known = self.live().notices.iter().any(|(k, _)| k == "spill");
-        if run.is_some() && spill > SPILL_MIB && !known {
-            self.event(
-                Severity::Warning,
-                "spill",
-                &format!("{spill:.0} MiB of model memory does not fit on the card and is in slower system memory."),
-            );
-        } else if known && spill < SPILL_MIB / 2.0 {
-            self.live().clear_notice("spill");
-        }
+        self.watch_spill();
         if let Some(id) = run
             && let Ok(Some(fresh)) = self.db.run(move |s| s.run(id)).await
         {
@@ -216,6 +206,29 @@ impl App {
             if l.run.as_ref().is_some_and(|r| r.id == id) {
                 l.run = Some(fresh);
             }
+        }
+    }
+
+    /// Says so once when a model does not fit on the card any more, with or without a run. Each model is judged by
+    /// itself, because every program has a little shared memory.
+    pub(crate) fn watch_spill(&self) {
+        let (worst, known) = {
+            let l = self.live();
+            let loaded = l.models.iter().filter(|m| m.status == "loaded");
+            let worst = loaded
+                .filter_map(|m| Some((l.memory.get(&l.model_pid(m)?)?.1, m.id.clone())))
+                .max_by(|a, b| a.0.total_cmp(&b.0));
+            (worst, l.notices.iter().any(|(k, _)| k == "spill"))
+        };
+        let spill = worst.as_ref().map_or(0.0, |w| w.0);
+        if let Some((mib, model)) = worst.filter(|_| spill > SPILL_MIB && !known) {
+            self.event(
+                Severity::Warning,
+                "spill",
+                &format!("{mib:.0} MiB of {model} does not fit on the card and is in slower system memory."),
+            );
+        } else if known && spill < SPILL_MIB / 2.0 {
+            self.live().clear_notice("spill");
         }
     }
 

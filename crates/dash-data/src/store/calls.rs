@@ -119,6 +119,9 @@ impl Store {
         if let Some(v) = f.run {
             wanted.add("run_id = ?", v);
         }
+        if let Some(v) = f.since {
+            wanted.add("ts >= ?", v);
+        }
         if let Some(before) = f.before {
             // By time and not by id: calls that were caught up or imported got their ids later than they happened.
             let ts: Option<f64> = self

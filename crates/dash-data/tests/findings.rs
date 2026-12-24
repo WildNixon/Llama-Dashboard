@@ -196,6 +196,39 @@ fn speed_limit_drop() {
 }
 
 #[test]
+fn a_slowdown_shows_while_most_calls_are_still_fast() {
+    let mut s = healthy();
+    s.models[0].speed = None;
+    let mut calls = row(20, 78.0);
+    for (i, c) in calls.iter_mut().enumerate() {
+        c.prompt_tokens = 1200;
+        c.prompt_s = if i < 14 { 0.6 } else { 3.6 };
+        if i >= 14 {
+            *c = Call {
+                gen_tps: Some(13.0),
+                gen_s: 100.0 / 13.0,
+                ..c.clone()
+            };
+        }
+    }
+    let keys = |usual| -> Vec<String> {
+        look(&s, &calls, Some(usual))
+            .into_iter()
+            .map(|f| f.id)
+            .collect()
+    };
+    assert_eq!(keys(78.0), ["slow_output", "slow_prompt"]);
+    assert_eq!(keys(13.0), ["slow_output", "slow_prompt"], "a new model");
+    // Over as soon as the latest calls are fast again.
+    calls.extend(row(5, 78.0).into_iter().map(|c| Call {
+        ts: c.ts + 805.0,
+        prompt_s: 0.6,
+        ..c
+    }));
+    assert!(look(&s, &calls, Some(78.0)).is_empty());
+}
+
+#[test]
 fn slow_prompt() {
     let slow: Vec<Call> = row(3, 78.0)
         .into_iter()
@@ -305,6 +338,15 @@ fn low_reuse() {
         f.severity == Severity::Info && f.evidence.contains("120 of 72,120"),
         "{f:?}"
     );
+    // As true when a fast card makes little of it.
+    let quick: Vec<Call> = calls
+        .iter()
+        .map(|c| Call {
+            prompt_s: 0.1,
+            ..c.clone()
+        })
+        .collect();
+    only(&look(&healthy(), &quick, None), "low_reuse");
     let quiet = |change: fn(Call) -> Call| {
         let calls: Vec<Call> = calls.iter().cloned().map(change).collect();
         let f = look(&healthy(), &calls, None);
@@ -314,7 +356,10 @@ fn low_reuse() {
         source: CallSource::Counter,
         ..c
     }); // cannot know
-    quiet(|c| Call { prompt_s: 0.2, ..c }); // costs next to nothing
+    quiet(|c| Call {
+        prompt_tokens: 300,
+        ..c
+    }); // short
     quiet(|c| Call {
         reused_tokens: 5000,
         ..c

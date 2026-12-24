@@ -239,6 +239,11 @@ impl Dash {
     }
 
     pub async fn launch(&mut self) {
+        self.launch_with("NOTHING_MORE", "").await;
+    }
+
+    /// With one more environment variable.
+    pub async fn launch_with(&mut self, name: &str, value: impl AsRef<std::ffi::OsStr>) {
         let out = std::fs::OpenOptions::new()
             .create(true)
             .append(true)
@@ -246,6 +251,7 @@ impl Dash {
             .unwrap();
         self.child = Some(
             self.command(&[])
+                .env(name, value)
                 .stdout(out.try_clone().unwrap())
                 .stderr(out)
                 .spawn()

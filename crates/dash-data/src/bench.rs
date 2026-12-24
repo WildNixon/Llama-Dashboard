@@ -15,33 +15,45 @@ const CACHE_K: &[&str] = &["cache-type-k", "ctk"];
 const CACHE_V: &[&str] = &["cache-type-v", "ctv"];
 const SPEC: &[&str] = &["spec-type"];
 
-/// The default tests for a model as the profile has it. Skips any that would change nothing.
-pub fn default_tests(m: &ProfileModel) -> Vec<BenchChange> {
-    let mut tests = Vec::new();
-    let mut add = |setting: &str, value: String| {
-        tests.push(BenchChange {
-            setting: setting.into(),
-            value,
-        })
+/// The default tests for a model as the profile has it: always the same four, each with the reason why it cannot be
+/// measured, if there is one. Nobody should have to wonder where a setting went.
+pub fn default_tests(m: &ProfileModel) -> Vec<(BenchChange, Option<String>)> {
+    let test = |setting: &str, value: String, why_not: Option<String>| {
+        let setting = setting.into();
+        (BenchChange { setting, value }, why_not)
     };
+    let already = |yes: bool| yes.then(|| "the profile has this already.".to_string());
     // Rounded down to 256, as llama.cpp would round up. Below 1,024 the test prompts no longer fit.
     let smaller = m.ctx.map(|c| c * 3 / 4 / 256 * 256);
-    if let Some(ctx) = smaller.filter(|c| *c >= 1024) {
-        add("ctx", ctx.to_string());
-    }
-    if [CACHE_K, CACHE_V]
+    let ctx = match (m.ctx, smaller) {
+        (_, Some(c)) if c >= 1024 => test("ctx", c.to_string(), None),
+        (Some(now), Some(c)) => test(
+            "ctx",
+            c.to_string(),
+            Some(format!(
+                "the context is {} tokens, and the test prompts do not fit in less.",
+                thousands(now)
+            )),
+        ),
+        _ => test(
+            "ctx",
+            "75%".into(),
+            Some("neither the profile nor models.ini says how large the context is.".into()),
+        ),
+    };
+    let small_cache = [CACHE_K, CACHE_V]
         .iter()
-        .any(|names| flag(m, names) != Some("q8_0"))
-    {
-        add("cache-type", "q8_0".into());
-    }
-    if flag(m, SPEC) != Some("ngram-mod") {
-        add("spec-type", "ngram-mod".into());
-    }
-    if m.slots != Some(2) {
-        add("slots", "2".into());
-    }
-    tests
+        .all(|names| flag(m, names) == Some("q8_0"));
+    vec![
+        ctx,
+        test("cache-type", "q8_0".into(), already(small_cache)),
+        test(
+            "spec-type",
+            "ngram-mod".into(),
+            already(flag(m, SPEC) == Some("ngram-mod")),
+        ),
+        test("slots", "2".into(), already(m.slots == Some(2))),
+    ]
 }
 
 fn flag<'a>(m: &'a ProfileModel, names: &[&str]) -> Option<&'a str> {
@@ -219,7 +231,7 @@ pub fn decide(results: &[BenchResult]) -> (String, Option<BenchChange>) {
             let name = describe(r.change.as_ref()?);
             Some(match (measured(r), &r.error) {
                 (Some(t), _) => format!("{name}: {} ({})", short(t), percent(t, base_tps)),
-                (None, Some(e)) => format!("{name}: failed, {}", e.trim_end_matches('.')),
+                (None, Some(e)) => format!("{name}: not measured, {}", e.trim_end_matches('.')),
                 (None, None) => format!("{name}: no text"),
             })
         })
