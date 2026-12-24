@@ -70,6 +70,10 @@ def page(bugs):
     t = t.replace("if(m && m.size) return {mib: m.size / 1048576, exact: false};", "if(m && m.size) return {mib: m.size / 1048576 + (ctx || 0) * (slots || 1) / 32 + 100, exact: true};")
     for a in ("profile-apply", "profile-check"):
         t = t.replace('else if(a === "%s")' % a, 'else if(a === "%s" && !d.id)' % a)
+    # the three answers of docs/DESIGN.md, in the design's own panel
+    t = t.replace("const mine = m.status", "const mem = state.models.filter(x => x.status === 'loaded' && x.id !== selected && x.vram_dedicated_mib), ours = mem.reduce((a, x) => a + x.vram_dedicated_mib, 0); const mine = m.vram_dedicated_mib ? m.vram_dedicated_mib : m.status", 1)
+    i, j = t.index("${over ? `Does not fit: about"), t.index("to spare.`}") + len("to spare.`}")
+    t = t[:i] + "${over && need.mib > free + ours ? `Does not fit: about ${gb(need.mib - free - ours)} GB short, even with nothing else loaded.` : over ? `Fits by itself, but not beside ${esc(mem.map(x => x.id).join(' and '))}, which is loaded now: about ${gb(need.mib - free)} GB short.` : free - need.mib < 600 ? `Fits, but only just: ${gb(free - need.mib)} GB to spare.` : `Fits, with ${gb(free - need.mib)} GB to spare.`}" + t[j:]
     if "wrong_bar" in bugs:
         t = t.replace("fresh = Math.max(0, s.ctx_used - cached - out)", "fresh = s.ctx_used")
     if "deaf_search" in bugs:

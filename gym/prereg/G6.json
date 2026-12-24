@@ -116,7 +116,7 @@
   {
    "id": "G6-FIT-PANEL",
    "req": "PAGE-04",
-   "what": "the settings panel tells before saving whether a changed context or slot count fits; settings-reset",
+   "what": "the settings panel tells before saving, in the sentences of docs/DESIGN.md and with the right GB, whether a change fits beside what is loaded, only just, only alone, or not at all; settings-reset",
    "p": "P0"
   },
   {
@@ -293,6 +293,14 @@
    "before_data": "gym/series/G6.json held no point: no counted data existed",
    "reason": "dry run on the redesigned page; both points are the lane's own mistakes",
    "what": "the card file now says what the loaded models take, without which nobody can tell whether a change fits; new planted log lines no longer let the page reach the program in between; grader g6-v8. No bar moved"
+  },
+  {
+   "id": "A8",
+   "at": "2026-12-24T06:27:59+00:00",
+   "by": "independent grader session",
+   "before_data": "gym/series/G6.json held no point: no counted data existed",
+   "reason": "docs/DESIGN.md now says what the settings panel tells about memory",
+   "what": "G6-FIT-PANEL checks the four sentences and their figures, where it only looked for 'fits' or not; grader g6-v9. No bar moved"
   }
  ]
 }

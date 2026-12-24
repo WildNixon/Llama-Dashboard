@@ -76,7 +76,7 @@ From the independent grader session, on the contracts G1 to G8 and G10 as pinned
 | G6-HEADLINES | the figures as text, rounded as `index.html` rounds them (speed, seconds and GB to one decimal; MiB is fine too), the word `requests` or `waiting` after the number of those, a percent sign after the load and a degree sign after the heat. The lane draws its figures anew in each run |
 | G6-CONTEXT-BAR | an element with an `aria-label` (or an SVG with a `title`) that has the four numbers reused, new, written and free. Inside it, each part is an element whose width is its share of the whole, to 0.8 percent |
 | G6-FIND | a model is on show when its `settings-open` button is visible in `#models` |
-| G6-FIT-PANEL | `ctx` and `slots` inputs in the panel. It says `fits`, or one of `does not fit`, `will not fit`, `too big`, `spill`, `short`, within 8 s and without saving |
+| G6-FIT-PANEL | `ctx` and `slots` inputs in the panel. It gives the sentences of `docs/DESIGN.md`, "What the settings panel says about memory", word for word up to the figure, within 8 s and without saving. All four are tried, with amounts drawn anew in each run; the figure may be 0.1 GB off |
 | G6-ADVICE | the words `waiting for a slot`, `waiting for a free slot` or `waited`, and the model's name |
 | G6-TIMELINE | a lane is an element whose `aria-label` (or SVG `title`) names `Slot 0` or `wait`. A spell is an element inside it, placed and sized by time, to 1.5 percent |
 | G6-TILES | reuse and accepted drafts as whole percents, the peak as a number, and the words `reading time` |
