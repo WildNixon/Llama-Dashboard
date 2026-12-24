@@ -87,3 +87,164 @@ test("F7: a double click on Go ahead does not answer the next question", async (
   await act("confirm").click();
   await until("both", async () => (await posted("/api/models/unload")).filter(b => b.confirm).length === 2);
 });
+
+test("F6: live updates keep at most 200 calls; older ones come by the button, and stay", async () => {
+  await open("performance");
+  await page.locator("[data-perf='']").click();
+  const rows = () => page.locator("table.calls tbody tr").count();
+  await until("a page", async () => await rows() >= 20);
+  const { calls } = await state();
+  let id = 401, all = calls;
+  const live = async times => { for (let i = 0; i < times; i++) {
+    all = [...all, ...Array.from({ length: 8 }, () => ({ ...calls[14], ts: Date.now() / 1000, id: id++ }))].slice(-60);
+    await api.set({ patch: { calls: all } });
+    await page.locator(`table.calls tr[data-id="${id - 1}"]`).waitFor();
+  } };
+  await live(30);
+  assert.equal(await rows(), 200);
+  await act("older").click();
+  await until("older ones", async () => await rows() === 220);
+  await live(2);
+  assert.equal(await rows(), 220, "what was asked for by hand is not taken away");
+});
+
+test("F8: how many wait is not known while no model answers", async () => {
+  await api.set({ patch: { "models.0.activity": "not_answering", "models.1.activity": "not_answering" } });
+  await open();
+  assert.match(await text("main"), /Waiting for a slot\s*Not known\s*The model does not answer/);
+  assert.doesNotMatch(await text("main"), /Nothing is waiting/);
+});
+
+test("F9: the answer to a probe and to Will it fit? names what it is about, and goes when that changes", async () => {
+  await open("tools");
+  await page.locator("[data-field=prompt]").fill("Once upon a time");
+  await act("probe").click();
+  await page.getByText(`Written by ${WRITER}.`).waitFor();
+  await page.locator("[data-field=fit-ctx]").fill("8192");
+  await page.locator(`[data-act=fit][data-id="${WRITER}"]`).click();
+  await page.getByText(`${WRITER}, context 8,192, slots as set`).waitFor();
+  await page.locator("[data-field=fit-ctx]").fill("4096");
+  await page.locator("#h-fit ~ .answer").waitFor({ state: "detached" });
+  await act("fit", "novel-foundry/foundry-e2b").click();
+  await page.getByText("Profile novel-foundry/foundry-e2b, with its own context and slots").waitFor();
+  await open("models");
+  await act("settings-open", SMALL).click();
+  await page.locator("#editor summary").click();
+  await act("fit", SMALL).click();
+  await page.locator("#editor .answer").waitFor();
+  await page.locator("[data-ctx='32768']").click();
+  await page.locator("#editor .answer").waitFor({ state: "detached" });
+});
+
+test("F10: the advice about reuse says that it is about seven days", async () => {
+  await open("performance");
+  await page.locator(`[data-perf="${WRITER}"]`).click();
+  await until("both spans", async () => /Of the last \d+ calls[\s\S]*Over 7 days: Put the fixed instructions first\./.test(await text("[data-tile=reuse]")));
+});
+
+test("F11: a finished run's charts are asked for again after an error, and none asks for everything since 1970", async () => {
+  await open("performance");
+  const asked = [];
+  let broken = false;
+  await page.route(/api\/history\?metric=/, r => { asked.push(r.request().url()); return broken ? r.abort() : r.continue(); });
+  await page.locator("[data-field=range]").selectOption("run:13");
+  await page.locator("[data-metric=vram] .line").first().waitFor();
+  // Another range that cannot be read must not stand under the old lines.
+  broken = true;
+  await page.locator("[data-field=range]").selectOption("run:12");
+  await page.locator("[data-metric=vram] .error").waitFor();
+  assert.equal(await page.locator("[data-metric=vram] .line").count(), 0);
+  broken = false;
+  await page.waitForTimeout(6000);
+  await page.locator("[data-metric=vram] .line").first().waitFor();
+  assert.equal(await page.locator("[data-metric] .error").count(), 0);
+  // Back to the view: the run is chosen, but the list of runs is not here yet.
+  await page.locator("[data-tab=log]").click();
+  await page.locator("main#view-log").waitFor();
+  await page.locator("[data-tab=performance]").click();
+  await page.locator("[data-metric=vram] .line").first().waitFor();
+  assert.deepEqual(asked.filter(u => /from=0&/.test(u)), []);
+  assert.equal(await page.locator("[data-field=range]").inputValue(), "run:12");
+});
+
+test("F11: a run older than the list has its own times", async () => {
+  await open("performance");
+  const asked = [];
+  await page.route(/api\/runs\?n=50$/, async r => { const v = await (await r.fetch()).json(); return r.fulfill({ json: { ...v, runs: v.runs.filter(x => x.id !== 12) } }); });
+  await page.locator("[data-field=range]").selectOption("run:12");
+  await page.locator("[data-metric=vram] .line").first().waitFor();
+  page.on("request", r => { if (/metric=/.test(r.url())) asked.push(r.url()); });
+  await page.locator("[data-tab=log]").click();
+  await page.locator("[data-tab=performance]").click();
+  await page.locator("[data-metric=vram] .line").first().waitFor();
+  assert.deepEqual(asked.filter(u => /from=0&/.test(u)), []);
+});
+
+test("F11: slow live readings are shown all the same, and a restart shows in the run's row", async () => {
+  await open("log");
+  await page.route(/api\/history$/, async r => { const v = await r.fetch(); await new Promise(d => setTimeout(d, 2600)); return r.fulfill({ response: v }).catch(() => {}); });
+  let restarts = 0;
+  await page.route(/api\/runs\?n=50$/, async r => { const v = await (await r.fetch()).json(); v.runs[0].summary.restarts = restarts; return r.fulfill({ json: v }); });
+  await page.locator("[data-tab=performance]").click();
+  await page.locator("[data-metric=tps] .line").first().waitFor();
+  const cell = page.locator("#h-runs ~ .tbl tbody tr").first().locator("[data-label=Restarts]");
+  assert.equal(await cell.innerText(), "0");
+  restarts = 3;
+  const { run } = await state();
+  await api.set({ patch: { run: { ...run, status: "failed" } } });
+  await until("three restarts", async () => await cell.innerText() === "3");
+});
+
+test("F12: a clock set back does not stop the page", async () => {
+  await open();
+  await api.set({ patch: { "server.phase": "running" } });
+  // The mock writes the time of day into each state; this one is ahead, and the next ones are not.
+  await api.set({ ahead: 20, patch: {} });
+  await page.waitForTimeout(1500);
+  await api.set({ ahead: 0 });
+  await page.waitForTimeout(1500);
+  await api.set({ patch: { "server.phase": "stopped" } });
+  await page.locator("#server-pill", { hasText: "Server stopped" }).waitFor({ timeout: 3000 });
+});
+
+test("F13: the live estimate goes on asking until it has an answer", async () => {
+  const busy = { ok: true, error: "A newer estimate took this one's place.", models: [], total_mib: 0, card_mib: null, other_used_mib: null, margin_mib: 0, verdict: "unknown", text: "" };
+  await api.set({ fits: { [SMALL]: busy } });
+  await open("models");
+  await act("settings-open", SMALL).click();
+  await page.waitForTimeout(13_000);
+  assert.match(await text("#editor"), /Working out whether it fits/);
+  await api.set({ fits: {} });
+  await page.locator("#live-fit").waitFor({ timeout: 7000 });
+});
+
+test("F14: what counts up is not told again and again", async () => {
+  await open("performance");
+  const words = await page.evaluate(async () => {
+    const said = [];
+    const live = e => { for (; e; e = e.parentElement) { const l = e.getAttribute("aria-live") ?? { alert: "assertive", status: "polite" }[e.getAttribute("role")]; if (l) return l !== "off"; } return false; };
+    new MutationObserver(l => l.forEach(m => { const e = m.target.nodeType === 1 ? m.target : m.target.parentElement; if (e && live(e)) said.push(e.textContent.slice(0, 80)); }))
+      .observe(document.body, { subtree: true, childList: true, characterData: true });
+    await new Promise(d => setTimeout(d, 4500));
+    return said;
+  });
+  assert.deepEqual(words, []);
+  assert.match(await text(".allow"), /Waiting for/);
+  // Whoever steps through the readings by keyboard hears each.
+  await page.locator("[data-metric=vram] .frame").focus();
+  await page.keyboard.press("ArrowLeft");
+  assert.equal(await page.locator("[data-metric=vram] .readout").getAttribute("aria-live"), "polite");
+});
+
+test("F15: a check has the time alone, and a moment without readings leaves the view as it is", async () => {
+  await open();
+  await act("profile-check").click();
+  await until("the time", async () => /checked \d\d:\d\d:\d\d/.test(await text("#check").catch(() => "")));
+  await open("tools");
+  await page.locator("[data-field=prompt]").focus();
+  await api.set({ patch: { ready: false } });
+  await page.waitForTimeout(400);
+  await api.set({ patch: { ready: true } });
+  await page.waitForTimeout(400);
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.field), "prompt");
+});

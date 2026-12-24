@@ -3,7 +3,6 @@ use crate::{app::*, fmt, net, parts::*, room, top::answer_note, words};
 use dash_types::*;
 use leptos::{html, prelude::*, task::spawn_local};
 use serde_json::{Value, json};
-use std::collections::HashMap;
 use wasm_bindgen::JsCast;
 
 const EVERY: &str = "*";
@@ -388,6 +387,14 @@ fn Panel(shown: Memo<String>) -> impl IntoView {
             .collect::<Vec<_>>()
     };
     let part_key = Signal::derive(move || format!("model:{}", shown.get()));
+    // The live estimate is for the new settings, so an answer for the old ones must not stay under it.
+    Effect::new(move |before: Option<(String, (String, String))>| {
+        let is = (shown.get(), now.get());
+        if before.is_some_and(|b| b.0 == is.0 && b.1 != is.1) {
+            forget_fit(app, &part_key.get_untracked());
+        }
+        is
+    });
     view! {
         <section id="editor" class="side card pile" aria-labelledby="ed-name"
             on:keydown=move |e| {
@@ -508,7 +515,7 @@ fn LiveFit(shown: Memo<String>, now: Memo<(String, String)>) -> impl IntoView {
                 body["slots"] = json!(n);
             }
             // One estimate runs at a time. Another button or window may have pushed this one out: then it asks again.
-            for _ in 0..10 {
+            for tries in 0_u32.. {
                 let got = net::post("/api/fit", &body).await.and_then(|v| {
                     serde_json::from_value::<Fit>(v)
                         .map_err(|e| format!("The estimate could not be read ({e})."))
@@ -525,7 +532,7 @@ fn LiveFit(shown: Memo<String>, now: Memo<(String, String)>) -> impl IntoView {
                     answer.try_set(Some(got));
                     return;
                 }
-                sleep(1000).await;
+                sleep(if tries < 10 { 1000 } else { 4000 }).await;
             }
         });
     });
@@ -656,15 +663,40 @@ fn saved(id: &str, ctx: u64, slots: Option<u64>, v: &Value) -> String {
     out.join(" ")
 }
 
+/// What an estimate is about, in words.
+fn fit_subject(body: &Value) -> String {
+    let text = |k: &str| body.get(k).and_then(Value::as_str);
+    let number = |k: &str| body.get(k).and_then(Value::as_u64);
+    if let Some(p) = text("profile") {
+        return format!("Profile {p}, with its own context and slots");
+    }
+    let ctx = number("ctx").map_or("as set".into(), fmt::count);
+    let slots = number("slots").map_or("slots as set".into(), |n| {
+        fmt::plural(n as usize, "slot", "slots")
+    });
+    format!(
+        "{}, context {ctx}, {slots}",
+        text("model").unwrap_or_default()
+    )
+}
+
+/// The question has changed, so its answer goes.
+pub fn forget_fit(app: App, key: &str) {
+    if app.fits.with_untracked(|f| f.contains_key(key)) {
+        app.fits.update(|f| {
+            f.remove(key);
+        });
+    }
+}
+
 /// Asks for an estimate and keeps it under `key`, which is also the button's slot.
 pub fn fit(app: App, key: &str, mut body: Value) {
     if let Some(map) = body.as_object_mut() {
         map.retain(|_, v| !v.is_null());
     }
     let keep = key.to_owned();
-    app.fits.update(|f: &mut HashMap<String, Fit>| {
-        f.remove(key);
-    });
+    let about = fit_subject(&body);
+    forget_fit(app, key);
     app.press(
         key,
         "/api/fit",
@@ -672,7 +704,7 @@ pub fn fit(app: App, key: &str, mut body: Value) {
         move |v| match serde_json::from_value::<Fit>(v.clone()) {
             Ok(fit) => {
                 app.fits.update(|f| {
-                    f.insert(keep, fit);
+                    f.insert(keep, (about, fit));
                 });
                 None
             }
@@ -689,7 +721,7 @@ pub fn FitAnswer(#[prop(into)] key: Signal<String>) -> impl IntoView {
     let fit = Memo::new(move |_| key.with(|k| app.fits.with(|f| f.get(k).cloned())));
     view! {
         <Notes place=key />
-        {move || fit.get().map(|f| {
+        {move || fit.get().map(|(about, f)| {
             let (look, verdict) = match f.verdict.as_str() {
                 "fits" => ("good", "Fits"),
                 "tight" => ("read", "Tight"),
@@ -701,6 +733,7 @@ pub fn FitAnswer(#[prop(into)] key: Signal<String>) -> impl IntoView {
             view! {
                 <div class="answer pile near" data-verdict=f.verdict.clone() role="status">
                     <p class="verdict" data-verdict=f.verdict.clone()><b class=look>{verdict}": "</b>{f.text.clone()}</p>
+                    <p class="small soft any">{about}</p>
                     <div class="tbl"><table class="fold">
                         <thead><tr><th>"Model"</th><th class="r">"Weights"</th><th class="r">"Context"</th>
                             <th class="r">"Working space"</th><th class="r">"Total"</th></tr></thead>

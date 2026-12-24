@@ -1,6 +1,6 @@
 // A stand-in for llama-dash: serves dist/ under the strict policy and keeps just enough state for actions to have
 // an effect. Run it alone to look at the page:  node tests/mock.mjs 8781   then open http://127.0.0.1:8781/
-// POST /mock changes how it behaves: {scene, delay, fail, frozen, stream, patch, fits}. GET /mock lists the POSTs it got.
+// POST /mock changes how it behaves: {scene, delay, fail, frozen, stream, patch, fits, ahead}. GET /mock lists the POSTs it got.
 import http from "node:http";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
@@ -93,14 +93,14 @@ function rich() {
 }
 
 export function start(port = 0) {
-  let fitted = {}, state, scene, delay = 0, fail = null, frozen = false, stream = true, posts = [];
+  let fitted = {}, state, scene, delay = 0, fail = null, frozen = false, stream = true, posts = [], ahead = 0;
   const clients = new Set();
-  const reset = name => { scene = name; state = name === "empty" ? empty() : rich(); delay = 0; fail = null; frozen = false; stream = true; posts = []; fitted = {}; };
+  const reset = name => { scene = name; state = name === "empty" ? empty() : rich(); delay = 0; fail = null; frozen = false; stream = true; posts = []; fitted = {}; ahead = 0; };
   reset("rich");
   const find = id => state.models.find(m => m.id === id);
   const tick = () => {
     if (frozen) return;
-    state.time = now();
+    state.time = now() + ahead;
     for (const m of state.models) if (m.stats && m.activity !== "not_answering") m.stats.read_at = state.time;
     if (state.server.uptime != null) state.server.uptime++;
     const w = find(WRITER)?.stats?.slots[0];
@@ -224,6 +224,7 @@ export function start(port = 0) {
       if ("delay" in body) delay = body.delay;
       if ("fail" in body) fail = body.fail;
       if ("fits" in body) fitted = body.fits;
+      if ("ahead" in body) ahead = body.ahead;
       if ("frozen" in body) frozen = body.frozen;
       if ("stream" in body) { stream = body.stream; if (!stream) clients.forEach(c => c.destroy()); }
       // {patch: {"models.0.status": "loaded"}} sets single fields.
@@ -259,6 +260,7 @@ export function start(port = 0) {
       return json(answer);
     }
     if (/^\/api\/runs\/\d+\/report$/.test(url.pathname)) { res.writeHead(200, { "content-type": "text/html" }); return res.end("<h1>Report</h1>"); }
+    if (/^\/api\/runs\/\d+$/.test(url.pathname)) return json({ ok: true, run: run(+url.pathname.split("/").pop()) });
     if (url.pathname.startsWith("/api/")) {
       const read = reads[url.pathname];
       return read ? json(read(q)) : json({ ok: false, error: "not found" }, 404);

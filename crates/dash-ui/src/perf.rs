@@ -86,6 +86,12 @@ fn live_seconds(range: &str) -> Option<f64> {
     }
 }
 
+#[derive(Clone, Default, Deserialize)]
+#[serde(default)]
+struct OneRun {
+    run: Run,
+}
+
 #[component]
 pub fn Performance() -> impl IntoView {
     let app = app();
@@ -104,7 +110,8 @@ pub fn Performance() -> impl IntoView {
             turn.get()
         },
     );
-    let reuse = fetched::<Reuse>(|| Some("/api/reuse?days=7".into()), || 0);
+    let often = Memo::new(move |_| (app.now.get() / 300.0) as u64);
+    let reuse = fetched::<Reuse>(|| Some("/api/reuse?days=7".into()), move || often.get());
     // Models with something to show: read just now, in memory, or called lately.
     let ids = Memo::new(move |_| {
         let mut all: Vec<String> = now
@@ -170,22 +177,37 @@ pub fn Performance() -> impl IntoView {
         }
         all
     });
+    let listed = Memo::new(move |_| {
+        let chosen = range.with(|r| r.strip_prefix("run:").map(str::to_owned))?;
+        runs.data.with(|r| {
+            let mut all = r.iter().flat_map(|r| &r.runs);
+            all.find(|r| r.id.to_string() == chosen).cloned()
+        })
+    });
+    // The list ends with the last 50.
+    let older = fetched::<OneRun>(
+        move || {
+            let id = range.with(|r| r.strip_prefix("run:").map(str::to_owned))?;
+            let missing = runs.data.with(Option::is_some) && listed.with(Option::is_none);
+            missing.then(|| format!("/api/runs/{id}"))
+        },
+        || 0,
+    );
+    // None until the times of the chosen run are known.
     let window = Memo::new(move |_| {
         let chosen = range.get();
         if let Some(id) = chosen.strip_prefix("run:") {
-            let run = runs.data.with(|r| {
-                r.iter()
-                    .flat_map(|r| &r.runs)
-                    .find(|r| r.id.to_string() == id)
-                    .cloned()
-            });
-            let (from, to) = run.map_or((0.0, None), |r| (r.started, r.ended));
-            let to = to.unwrap_or_else(|| (turn.get() * 30 + 30) as f64);
-            return format!("from={from}&to={to}&run={id}");
+            let one = move || older.data.with(|r| r.as_ref().map(|r| r.run.clone()));
+            let run = listed
+                .get()
+                .or_else(one)
+                .filter(|r| r.id.to_string() == id)?;
+            let to = run.ended.unwrap_or_else(|| (turn.get() * 30 + 30) as f64);
+            return Some(format!("from={}&to={to}&run={id}", run.started));
         }
         let to = (turn.get() * 30 + 30) as f64;
         let long = live_seconds(&chosen).unwrap_or_else(|| chosen.parse().unwrap_or(6.0) * 3600.0);
-        format!("from={}&to={to}", to - long)
+        Some(format!("from={}&to={to}", to - long))
     });
     let card = app.pick(|s| {
         s.gpu
@@ -201,13 +223,13 @@ pub fn Performance() -> impl IntoView {
                 format!("&model={}", fmt::url(m))
             }
         });
-        format!(
-            "/api/history?metric={metric}&{}{only}&points=300",
-            window.get()
-        )
+        let window = window.get()?;
+        Some(format!(
+            "/api/history?metric={metric}&{window}{only}&points=300"
+        ))
     };
     let charts = CHARTS.map(|(metric, title, about)| {
-        let data = fetched::<History>(move || Some(path(metric)), || 0);
+        let data = fetched::<History>(move || path(metric), || 0);
         let limit = Signal::derive(move || -> Limit {
             if metric == "vram" {
                 card.get().map(|c| ("card holds", c))
@@ -219,7 +241,7 @@ pub fn Performance() -> impl IntoView {
     });
     // The writing speed comes from the live readings or from the store, and is drawn the same way.
     let stored = fetched::<History>(
-        move || seconds.with(Option::is_none).then(|| path("tps")),
+        move || seconds.with(Option::is_none).then(|| path("tps")).flatten(),
         || 0,
     );
     let speed = Fetched {
@@ -291,6 +313,7 @@ pub fn Performance() -> impl IntoView {
         <Calls model=model />
         <section class="card pile" aria-labelledby="h-charts">
             <h3 id="h-charts">"More charts for this time"</h3>
+            <Fetching from=older />
             <div class="charts">{charts}</div>
         </section>
         <RunList runs=runs />
@@ -589,10 +612,15 @@ fn reuse_tile(calls: &[Call], advice: Option<String>) -> AnyView {
         );
     }
     let pct = share(cached as f64, (cached + fresh) as f64);
-    let advice = advice.unwrap_or("Reused text is not read again, so answers start sooner. A low share means prompts change near the start.".into());
+    // Its figures are of a week, not of the calls above.
+    let advice = advice.map_or("Reused text is not read again, so answers start sooner. A low share means prompts change near the start.".into(), |a| format!("Over 7 days: {a}"));
+    let based = format!(
+        "Of the last {}. ",
+        fmt::plural(known.len(), "call", "calls")
+    );
     let body = view! {
         {bar(vec![(pct, "f-cache"), (100.0 - pct, "f-read")], format!("{pct:.0}% of prompt tokens reused"))}
-        <p class="small soft">{advice}{format!(" Based on {}.", fmt::plural(known.len(), "call", "calls"))}</p>
+        <p class="small soft">{based}{advice}</p>
     };
     tile(
         "reuse",
@@ -645,8 +673,8 @@ fn context_tile(stats: Counts) -> AnyView {
 fn draft_tile(stats: Counts) -> AnyView {
     const TITLE: &str = "Draft model speed-up";
     let Some((_, _, drafted, kept)) = stats.filter(|s| s.2 > 0) else {
-        return tile("draft", TITLE, "Not set up".into(), String::new(), say(
-            "A small draft model can guess tokens ahead and the main model checks them. Add model-draft to this model in models.ini, then this card shows how many guesses were accepted.".into(),
+        return tile("draft", TITLE, "No guesses yet".into(), String::new(), say(
+            "A small draft model can guess tokens ahead and the main model checks them. If it has none, add model-draft to this model in models.ini, then this card shows how many guesses were accepted.".into(),
         ));
     };
     let pct = share(kept as f64, drafted as f64);
@@ -660,6 +688,15 @@ fn draft_tile(stats: Counts) -> AnyView {
         format!("{pct:.0}%"),
         "of guesses accepted".into(),
         body.into_any(),
+    )
+}
+
+/// Whatever a row shows, so that each change is drawn.
+fn key(r: &Run) -> String {
+    let s = &r.summary;
+    format!(
+        "{} {:?} {:?} {} {} {} {} {:?} {}",
+        r.id, r.status, r.ended, s.calls, s.ok, s.unknown_tokens, s.restarts, s.tps_p50, r.name
     )
 }
 
@@ -709,7 +746,7 @@ fn RunList(runs: Fetched<Runs>) -> impl IntoView {
                 <thead><tr><th class="r">"Run"</th><th>"Project"</th><th>"Result"</th><th>"Started"</th><th class="r">"Length"</th>
                     <th class="r">"Calls"</th><th class="r">"Not ok"</th><th class="r">"Restarts"</th>
                     <th class="r" title="Typical output speed">"tok/s"</th><th><span class="hidden">"Report"</span></th></tr></thead>
-                <tbody><For each=move || list.get() key=|r| format!("{} {:?} {:?} {} {}", r.id, r.status, r.ended, r.summary.calls, r.summary.unknown_tokens) let:r>{row(r)}</For></tbody>
+                <tbody><For each=move || list.get() key=|r| key(r) let:r>{row(r)}</For></tbody>
             </table></div>
         </section>
     }

@@ -81,7 +81,7 @@ pub fn ProfileButtons(#[prop(into)] key: Signal<String>) -> impl IntoView {
         words::meant(s, p.applying.as_deref(), p.applying_project.as_deref())
     });
     let this = Memo::new(move |_| meant.with(|m| key.with(|k| m.as_ref() == Some(k))));
-    let active = app.pick(|s| words::active(s));
+    let active = app.pick(words::active);
     let again = Memo::new(move |_| active.with(|a| key.with(|k| a.as_ref() == Some(k))));
     let slot = Signal::derive(move || slot_of(&key.get()));
     let id = Signal::derive(move || Some(key.get()));

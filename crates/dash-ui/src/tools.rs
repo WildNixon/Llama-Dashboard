@@ -2,7 +2,7 @@
 use crate::{
     app::*,
     fmt,
-    models::{FitAnswer, fit},
+    models::{FitAnswer, fit, forget_fit},
     parts::*,
     words,
 };
@@ -121,6 +121,13 @@ fn FitTool() -> impl IntoView {
             Some(c) => (!there.get()).then(|| words::gone(&c)),
         })
     };
+    Effect::new(move |before: Option<[String; 4]>| {
+        let is = [f.tool_model, f.tool_profile, f.fit_ctx, f.fit_slots].map(|s| s.get());
+        if before.is_some_and(|b| b != is) {
+            forget_fit(app, "tool-fit");
+        }
+        is
+    });
     let run_model = move |_| {
         let body = optional(&f.fit_ctx.get_untracked(), "Context", 512, 262_144).and_then(|ctx| {
             let slots = optional(&f.fit_slots.get_untracked(), "Slots", 1, 16)?;
@@ -265,6 +272,7 @@ fn probe_answer(p: Probe) -> impl IntoView {
         .collect_view();
     view! {
         <div id="probe-result" class="answer pile near" role="status">
+            <p class="small soft any">{format!("Written by {}.", p.model)}</p>
             <p>{format!("Average doubt: {:.2} bits, over the {} most likely candidates of each token. The real doubt is at least this.", p.mean_entropy, p.top)}</p>
             <p class="tokens">{tokens}</p>
             <p class="small key-row"><span class="d0">"under 0.5 bits"</span>" "<span class="d1">"0.5 to 1.5"</span>" "<span class="d2">"1.5 to 2.5"</span>" "<span class="d3">"over 2.5"</span></p>
