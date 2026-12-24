@@ -6,7 +6,7 @@ import { start as startMock } from "./mock.mjs";
 
 const { chromium } = createRequire(import.meta.url)("playwright");
 export const SIZES = [390, 1200];
-export const VIEWS = ["now", "projects", "calls", "history", "tools"];
+export const VIEWS = ["overview", "models", "performance", "projects", "tools", "log"];
 export const WRITER = "MN-12B-Mag-Mell-R1-Q4_K_M", GRADER = "gemma-4-E2B-it-Q4_K_M", SMALL = "Phi-4-mini-instruct-Q5_K_M";
 export let api, browser, page, complaints;
 
@@ -18,14 +18,14 @@ export function setup(start = startMock, reset = () => api.set({ scene: "rich" }
   afterEach(async () => { await page?.close(); page = null; });
 }
 
-export async function open(view = "now", width = 1200, colorScheme = "light") {
+export async function open(view = "overview", width = 1200, colorScheme = "light") {
   await page?.close();
   page = await browser.newPage({ viewport: { width, height: 844 }, colorScheme });
   page.setDefaultTimeout(6000);
   page.on("pageerror", e => complaints.push(e.message));
   page.on("console", m => { if (/Content Security|panicked/.test(m.text())) complaints.push(m.text()); });
   await page.goto(`${api.url}/#${view}`);
-  await page.locator(`main#${view} section`).first().waitFor();
+  await page.locator(`main#view-${{ now: "overview", calls: "performance", history: "performance" }[view] ?? view} section:visible`).first().waitFor();
 }
 export const act = (name, id) => page.locator(`[data-act="${name}"]` + (id == null ? "" : `[data-id="${id}"]`)).first();
 export const posted = async path => (await api.posts()).filter(p => p.path === path).map(p => p.body);

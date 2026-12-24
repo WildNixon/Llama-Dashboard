@@ -32,7 +32,9 @@ export async function start() {
   await writeFile(at("profiles.json"), JSON.stringify({ small: { description: "two small models", models: [{ id: "model-a", role: "writer", ctx: 4096, slots: 1 }, { id: "model-b", role: "grader", ctx: 6144, slots: 2 }] } }));
   for (const id of ["one", "two"]) await writeFile(at("projects", id + ".toml"), `name = "Project ${id}"\n\n[profile.p]\nmodels = [{ role = "writer", id = "model-a", ctx = 4096, slots = 1 }]\n`);
 
-  const env = { ...process.env, FAKE_LLAMA_CONFIG: at("fake.json") };
+  // A card for a machine that has none, or another one. (Windows looks for an .exe, so there it is the real card or nothing.)
+  await writeFile(at("bin", "nvidia-smi"), "#!/bin/sh\necho 'RTX 3080, 4096, 10240, 35, 55'\n", { mode: 0o755 });
+  const env = { ...process.env, PATH: at("bin") + path.delimiter + process.env.PATH, FAKE_LLAMA_CONFIG: at("fake.json") };
   const out = await open(at("out"), "a");
   const mine = [spawn(DASH, ["--dir", dir], { env, stdio: ["ignore", out.fd, out.fd] })];
   /** A server of somebody else on the watched port, started again if it was stopped. */

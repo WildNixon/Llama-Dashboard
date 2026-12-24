@@ -1,6 +1,6 @@
 //! What every part of the page shares: the last reading, how old it is, and the actions in progress.
 use crate::net;
-use dash_types::{Lease, LeaseStatus, Readiness, State};
+use dash_types::{Lease, LeaseStatus, Model, Readiness, State};
 use futures_channel::oneshot;
 use leptos::{prelude::*, task::spawn_local};
 use serde_json::{Value, json};
@@ -18,35 +18,40 @@ pub const OLD_AFTER_S: f64 = 5.0;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Screen {
-    Now,
+    Overview,
+    Models,
+    Performance,
     Projects,
-    Calls,
-    History,
     Tools,
+    Log,
 }
 
 impl Screen {
-    pub const ALL: [(Screen, &str, &str); 5] = [
-        (Screen::Now, "now", "Now"),
+    pub const ALL: [(Screen, &str, &str); 6] = [
+        (Screen::Overview, "overview", "Overview"),
+        (Screen::Models, "models", "Models"),
+        (Screen::Performance, "performance", "Performance"),
         (Screen::Projects, "projects", "Projects"),
-        (Screen::Calls, "calls", "Calls"),
-        (Screen::History, "history", "History"),
         (Screen::Tools, "tools", "Tools"),
+        (Screen::Log, "log", "Log"),
     ];
 
+    /// The addresses of the views before the redesign still lead somewhere.
     pub fn from_hash(hash: &str) -> Screen {
-        let name = hash.trim_start_matches('#');
-        Self::ALL
-            .iter()
-            .find(|v| v.1 == name)
-            .map_or(Screen::Now, |v| v.0)
+        match hash.trim_start_matches('#') {
+            "calls" | "history" => Screen::Performance,
+            name => Self::ALL
+                .iter()
+                .find(|v| v.1 == name)
+                .map_or(Screen::Overview, |v| v.0),
+        }
     }
 
     pub fn id(self) -> &'static str {
         Self::ALL
             .iter()
             .find(|v| v.0 == self)
-            .map_or("now", |v| v.1)
+            .map_or("overview", |v| v.1)
     }
 }
 
@@ -77,12 +82,25 @@ pub struct Ask {
 /// Form contents live here, so that neither an update nor a change of view loses what was typed.
 #[derive(Clone, Copy)]
 pub struct Forms {
-    /// Model whose settings are open; "*" for the defaults.
+    /// Model in the settings panel; "*" for the defaults.
     pub editing: RwSignal<Option<String>>,
-    /// Set when a press opens the settings, so that coming back to an open form does not pull focus to it.
+    /// Set when a press opens the settings, so that coming back to the panel does not pull focus to it.
     pub just_opened: RwSignal<bool>,
-    pub ctx: RwSignal<String>,
-    pub slots: RwSignal<String>,
+    /// Settings changed and not yet saved, by model: context and slots as typed.
+    pub drafts: RwSignal<HashMap<String, (String, String)>>,
+    pub model_search: RwSignal<String>,
+    /// `all`, `loaded` or `vision`.
+    pub model_filter: RwSignal<&'static str>,
+    /// The model of the performance view. Empty for all of them, None before anything was chosen.
+    pub perf_model: RwSignal<Option<String>>,
+    /// `5min`, `15min`, a number of hours, or `run:<id>`.
+    pub range: RwSignal<String>,
+    pub log_search: RwSignal<String>,
+    /// `all`, `bad`, `load` or `req`.
+    pub log_filter: RwSignal<&'static str>,
+    pub follow: RwSignal<bool>,
+    /// Models whose notice about waiting requests was dismissed, with the number of queues seen then.
+    pub advice_hidden: RwSignal<HashMap<String, u32>>,
     pub profile: RwSignal<String>,
     pub fit_ctx: RwSignal<String>,
     pub fit_slots: RwSignal<String>,
@@ -104,8 +122,15 @@ impl Forms {
         Self {
             editing: RwSignal::new(None),
             just_opened: RwSignal::new(false),
-            ctx: text(""),
-            slots: text("auto"),
+            drafts: RwSignal::default(),
+            model_search: text(""),
+            model_filter: RwSignal::new("all"),
+            perf_model: RwSignal::new(None),
+            range: text("15min"),
+            log_search: text(""),
+            log_filter: RwSignal::new("all"),
+            follow: RwSignal::new(true),
+            advice_hidden: RwSignal::default(),
             profile: text(""),
             fit_ctx: text(""),
             fit_slots: text(""),
@@ -184,6 +209,26 @@ impl App {
                 None => f(&State::default()),
             })
         })
+    }
+
+    /// One model, as last read.
+    pub fn model(self, id: &str) -> Memo<Model> {
+        let id = id.to_owned();
+        self.pick(move |s| {
+            let found = s.models.iter().find(|m| m.id == id);
+            found.cloned().unwrap_or_default()
+        })
+    }
+
+    /// Opens the settings panel for a model, or for the defaults ("*").
+    pub fn settings(self, id: &str) {
+        self.forms.just_opened.set(true);
+        self.forms.editing.set(Some(id.to_owned()));
+        if self.view.get_untracked() != Screen::Models
+            && let Some(w) = web_sys::window()
+        {
+            let _ = w.location().set_hash(Screen::Models.id());
+        }
     }
 
     /// Age of the reading in seconds, once it is too old to pass for a live one.
@@ -398,9 +443,7 @@ fn refusal(value: &Value) -> String {
     let mut text = value
         .get("error")
         .and_then(Value::as_str)
-        .unwrap_or(
-            "The dashboard refused, without giving a reason. The server log below may show it.",
-        )
+        .unwrap_or("The dashboard refused, without giving a reason. The Log tab may show it.")
         .to_owned();
     if let Some(log) = value.get("log").and_then(Value::as_array) {
         for line in log

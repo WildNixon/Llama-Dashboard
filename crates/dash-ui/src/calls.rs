@@ -4,28 +4,37 @@ use dash_types::*;
 use leptos::{prelude::*, task::spawn_local};
 use serde::Deserialize;
 
-const PAGE: usize = 100;
+const PAGE: usize = 20;
 
+/// `full` adds the columns of the performance view.
 #[component]
-pub fn CallTable(#[prop(into)] calls: Signal<Vec<Call>>) -> impl IntoView {
+pub fn CallTable(
+    #[prop(into)] calls: Signal<Vec<Call>>,
+    #[prop(optional)] full: bool,
+) -> impl IntoView {
     view! {
-        <table class="stack calls" hidden=move || calls.with(Vec::is_empty)>
-            <thead><tr><th>"Time"</th><th>"Model"</th><th>"Result"</th>
-                <th class="num" title="New prompt tokens, without the reused ones">"Prompt tokens"</th>
-                <th class="num" title="Prompt tokens kept from the call before">"Reused"</th>
-                <th class="num">"Prompt s"</th><th class="num">"Output tokens"</th><th class="num">"Output s"</th>
-                <th class="num">"Total s"</th><th class="num">"tok/s"</th></tr></thead>
-            <tbody>
-                <For each=move || calls.get() key=|c| (c.id, c.ts.to_bits(), c.status) let:c>{row(c)}</For>
-            </tbody>
-        </table>
+        <div class="tbl" class:early=full hidden=move || calls.with(Vec::is_empty)>
+            <table class="fold calls">
+                <thead><tr><th>"Time"</th><th>"Model"</th>
+                    <th class="r" title="New prompt tokens, without the reused ones">"Prompt tokens"</th>
+                    {full.then(|| view! { <th class="r" title="Prompt tokens kept from the call before">"From cache"</th> })}
+                    <th class="r">"Output tokens"</th><th class="r">"Reading"</th>
+                    {full.then(|| view! { <th class="r">"Writing"</th> })}
+                    <th class="r">"Total"</th><th class="r">"Speed"</th>
+                    {if full { view! { <th>"Result"</th> }.into_any() } else { view! { <th>"Reading / writing"</th> }.into_any() }}
+                </tr></thead>
+                <tbody>
+                    <For each=move || calls.get() key=|c| (c.id, c.ts.to_bits(), c.status) let:c>{row(c, full)}</For>
+                </tbody>
+            </table>
+        </div>
     }
 }
 
-fn row(c: Call) -> impl IntoView {
+fn row(c: Call, full: bool) -> impl IntoView {
     let (look, word) = words::call(c.status);
-    let shown = word.clone();
     let bad = matches!(c.status, CallStatus::Rejected | CallStatus::Error);
+    let known = c.tokens_known;
     let first = c.ttft_ms.map(|t| {
         format!(
             "first token {}{}",
@@ -46,58 +55,93 @@ fn row(c: Call) -> impl IntoView {
     let who = c
         .project
         .map(|p| c.profile.map_or(p.clone(), |f| format!("{p}, {f}")));
-    let more = [who, first, drafts, source]
-        .into_iter()
-        .flatten()
-        .collect::<Vec<_>>()
-        .join(" · ");
-    let known = c.tokens_known;
+    let more = [who, first, drafts, source].into_iter().flatten();
+    let more = full.then(|| more.collect::<Vec<_>>().join(" · "));
+    let why: Vec<String> = [
+        c.reason,
+        (!known).then(|| words::why_not_known(c.status).to_owned()),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    // A short table has no column for the result, so what went wrong stands under the model.
+    let result = view! {
+        <span class="any">
+            {if full { view! { <span class=format!("say {look}")>{word.clone()}</span> }.into_any() }
+                else { (c.status != CallStatus::Ok).then(|| view! { <span class="under"><b class=look>{word.clone()}</b></span> }).into_any() }}
+            {why.into_iter().map(|w| view! { <span class="under why">{w}</span> }).collect_view()}
+        </span>
+    };
     let tokens = move |n: u64| words::tokens(known, n);
     // The log gives no times either for a call that broke off.
     let secs = move |s: f64| {
         if known || s > 0.0 {
-            format!("{s:.2}")
+            fmt::secs(s)
         } else {
             words::NOT_KNOWN.to_owned()
         }
     };
-    let why = (!known).then(|| words::why_not_known(c.status));
     let speed = if known {
-        c.gen_tps.filter(|t| *t > 0.0).map(fmt::short)
+        c.gen_tps.and_then(words::some_speed)
     } else {
         Some(words::NOT_KNOWN.to_owned())
     };
+    let split = (c.total_s > 0.0 && c.prompt_s + c.gen_s > 0.0).then(|| {
+        let read = share(c.prompt_s, c.prompt_s + c.gen_s);
+        bar(
+            vec![(read, "f-read"), (100.0 - read, "f-write rest")],
+            format!("{read:.0}% reading, {:.0}% writing", 100.0 - read),
+        )
+    });
+    let when = if full {
+        c.time.replace('T', " ")
+    } else {
+        c.time
+            .split_once('T')
+            .map_or(c.time.clone(), |t| t.1.to_owned())
+    };
+    let (under, last) = if full {
+        (
+            None,
+            view! { <td data-label="Result">{result}</td> }.into_any(),
+        )
+    } else {
+        (
+            Some(result),
+            view! { <td class="wide" data-label="Reading / writing">{split}</td> }.into_any(),
+        )
+    };
+    let cached = c.cached_tokens.map_or(
+        if known { "–" } else { words::NOT_KNOWN }.to_owned(),
+        fmt::count,
+    );
     view! {
-        <tr class:refused=bad class:lost=!known data-status=word>
-            <td class="mono" data-label="Time">{c.time.replace('T', " ")}</td>
-            <td class="name" data-label="Model">{c.model}<span class="under dim">{more}</span></td>
-            <td data-label="Result">
-                <span class=format!("say {look}")>{shown}</span>
-                {c.reason.map(|r| view! { <span class="under">{r}</span> })}
-                {why.map(|w| view! { <span class="under">{w}</span> })}
-            </td>
-            <td class="num" data-label="Prompt tokens">{tokens(c.prompt_tokens)}</td>
-            <td class="num" data-label="Reused">{tokens(c.reused_tokens)}</td>
-            <td class="num" data-label="Prompt s">{secs(c.prompt_s)}</td>
-            <td class="num" data-label="Output tokens">{tokens(c.out_tokens)}</td>
-            <td class="num" data-label="Output s">{secs(c.gen_s)}</td>
-            <td class="num" data-label="Total s">{secs(c.total_s)}</td>
-            <td class="num" data-label="tok/s">{speed}</td>
+        <tr class:refused=bad class:lost=!known data-status=word data-id=c.id.to_string()>
+            <td class="mono" data-label="Time">{when}</td>
+            <th scope="row" data-label="Model">{c.model}{more.map(|m| view! { <span class="under">{m}</span> })}{under}</th>
+            <td class="r" data-label="Prompt tokens">{tokens(c.prompt_tokens)}</td>
+            {full.then(|| view! { <td class="r" data-label="From cache">{cached}</td> })}
+            <td class="r" data-label="Output tokens">{tokens(c.out_tokens)}</td>
+            <td class="r" data-label="Reading">{secs(c.prompt_s)}</td>
+            {full.then(|| view! { <td class="r" data-label="Writing">{secs(c.gen_s)}</td> })}
+            <td class="r" data-label="Total">{secs(c.total_s)}</td>
+            <td class="r" data-label="Speed">{speed}</td>
+            {last}
         </tr>
     }
 }
 
 #[derive(Clone, Default, Deserialize)]
 #[serde(default)]
-struct Rows {
-    calls: Vec<Call>,
+pub struct Rows {
+    pub calls: Vec<Call>,
 }
 
 #[component]
-pub fn Calls() -> impl IntoView {
+pub fn Calls(model: Memo<String>) -> impl IntoView {
     let app = app();
     let any = || RwSignal::new(String::new());
-    let (project, model, status) = (any(), any(), any());
+    let (project, status) = (any(), any());
     let query = Memo::new(move |_| {
         let mut q = format!("/api/calls?n={PAGE}");
         for (name, value) in [
@@ -143,6 +187,8 @@ pub fn Calls() -> impl IntoView {
             merge(all, rows.calls);
         });
     });
+    let filtered =
+        Memo::new(move |_| !project.with(String::is_empty) || !status.with(String::is_empty));
     let fetching = RwSignal::new(false);
     let older = move |_| {
         let Some(last) = shown.with_untracked(|s| s.last().map(|c| c.id)) else {
@@ -185,11 +231,6 @@ pub fn Calls() -> impl IntoView {
             }))
             .collect::<Vec<_>>()
     });
-    let models = app.pick(|s| {
-        std::iter::once((String::new(), "All models".to_owned()))
-            .chain(s.models.iter().map(|m| (m.id.clone(), m.id.clone())))
-            .collect::<Vec<_>>()
-    });
     let statuses = Signal::stored(
         [
             ("", "All results"),
@@ -203,21 +244,20 @@ pub fn Calls() -> impl IntoView {
         .to_vec(),
     );
     view! {
-        <section aria-labelledby="h-all-calls">
-            <h2 id="h-all-calls">"Calls"</h2>
-            <div class="row filters">
+        <section class="card pile near" aria-labelledby="h-all-calls">
+            <div class="row low">
+                <h3 id="h-all-calls" class="grow">"Calls"</h3>
                 <Choice label="Project" name="project" value=project options=projects />
-                <Choice label="Model" name="model" value=model options=models />
                 <Choice label="Result" name="status" value=status options=statuses />
             </div>
             <Fetching from=page />
             {move || (page.data.with(Option::is_some) && shown.with(Vec::is_empty) && !page.loading.get()).then(|| view! {
-                <p class="dim">"No calls match."</p>
+                <p class="empty">{if filtered.get() { "No calls match." } else { "No finished calls for this model yet." }}</p>
             })}
-            <div class:loading=move || shown_query.get() != query.get()><CallTable calls=shown /></div>
+            <div class:loading=move || shown_query.get() != query.get()><CallTable calls=shown full=true /></div>
             <Show when=move || !shown.with(Vec::is_empty)>
                 {move || if end.get() {
-                    view! { <p class="dim">"That is all of them."</p> }.into_any()
+                    view! { <p class="empty">"That is all of them."</p> }.into_any()
                 } else {
                     view! {
                         <button type="button" data-act="older" aria-busy=move || fetching.get().to_string() on:click=older>
