@@ -112,13 +112,13 @@ def awake(run):
         except OSError:
             return "off"  # never asked to stay awake
     with run.unit("G5-AWAKE"):
-        log, stop = [], threading.Event()
+        log, ids, stop = [], [], threading.Event()
 
         def look():
             while not stop.is_set():
                 time.sleep(0.1)
                 try:
-                    h = w.state()["lease"]["holder"]
+                    h = w.lease(ids[-1]) if ids else None
                 except Miss:
                     continue
                 a = now()
@@ -130,6 +130,7 @@ def awake(run):
         th = threading.Thread(target=look, daemon=True)
         th.start()
         x = w.ask("a", "main")
+        ids.append(x["id"])
         w.wait_lease(x["id"], "preparing", timeout=5)
         wait(lambda: now() == "on", 1.5, "awake is on while the lease prepares")
         w.wait_lease(x["id"], "active")
@@ -137,7 +138,9 @@ def awake(run):
         time.sleep(1)
         w.ok("/api/lease/release", {"id": x["id"]})
         wait(lambda: now() == "off", 3, "awake is off after the release")
-        y = w.hold("b", "main", ttl_s=3)
+        y = w.ask("b", "main", ttl_s=3)
+        ids.append(y["id"])
+        w.wait_lease(y["id"], "active")
         run.check("on for the next lease", "eq", "on", now())
         w.wait_lease(y["id"], "expired", timeout=12)
         wait(lambda: now() == "off", 3, "awake is off after an expiry")
