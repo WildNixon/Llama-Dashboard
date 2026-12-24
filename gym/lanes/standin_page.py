@@ -5,7 +5,7 @@ body{font:15px sans-serif;margin:8px;color:#222;background:#fff}button,input,sel
 button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid #0050c0}a{color:#0040a0;margin-right:8px}
 section{display:none}section.on{display:block}.row{margin:6px 0;overflow-wrap:anywhere}svg{max-width:100%}/*BUGCSS*/</style></head><body>
 <nav><a href="#now">Now</a><a href="#projects">Projects</a><a href="#calls">Calls</a><a href="#history">History</a><a href="#tools">Tools</a></nav><p id="msg" role="status"></p>
-<div id="ask" hidden><span id="asktext"></span> <button data-act="confirm">Go ahead</button></div>
+<div id="ask" hidden><span id="asktext"></span> <button data-act="confirm">Go ahead</button> <button data-act="cancel">Leave it</button></div>
 <section id="v-now"><p id="srv"></p><button data-act="start">Start</button> <button data-act="stop">Stop</button> <button data-act="unload-all">Unload all</button> <button data-act="rescan">Rescan</button><div id="models"></div><div id="watched"></div><div id="set" hidden>
 <label>Context <input data-field="ctx" type="number"></label> <label>Slots <input data-field="slots"></label> <button data-act="settings-save">Save</button></div></section>
 <section id="v-projects"><div id="lease"></div><div id="profiles"></div><p id="check"></p></section>
@@ -38,7 +38,7 @@ const A={start:()=>post('/api/server/start'),stop:()=>post('/api/server/stop'),l
  'settings-open':i=>{setId=i;const m=S.models.find(m=>m.id==i);$('#set').hidden=false;$('[data-field=ctx]').value=m.ctx;$('[data-field=slots]').value=m.slots_conf||'auto'},
  'settings-save':()=>{const s=$('[data-field=slots]').value;return post('/api/models/settings',{model:setId,ctx:+$('[data-field=ctx]').value,slots:s=='auto'?s:+s})},
  'profile-apply':i=>post('/api/profile/apply',{name:i}),'profile-check':async i=>{const r=await(await fetch('/api/profile/ready?name='+encodeURIComponent(i))).json();$('#check').textContent=r.ready?'Ready':'Not ready: '+r.problems.join(' ')},
- 'watched-stop':i=>post('/api/watched/stop',{port:+i}),allow:i=>post('/api/lease/allow',{id:i}),deny:i=>post('/api/lease/deny',{id:i}),release:i=>post('/api/lease/release',{id:i}),confirm:()=>{$('#ask').hidden=true;return again&&again()},
+ 'watched-stop':i=>post('/api/watched/stop',{port:+i}),allow:i=>post('/api/lease/allow',{id:i}),deny:i=>post('/api/lease/deny',{id:i}),release:i=>post('/api/lease/release',{id:i}),cancel:()=>{$('#ask').hidden=true;again=null},confirm:()=>{$('#ask').hidden=true;return again&&again()},
  fit:async()=>{const r=await post('/api/fit',{model:$('[data-field=model]').value});$('#out').textContent=r.verdict+' '+r.total_mib+' MiB'},
  probe:async()=>{const r=await post('/api/probe',{model:$('[data-field=model]').value,prompt:$('[data-field=prompt]').value,n_predict:8});$('#out').textContent=r.ok?r.text:r.error},
  'bench-start':()=>{const[p,f]=$('[data-field=profile]').value.split('/');return post('/api/bench/start',{project:p,profile:f,model:$('[data-field=model]').value})},'bench-cancel':()=>post('/api/bench/cancel'),

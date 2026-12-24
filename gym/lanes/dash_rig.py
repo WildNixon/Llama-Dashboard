@@ -307,9 +307,13 @@ class Run:
             pass
         except Miss as e:
             self.row("check", e.what, op="eq", expected=e.expected, seen=e.seen if not _same(e.seen, e.expected) else "not that")
-        except Exception as e:  # noqa: BLE001 - the lane's own bug: VOID, never a FAIL
-            self.row("crash", "%s: %s | %s" % (type(e).__name__, e, " <- ".join(
-                "%s:%d" % (os.path.basename(f.filename), f.lineno) for f in reversed(traceback.extract_tb(e.__traceback__)))))
+        except Exception as e:  # noqa: BLE001
+            at = " <- ".join("%s:%d %s" % (os.path.basename(f.filename), f.lineno, (f.line or "")[:120]) for f in reversed(traceback.extract_tb(e.__traceback__)))
+            if isinstance(e, (StopIteration, IndexError)) or (isinstance(e, TypeError) and "NoneType" in str(e)):
+                # A null, an empty list or no matching item where the contract promises a value: the program's miss.
+                self.row("check", "a value the program should have given", op="eq", expected="there", seen="missing (%s %s) at %s" % (type(e).__name__, e, at))
+            else:  # the lane's own bug: VOID, never a FAIL
+                self.row("crash", "%s: %s | %s" % (type(e).__name__, e, at))
         finally:
             self.row("time", "%.1f s" % (time.time() - t0))
             self.local.unit = before

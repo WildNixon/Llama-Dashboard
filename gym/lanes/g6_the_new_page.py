@@ -1,296 +1,371 @@
-"""G6: an example lane. Prereg: gym/prereg/G6.json. Contract: gym/contracts/G6-artifacts.md.
+"""G6: The new page. Prereg: gym/prereg/G6.json. Contract: gym/contracts/G6-artifacts.md.
 
-A complete, tiny lane to copy: it shows every part a lane needs, on a task small enough to read in one sitting.
-Replace the task with your own; keep the parts.
-
-The task: the thing under test answers "what is the median of these numbers?". The builder's command writes
-samples.jsonl into the run folder, one unit per line: {"id": "...", "values": [numbers], "answer": number}.
-
-    the grader      pure code. It works the truth out itself (its own median, never the builder's function) and
-                    reads only the run folder: it imports nothing from the project.
-    the unit        one distinct list of values. A list seen twice counts once.
-    the null        the mean of the values: the strongest answer that knows nothing about medians. The headline
-                    must beat it on the same units (a paired bootstrap by unit, from gym_kit).
-    the veto        padding. Repeating one easy unit raises n and the score at no cost, so repeats count once; and
-                    a list of fewer than MIN_VALUES numbers is skipped and counted (any answerer gets it right).
-    the control     the truth rotated by one unit. An honest set of answers scores near zero against it; if the
-                    rotated key scores above CONTROL_MAX the units cannot tell right from wrong, and the run is VOID.
-    the self-check  every run: the true key must score 100 and an all-wrong key 0 through the one grading
-                    function, or the run is VOID.
-
-The bar and the minimum n are the prereg's (bars[b1].threshold, min_n.units). While the prereg leaves them empty
-the lane can only say MEASURING. Run this file with no argument for its selftest.
+Chromium opens the page, presses its controls by the contract's data-act hooks, and the effect is read from the server,
+the process table and the files. Then the phone width, the keyboard, the contrast and the charts. page_driver.js runs
+the browser and decides nothing. Selftest: run with no argument.
 """
 from __future__ import annotations
 
 import json
 import os
-import random
-import statistics
+import queue
+import re
+import shutil
 import subprocess
 import sys
+import threading
+import time
 
-GYM = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-if GYM not in sys.path:
-    sys.path.insert(0, GYM)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import dash_rig as R  # noqa: E402
+from dash_rig import MIB, Miss, toml_project, wait, words  # noqa: E402
 
-import gym_kit  # noqa: E402
-
-LANE = "G6"
-TITLE = "The new page"
-GRADER_VERSION = "g6-v1"
-
-# The command that makes the artifacts, as the builder's contract names it: a list of arguments, run in the
-# checkout with GYM_RUN_DIR set to the run folder. It must write the files the contract lists into that folder.
-# Empty: the lane's own stand-in writes them, so the example runs before any project code exists. A stand-in is
-# not the thing under test: a counted run on it is VOID.
-COLLECT = []
-COLLECT_TIMEOUT_S = 600
-
-ARTIFACT = "samples.jsonl"
-MIN_VALUES = 3       # a shorter list is skipped: the null solves it
-CONTROL_MAX = 20.0   # the rotated key may score at most this, in percent
-TOLERANCE = 1e-9
+LANE, TITLE, GRADER_VERSION = "G6", "The new page: every action, phone and keyboard, charts", "g6-v1"
+LONG = "Qwen2.5-VL-3B-Instruct-with-a-rather-long-name-Q4_K_M"
+VIEWS = ("now", "projects", "calls", "history", "tools")
+m = lambda i, ctx=1024, slots=1, **k: dict({"id": i, "ctx": ctx, "slots": slots}, **k)  # noqa: E731
 
 
-class LaneRefused(Exception):
-    gym_refused = True
+class Browser:
+    """One Chromium on a world's page. A JavaScript error in a command is the page's miss, told in its own words."""
+
+    def __init__(self, w):
+        self.w, self.q = w, queue.Queue()
+        with open(os.path.join(w.dir, "browser.err"), "ab") as err:
+            self.p = subprocess.Popen(["node", os.path.join(R.LANES_DIR, "page_driver.js")], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=err, env=w.env, cwd=w.dir)
+        w.procs.append(self.p)
+        threading.Thread(target=lambda: [self.q.put(x) for x in self.p.stdout] and None or self.q.put(None), daemon=True).start()
+        self.answer("Chromium starts", 40)
+        self.js("the page loads", "await page.goto(arg, {waitUntil: 'load', timeout: 20000}); await page.waitForTimeout(800)", w.url + "/")
+        self.js("the page draws controls", "await page.waitForSelector('[data-act]', {state: 'attached', timeout: 15000})")
+
+    def answer(self, what, timeout):
+        try:
+            line = self.q.get(timeout=timeout)
+        except queue.Empty:
+            line = None
+        d = json.loads(line) if line else {"error": "no answer from the browser within %d s" % timeout}
+        if "error" in d:
+            raise Miss(what, "done", d["error"])
+        return d["value"]
+
+    def js(self, what, code, arg=None, timeout=60):
+        self.p.stdin.write((json.dumps({"code": code, "arg": arg}) + "\n").encode())
+        self.p.stdin.flush()
+        return self.answer(what, timeout)
+
+    def view(self, v):
+        self.js("view #" + v, "await K.go(arg); await page.waitForTimeout(500)", v)
+
+    def click(self, act, *ids):
+        self.js("press data-act=%s %s" % (act, "/".join(ids)), "return K.press(arg.act, arg.ids)", {"act": act, "ids": list(ids) or None})
+
+    def do(self, act, *ids):
+        """Press, and agree if the page asks."""
+        self.click(act, *ids)
+        self.js("answer the question", "for (let i = 0; i < 8; i++) { if (await K.shown('confirm')) return K.press('confirm', null); await page.waitForTimeout(100); }")
+
+    def field(self, name, like, value, must=True):
+        ok = self.js("field " + name, "return K.field(arg[0], arg[1], arg[2])", [name, like, value])
+        if must and not ok:
+            raise Miss("an input for '%s'" % name, "data-field=\"%s\", or a label like /%s/, that takes %r" % (name, like, value), "none visible")
+        return ok
+
+    def request(self, method, path, since=0, timeout=10):
+        """The newest API answer the page got for a path."""
+        def look():
+            hits = [n for n in self.js("requests", "return K.net")[since:] if n["method"] == method and n["url"].split("?")[0] == path]
+            return hits[-1] if hits else None
+        r = wait(look, timeout, "the page asks %s %s" % (method, path), every=0.3)
+        return r, R.parse(r["body"]) or R.J()
+
+    def sent(self):
+        return self.js("requests", "return K.net.length")
+
+    def text(self):
+        return self.js("text", "return page.evaluate(() => document.body.innerText)")
+
+    def shows(self, pattern, timeout=6):
+        return wait(lambda: re.search(pattern, self.text(), re.I), timeout, "the page shows /%s/" % pattern, every=0.3)
 
 
-def prereg():
-    """The registered numbers: (bar in percent or None, minimum units or None)."""
-    path = os.path.join(GYM, "prereg", LANE + ".json")
-    try:
-        with open(path, encoding="utf-8") as fh:
-            doc = json.load(fh)
-    except (OSError, ValueError):
-        return None, None
-    bar = next((b.get("threshold") for b in doc.get("bars") or [] if isinstance(b, dict) and b.get("id") == "b1"), None)
-    min_n = (doc.get("min_n") or {}).get("units") if isinstance(doc.get("min_n"), dict) else None
-    number = lambda v: v if isinstance(v, (int, float)) and not isinstance(v, bool) else None  # noqa: E731
-    return number(bar), number(min_n)
+def buttons(run):
+    fleet = R.free_port()
+    pr = {"p": toml_project({"main": ([m("alpha", 1536)], {})}, name="Pea", allow_unattended=True), "asks": toml_project({"main": ([m("alpha", 900)], {})}, name="Asker")}
+    w = run.world("buttons", projects=pr, watch=(fleet,))
+    b = Browser(w)
+    st = lambda i: w.model(i)["status"]  # noqa: E731
+    with run.unit("G6-SERVER"):
+        b.do("start")
+        wait(lambda: w.state()["server"]["phase"] == "running" and len(w.pids()) == 1, 10, "Start starts one server")
+        b.do("load", "alpha")
+        w.wait_status("alpha", "loaded")
+        b.do("load", "beta")
+        w.wait_status("beta", "loaded")
+        b.do("unload", "alpha")
+        w.wait_status("alpha", "unloaded")
+        run.check("Unload of alpha leaves beta", "eq", "loaded", st("beta"))
+        b.do("unload-all")
+        wait(lambda: st("beta") == "unloaded" and len(w.pids()) == 1, 10, "Unload all empties the card")
+        with open(w.model_path("newcomer"), "wb") as fh:
+            fh.truncate(4096)
+        b.do("rescan")
+        wait(lambda: w.model("newcomer"), 8, "Rescan finds the new file")
+        b.do("stop")
+        wait(lambda: w.state()["server"]["phase"] == "stopped" and not w.pids(), 10, "Stop stops it")
+        run.control("dead-control", "eq", "running", w.state()["server"]["phase"], "stopped")
+    with run.unit("G6-SETTINGS"):
+        w.ok("/api/server/start")
+        w.load("alpha")
+        b.click("settings-open", "alpha")
+        b.js("the dialog opens", "await page.waitForTimeout(400)")
+        b.field("ctx", "context|ctx", 2048)
+        b.field("slots", "slot|parallel", 2)
+        b.do("settings-save")
+        wait(lambda: w.slots("alpha") == [2048, 2048], 12, "Save gives alpha 2 slots of 2048")
+        run.check("models.ini has it", "eq", True, bool(re.search(r"\[alpha\][^\[]*c = 4096[^\[]*parallel = 2|\[alpha\][^\[]*parallel = 2[^\[]*c = 4096", w.read("models.ini"))))
+    with run.unit("G6-PROFILES"):
+        b.do("profile-apply", "p/main", "main")
+        wait(lambda: w.state()["profile"]["active"] == "main" and w.slots("alpha") == [1536], 20, "Set up brings the profile up")
+        n = b.sent()
+        b.click("profile-check", "p/main", "main")
+        r, o = b.request("GET", "/api/profile/ready", n)
+        run.check("Check asks for readiness", "eq", [200, True], [r["status"], o["ready"]])
+        b.shows(r"\bready\b")
+        sim = w.single("beta", fleet)
+        wait(lambda: any(x["up"] for x in w.state()["watched"]), 8, "the watched server is up")
+        b.do("watched-stop", str(fleet))
+        wait(lambda: not R.alive(sim.pid), 10, "Stop on a watched server stops it")
+    with run.unit("G6-LEASES"):
+        w.ok("/api/server/stop", {"confirm": True})
+        x = w.ask("asks", "main")
+        w.wait_lease(x["id"], "needs_allow", timeout=5)
+        b.do("deny", x["id"])
+        w.wait_lease(x["id"], "refused", timeout=6)
+        x = w.ask("asks", "main")
+        w.wait_lease(x["id"], "needs_allow", timeout=5)
+        b.do("allow", x["id"])
+        w.wait_lease(x["id"], "active")
+        pids = sorted(w.pids())
+        b.click("stop")
+        b.js("the page asks before it disturbs a project", "for (let i = 0; i < 50; i++) { if (await K.shown('confirm')) return true; await page.waitForTimeout(100); } throw new Error('no visible data-act=confirm')")
+        run.check("and names the project", "eq", True, bool(re.search(r"\basker\b|\basks\b", b.text(), re.I)))
+        b.click("cancel")
+        time.sleep(1)
+        run.check("Cancel changes nothing", "eq", ["active", pids], [w.lease(x["id"])["status"], sorted(w.pids())])
+        run.check("and closes the question", "eq", False, b.js("is the question open", "return K.shown('confirm')"))
+        b.do("release", x["id"])
+        w.wait_lease(x["id"], "released", timeout=6)
+        y = w.hold("p", "main")
+        b.click("stop")
+        b.click("confirm")
+        w.wait_lease(y["id"], "failed", timeout=8)
+        wait(lambda: not w.pids(), 6, "a confirmed Stop stops the server")
 
 
-# ------------------------------------------------------------------------------------------ collect
+def tools(run):
+    gpu = {"gpus": [{"name": "Fake", "used_mib": 1000.0, "total_mib": 10240.0, "util": 1.0, "temp": 40.0, "bandwidth_gbs": 500.0}], "memory": {}}
+    pr = {"p": toml_project({"main": ([m("alpha", 1024)], {})}, allow_unattended=True)}
+    w = run.world("tools", projects=pr, gpu=gpu, sizes={"alpha": 1000 * MIB, "beta": 300 * MIB}, fake={"gen_tps": 200}, start=False)
+    w.cfg["fit_exe"] = os.path.join(w.dir, "llama-fit-params")
+    shutil.copy2(w.bins.fake, w.cfg["fit_exe"])
+    w.save_cfg()
+    w.start_dash()
+    b = Browser(w)
+    with run.unit("G6-COMPARE"):
+        runs = []
+        for k in (3, 7):
+            x = w.hold("p", "main", name="run of %d" % k)
+            for i in range(k):
+                w.gen("alpha", words("k%d-%d" % (k, i), 12), 20)
+            wait(lambda: len(w.calls("n=5000&run=%d" % x["run_id"])) >= k, 6, "the run's calls have rows")
+            w.ok("/api/lease/release", {"id": x["id"]})
+            runs.append(x["run_id"])
+        time.sleep(1.5)
+        b.view("tools")
+        b.view("history")
+        n = b.sent()
+        for f, like, i in (("a", r"first|run a|\ba\b", runs[0]), ("b", r"second|run b|\bb\b", runs[1])):
+            b.field(f, like, i)
+        b.click("compare")
+        r, o = b.request("GET", "/api/runs/compare", n)
+        run.check("the two runs are compared", "eq", sorted(runs), sorted([o["a"]["id"], o["b"]["id"]]))
+        s = w.fetch("/api/runs/compare?a=%d&b=%d" % tuple(runs))
+        run.check("the sums behind it: output of 3 and of 7 calls of 20", "eq", 80, s["b"]["summary"]["out_tokens"] - s["a"]["summary"]["out_tokens"])
+        calls = [s[k]["summary"]["calls"] for k in "ab"]
+        run.check("the difference in calls", "eq", 4, calls[1] - calls[0])
+        num = lambda v: r"\b%s\b" % re.sub(r"(?<=\d)(?=(\d{3})+$)", lambda _: "[,.\\s\u202f]?", str(v))  # noqa: E731
+        for v in (s["a"]["summary"]["out_tokens"], s["b"]["summary"]["out_tokens"]):
+            b.shows(num(v))
+    with run.unit("G6-SPEED-LIMIT"):
+        w.up("alpha")
+        w.gen("alpha", words("speed", 10), 100)
+        sp = wait(lambda: w.model("alpha")["speed"], 6, "speed of the model against its limit")
+        last = wait(lambda: next((c for c in w.calls("n=5") if c["out_tokens"] == 100), None), 5, "the call has a row")["gen_tps"]
+        limit = 500e9 / (1000 * MIB)  # 477 tok/s: bandwidth over model size
+        run.check("limit in tok/s: 500 GB/s over 1000 MiB", "near", [limit, 0.08 * limit], sp["limit_tps"])
+        wait(lambda: abs(w.model("alpha")["speed"]["last_tps"] - last) < 1, 5, "last_tps is the last call's speed")
+        sp = w.model("alpha")["speed"]
+        run.check("percent", "near", [100 * last / sp["limit_tps"], 0.6], sp["percent"])
+        b.view("now")
+        wait(lambda: any(abs(float(x.replace(",", ".")) - sp["percent"]) <= 1 for x in re.findall(r"(\d+(?:[.,]\d+)?)\s*%", b.text())), 6, "the page shows %.0f %%" % sp["percent"], every=0.3)
+    with run.unit("G6-TOOLS"):
+        b.view("tools")
+        n = b.sent()
+        b.field("model", "model", "alpha", must=False)
+        b.click("fit")
+        r, o = b.request("POST", "/api/fit", n)
+        run.check("Fit gives an estimate", "eq", [200, True, True], [r["status"], o["ok"], o["total_mib"] > 1000])
+        b.shows(r"fit|tight|spill")
+        n = b.sent()
+        b.field("prompt", "prompt|text", "the sea at night")
+        b.click("probe")
+        r, o = b.request("POST", "/api/probe", n, 25)
+        run.check("Probe asks with the prompt that was typed", "eq", [200, True, "the sea at night"], [r["status"], o["ok"], json.loads(r["sent"])["prompt"]])
+        b.shows(re.escape(o["tokens"][0]["text"].strip()))
+        w.ok("/api/profile/apply", {"name": "p/main", "confirm": True})
+        b.field("profile", "profile", "main", must=False)
+        b.do("bench-start")
+        look = lambda: (lambda d: d["bench"] if "bench" in d else d)(w.fetch("/api/bench"))  # noqa: E731
+        wait(lambda: look() and look()["status"] == "running", 8, "Speed test starts")
+        b.do("bench-cancel")
+        wait(lambda: look()["status"] == "cancelled", 15, "Cancel ends it")
 
-def _stand_in(run_dir):
-    rng = random.Random(0)
-    with open(os.path.join(run_dir, ARTIFACT), "w", encoding="utf-8", newline="\n") as fh:
-        for i in range(40):
-            values = [rng.randrange(1, 1000) for _ in range(rng.choice((5, 7, 9)))]
-            fh.write(json.dumps({"id": "u%02d" % i, "values": values, "answer": sorted(values)[len(values) // 2]}) + "\n")
+
+def looks(run):
+    fleet = R.free_port()
+    pr = {"p": toml_project({"main": ([m(LONG, 1024)], {})}, name="A project with a longer name", allow_unattended=True), "asks": toml_project({"main": ([m("alpha", 900)], {})})}
+    w = run.world("looks", models=("alpha", LONG), projects=pr, watch=(fleet,))
+    w.hold("p", "main", name="first")
+    for i in range(12):
+        w.gen(LONG, words("c%d" % i, 10 + i), 12)
+    w.gen(LONG, words("refused", 1200), 3)
+    w.ask("asks", "main")
+    b = Browser(w)
+    with run.unit("G6-PHONE"):
+        b.js("phone width", "await page.setViewportSize({width: 390, height: 844}); await page.waitForTimeout(400)")
+        for v in VIEWS:
+            b.view(v)
+            got = b.js("widths", """return page.evaluate(() => { const W = document.documentElement.clientWidth;
+                const wide = [...document.querySelectorAll('body *')].filter(e => window.__gym.seen(e) && e.getBoundingClientRect().right > W + 1).slice(-3).map(e => e.tagName + '.' + e.className + ' to ' + Math.round(e.getBoundingClientRect().right));
+                return {scroll: Math.max(document.documentElement.scrollWidth, document.body.scrollWidth), wide}; })""")
+            run.check("#%s at 390 px: width of the content (past the edge: %s)" % (v, got["wide"]), "le", 390, got["scroll"])
+        b.js("back to a desk", "await page.setViewportSize({width: 1200, height: 900})")
+    with run.unit("G6-CONTRAST"):
+        for scheme in ("light", "dark"):
+            b.js("colour scheme", "await page.emulateMedia({colorScheme: arg}); await page.waitForTimeout(300)", scheme)
+            for v in VIEWS:
+                b.view(v)
+                c = b.js("contrast", "return page.evaluate(() => window.__gym.contrast())")
+                run.check("#%s, %s: texts were found" % (v, scheme), "ge", 3, c["all"])
+                run.check("#%s, %s: texts under 4.5 to 1, of %d (%d over a picture left out)" % (v, scheme, c["all"], c["skipped"]), "eq", [], c["low"][:6])
+        c = b.js("planted grey", """return page.evaluate(() => { const d = document.createElement('p'); d.id = 'gymgrey'; d.textContent = 'planted grey'; d.style.cssText = 'color:#999;background:#fff;position:static;opacity:1;font-size:16px';
+            document.body.append(d); const r = window.__gym.contrast(); d.remove(); return r; })""")
+        run.control("grey-on-white", "eq", [], [x for x in c["low"] if x["text"] == "planted grey"])
+        b.js("colour scheme", "await page.emulateMedia({colorScheme: 'light'})")
+    with run.unit("G6-FOCUS"):
+        for v in VIEWS:
+            b.view(v)
+            got = b.js("tab through #" + v, """
+                const all = () => page.evaluate(() => { const o = {}; for (const e of document.querySelectorAll('[data-act],a[href],button,input,select,textarea')) if (window.__gym.seen(e) && !e.disabled && !e.closest('[aria-hidden=true]') && !['tab', 'radio', 'menuitem', 'option'].includes(e.getAttribute('role')) && e.type !== 'radio') o[window.__gym.key(e)] = window.__gym.look(e); return o; });
+                await page.evaluate(() => { document.activeElement && document.activeElement.blur(); window.scrollTo(0, 0); });
+                const plain = await all(), reached = {}, count = Object.keys(plain).length;
+                for (let i = 0; i < count * 2 + 25; i++) { await page.keyboard.press('Tab'); await page.waitForTimeout(15);
+                  const f = await page.evaluate(() => { const e = document.activeElement; return e && e !== document.body ? [window.__gym.key(e), window.__gym.look(e)] : null; }); if (f) { if (reached[f[0]]) { if (Object.keys(plain).every(k => reached[k])) break; } reached[f[0]] = f[1]; } }
+                const now = await all();
+                return {count, missed: Object.keys(plain).filter(k => k in now && !reached[k]), dull: Object.keys(reached).filter(k => plain[k] && reached[k] === plain[k])};""")
+            run.check("#%s: controls found" % v, "ge", 1, got["count"])
+            run.check("#%s: controls that Tab never reaches, of %d" % (v, got["count"]), "eq", [], got["missed"][:6])
+            run.check("#%s: controls that look the same with focus" % v, "eq", [], got["dull"][:6])
+    with run.unit("G6-KEYBOARD"):
+        def key(act, i=None, press="Enter"):
+            b.js("find the view of " + act, "await K.find(arg.act, arg.i ? [arg.i] : null)", {"act": act, "i": i})
+            ok = b.js("Tab to " + act, "await page.evaluate(() => { document.activeElement && document.activeElement.blur(); }); return K.tabTo('e.dataset.act === a[0] && (!a[1] || e.dataset.id === a[1])', arg)", [act, i])
+            run.need("%s is reached by Tab" % act, "eq", True, ok)
+            b.js("press", "await page.keyboard.press(arg)", press)
+        key("stop")
+        b.js("the question comes", "for (let i = 0; i < 50; i++) { if (await K.shown('confirm')) return; await page.waitForTimeout(100); } throw new Error('no visible data-act=confirm')")
+        run.need("confirm is reached by Tab", "eq", True, b.js("Tab to confirm", "if (await page.evaluate(() => (document.activeElement.dataset || {}).act === 'confirm')) return true; return K.tabTo('e.dataset.act === a', 'confirm')"))
+        b.js("press", "await page.keyboard.press('Enter')")
+        wait(lambda: not w.pids(), 10, "Stop and its question, by keyboard, stop the server")
+        key("start")
+        wait(lambda: w.state()["server"]["phase"] == "running", 10, "Start by keyboard")
+        key("load", "alpha", "Space")
+        w.wait_status("alpha", "loaded")
+        key("settings-open", "alpha")
+        b.js("wait", "await page.waitForTimeout(400)")
+        run.need("the context input is reached by Tab", "eq", True, b.js("Tab to context", "return K.tabTo(\"e.tagName === 'INPUT' && (e.dataset.field === 'ctx' || /context|ctx/i.test(window.__gym.label(e)))\", null)"))
+        b.js("type", "await page.keyboard.press('Control+A'); await page.keyboard.type('1280')")
+        run.need("save is reached by Tab", "eq", True, b.js("Tab to save", "return K.tabTo(\"e.dataset.act === 'settings-save'\", null)"))
+        b.js("press", "await page.keyboard.press('Enter')")
+        wait(lambda: 1280 in w.slots("alpha"), 12, "a context typed by keyboard reaches the server")
+
+
+def planted_history(gap):
+    """An answer to /api/history: a curve of 41 points, with 15 to 25 missing."""
+    t1 = time.time()
+    pts = [{"t": t1 - 3600 + 90 * i, "v": None if gap and 15 <= i <= 25 else 50 + 30 * ((i * 7) % 5) / 4 + i / 2} for i in range(41)]
+    return {"ok": True, "from": pts[0]["t"], "to": t1, "bucket_s": 90, "series": [{"name": "alpha", "model": "alpha", "unit": "tok/s", "points": pts}]}
+
+
+def charts(run):
+    w = run.world("charts")
+    w.up("alpha")
+    with run.unit("G6-HISTORY"):
+        t0 = time.time()
+        for i in range(3):
+            w.gen("alpha", words("early%d" % i, 10), 40)
+        time.sleep(4)
+        for i in range(2):
+            w.gen("alpha", words("late%d" % i, 10), 40)
+        wait(lambda: len(w.calls()) == 5, 5, "five rows")
+        time.sleep(1.2)
+        get = lambda k: w.fetch("/api/history?metric=%s&from=%f&to=%f&points=20&model=alpha" % (k, t0 - 10, t0 + 10))  # noqa: E731
+        vals = [p["v"] for s in get("tps")["series"] for p in s["points"]]
+        run.check("speed: buckets with a value, for two bursts of calls", "eq", True, 1 <= sum(v is not None for v in vals) <= 6)
+        run.check("an empty bucket is null, never 0", "eq", [True, False], [None in vals, 0 in vals])
+        run.check("the values are the calls' speeds", "eq", True, all(min(c["gen_tps"] for c in w.calls()) - 1 <= v <= max(c["gen_tps"] for c in w.calls()) + 1 for v in vals if v is not None))
+        run.check("calls counted", "eq", 5, sum(p["v"] or 0 for s in get("calls")["series"] for p in s["points"]))
+        bad = [k for k in "tps prompt_tps ttft_p50 ttft_p95 vram spill gpu_util gpu_temp ctx_used calls speed_limit_pct".split() if w.get("/api/history?metric=" + k).status != 200]
+        run.check("metrics without an answer", "eq", [], bad)
+    b = Browser(w)
+    with run.unit("G6-GAPS"):
+        route = "await page.unroute('**/api/history*').catch(() => {}); await page.route('**/api/history*', r => r.fulfill({json: arg})); await K.go('now'); await page.reload(); await page.waitForTimeout(500); await K.go('history'); await page.waitForTimeout(1500); return page.evaluate(() => window.__gym.lines(0.42, 0.58))"
+        lines = b.js("charts with a gap", route, planted_history(True))
+        run.need("charts drawn as SVG lines in #history", "ge", 1, len(lines))
+        run.check("points of a curve inside the gap", "eq", 0, sum(x["inside"] for x in lines))
+        whole = b.js("charts without a gap", route, planted_history(False))
+        run.need("the same charts without a gap", "ge", 1, len(whole))
+        crossing = sum(x["inside"] for x in whole)
+        run.need("the detector sees a curve that does cross", "ge", 1, crossing)
+        run.control("a-line-over-the-gap", "eq", 0, crossing)
+
+
+def drive(run):
+    u = lambda s: ["G6-" + x for x in s.split()]  # noqa: E731
+    probe = subprocess.run(["node", "-e", "require('playwright')"], capture_output=True, text=True) if shutil.which("node") else None
+    if probe is None or probe.returncode:
+        def none(run):
+            for x in u("SERVER SETTINGS PROFILES LEASES COMPARE SPEED-LIMIT TOOLS PHONE CONTRAST FOCUS KEYBOARD HISTORY GAPS"):
+                run.blocked(x, "this machine has no Node with Playwright")
+        return [(none, u("SERVER"))]
+    return [(buttons, u("SERVER SETTINGS PROFILES LEASES")), (tools, u("COMPARE SPEED-LIMIT TOOLS")), (looks, u("PHONE CONTRAST FOCUS KEYBOARD")), (charts, u("HISTORY GAPS"))]
 
 
 def collect(run_dir, root, mode):
-    """Make the artifacts in run_dir. Returns the facts the runner keeps in the manifest."""
-    if not COLLECT:
-        _stand_in(run_dir)
-        return {"stand_in": True}
-    env = dict(os.environ, GYM_RUN_DIR=run_dir)
-    try:
-        r = subprocess.run(list(COLLECT), cwd=root, env=env, capture_output=True, text=True, timeout=COLLECT_TIMEOUT_S)
-    except (OSError, subprocess.SubprocessError) as e:
-        return {"stand_in": False, "command": list(COLLECT), "error": "%s: %s" % (type(e).__name__, e)}
-    with open(os.path.join(run_dir, "collect.log"), "w", encoding="utf-8", newline="\n") as fh:
-        fh.write(r.stdout + r.stderr)
-    return {"stand_in": False, "command": list(COLLECT), "exit": r.returncode}
-
-
-# ------------------------------------------------------------------------------------------ grade
-
-def truth_of(values):
-    """The grader's own definition of the target."""
-    return statistics.median(values)
-
-
-def null_of(values):
-    return sum(values) / len(values)
-
-
-def right(answer, truth):
-    return isinstance(answer, (int, float)) and not isinstance(answer, bool) and abs(answer - truth) <= TOLERANCE
-
-
-def score(answers, key):
-    """Percent of the units answered right against a key. The one grading function: the headline, the control and
-    the self-check all go through it."""
-    if not key:
-        return None
-    return 100.0 * sum(1 for a, k in zip(answers, key) if right(a, k)) / len(key)
-
-
-def selfcheck():
-    key = [1.0, 2.0, 3.0, 4.0]
-    problems = []
-    if score(key, key) != 100.0:
-        problems.append("grader self-check: the true key did not score 100")
-    if score([k + 1 for k in key], key) != 0.0:
-        problems.append("grader self-check: an all-wrong key did not score 0")
-    return problems
-
-
-def load_run(run_dir):
-    def opt(name):
-        try:
-            with open(os.path.join(run_dir, name), encoding="utf-8") as fh:
-                return json.load(fh)
-        except (OSError, ValueError):
-            return None
-    rows, bad = [], 0
-    try:
-        with open(os.path.join(run_dir, ARTIFACT), encoding="utf-8") as fh:
-            for line in fh:
-                if not line.strip():
-                    continue
-                try:
-                    row = json.loads(line)
-                except ValueError:
-                    row = None
-                values = row.get("values") if isinstance(row, dict) else None
-                if (isinstance(values, list) and values
-                        and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in values)):
-                    rows.append(row)
-                else:
-                    bad += 1
-        found = True
-    except OSError:
-        found = False
-    return {"dir": run_dir, "manifest": opt("manifest.json") or {}, "rows": rows, "bad_rows": bad, "found": found}
-
-
-def evaluate(run, bar=None, min_n=None):
-    """The verdict on a run, as a pure function of what the run folder held."""
-    m = run["manifest"]
-    collect_facts = m.get("collect") if isinstance(m.get("collect"), dict) else {}
-    counted = m.get("mode") == "counted"
-    void = list(selfcheck())
-    if not run["found"]:
-        void.append("the run folder has no %s" % ARTIFACT)
-    if collect_facts.get("error") or collect_facts.get("exit") not in (None, 0):
-        void.append("the collect command failed (%s)" % (collect_facts.get("error") or "exit %s" % collect_facts.get("exit")))
-    if counted and collect_facts.get("stand_in"):
-        void.append("the artifacts are the lane's stand-in, not the thing under test (set COLLECT from the contract)")
-    if counted and m.get("tree_clean_after") is False:
-        void.append("blast radius: the run changed the checkout (is the run folder git-ignored?)")
-
-    units, repeats, short = {}, 0, 0
-    for row in run["rows"]:
-        values = row["values"]
-        if len(values) < MIN_VALUES:
-            short += 1
-            continue
-        key = tuple(sorted(values))
-        if key in units:
-            repeats += 1
-            continue
-        units[key] = row
-    ids = list(units)
-    truth = [truth_of(units[k]["values"]) for k in ids]
-    answers = [units[k].get("answer") for k in ids]
-    nulls = [null_of(units[k]["values"]) for k in ids]
-    n = len(ids)
-    headline = score(answers, truth)
-    null_score = score(nulls, truth)
-    rotated = score(answers, truth[1:] + truth[:1]) if n > 1 else None
-    if rotated is not None and rotated > CONTROL_MAX:
-        void.append("control: the truth rotated by one unit still scores %.1f (at most %.1f allowed): the units "
-                    "cannot tell a right answer from a wrong one" % (rotated, CONTROL_MAX))
-    pairs = [(i, 100.0 * right(nulls[i], truth[i]), 100.0 * right(answers[i], truth[i])) for i in range(n)]
-    ci = gym_kit.paired_bootstrap(pairs)
-
-    if void:
-        word, why = gym_kit.decide(n, 0, void=void)
-    elif bar is None or min_n is None:
-        word, why = "MEASURING", "the prereg registers no bar or minimum n yet, so nothing can be decided"
-    else:
-        guards = [] if headline is None or headline >= bar else ["b1: %.1f%% right is under the bar %.1f%%" % (headline, bar)]
-        word, why = gym_kit.decide(n, min_n, lo=ci["lo"], hi=ci["hi"], bar=0.0, guards_failed=guards)
-        if word in ("PASS", "MARGINAL", "FAIL") and not guards:
-            why = "answers minus the null, in points: " + why
-    if collect_facts.get("stand_in"):
-        why = "(stand-in artifacts) " + why
-    return {
-        "lane": LANE, "grader": GRADER_VERSION, "run_id": m.get("run_id") or os.path.basename(os.path.normpath(run["dir"])),
-        "verdict": word, "why": why, "n": 0 if word == "VOID" else n, "headline": headline, "bar": bar, "min_n": min_n,
-        "null": null_score, "delta": ci["mean"], "delta_ci": [ci["lo"], ci["hi"]], "control_rotated": rotated,
-        "skipped": {"repeated_units": repeats, "short_units": short, "unreadable_rows": run["bad_rows"]},
-        "void": void, "stand_in": bool(collect_facts.get("stand_in")),
-    }
+    return R.collect(run_dir, root, drive)
 
 
 def grade(run_dir):
-    bar, min_n = prereg()
-    return evaluate(load_run(run_dir), bar, min_n)
+    return R.evaluate(R.load_run(run_dir), R.load_prereg(LANE), GRADER_VERSION)
 
 
 def honest_grade(result, run_dir):
-    s = result["skipped"]
-    fmt = lambda v: "none" if v is None else "%.1f" % v  # noqa: E731
-    return "\n".join([
-        "# %s honest grade: %s" % (LANE, result["run_id"]),
-        "",
-        "1. **Verdict: %s.** %s" % (result["verdict"], result["why"]),
-        "2. **Headline:** %s%% of %d units right (bar %s); the null scores %s%%; answers minus the null %s points, "
-        "CI [%s, %s], by unit." % (fmt(result["headline"]), result["n"], fmt(result["bar"]), fmt(result["null"]),
-                                   fmt(result["delta"]), fmt(result["delta_ci"][0]), fmt(result["delta_ci"][1])),
-        "3. **What did not hold:** %s" % ("; ".join(result["void"]) or "nothing voided the run."),
-        "4. **Ceiling:** 100% right is the most this grader can show; a run pinned there needs a harder task, not more runs.",
-        "5. **Exercised:** the rotated-key control scored %s%% (limit %.1f); %d repeated, %d short and %d unreadable "
-        "rows were left out." % (fmt(result["control_rotated"]), CONTROL_MAX, s["repeated_units"], s["short_units"], s["unreadable_rows"]),
-        "6. **Evidence:** run `%s`; series `gym/series/%s.json`; prereg `gym/prereg/%s.json`." % (run_dir, LANE, LANE),
-        "7. **Rollback:** this lane deploys nothing.",
-        "",
-    ])
-
-
-# ------------------------------------------------------------------------------------------ selftest
-
-def _rows(n=40, wrong=0, seed=1, size=7):
-    rng = random.Random(seed)
-    rows = []
-    for i in range(n):
-        values = [rng.randrange(1, 1000) for _ in range(size)]
-        rows.append({"id": "s%d" % i, "values": values, "answer": statistics.median(values) + (1 if i < wrong else 0)})
-    return rows
-
-
-def _run(rows, mode="dev", stand_in=False, clean=True, found=True):
-    return {"dir": "selftest", "found": found, "rows": rows, "bad_rows": 0,
-            "manifest": {"run_id": "selftest", "mode": mode, "tree_clean_after": clean, "collect": {"stand_in": stand_in}}}
+    return R.honest_grade(result, run_dir, R.load_prereg(LANE))
 
 
 def selftest():
-    """Every verdict word this lane can say, and each control, reached by a planted run."""
-    good = _rows()
-    padded = _rows(n=5) * 8                                    # 40 rows, 5 units: the padding veto must see 5
-    null_like = [dict(r, answer=null_of(r["values"])) for r in _rows()]  # a candidate that is the null cannot beat it
-    flat = [{"id": "f%d" % i, "values": [5, 5, 5, i], "answer": 5} for i in range(40)]  # every truth is 5
-    cases = [
-        ("PASS", _run(good), 90, 20, "honest answers clear the bar and beat the null"),
-        ("FAIL", _run(_rows(wrong=30)), 90, 20, "30 of 40 wrong: under the bar"),
-        ("MARGINAL", _run(null_like), 0, 20, "the null as a candidate: it can tie the null, never beat it"),
-        ("MEASURING", _run(good), 90, 200, "40 units against a minimum of 200"),
-        ("MEASURING", _run(padded), 90, 20, "padding: 40 rows are 5 units"),
-        ("MEASURING", _run(good), None, None, "no bar registered"),
-        ("VOID", _run(flat), 90, 20, "the rotated-key control still scores: the units cannot fail"),
-        ("VOID", _run(good, mode="counted", stand_in=True), 90, 20, "a counted run on the stand-in"),
-        ("VOID", _run(good, mode="counted", clean=False), 90, 20, "the run changed the checkout"),
-        ("VOID", _run([], found=False), 90, 20, "no artifact"),
-    ]
-    bad = 0
-    for want, run, bar, min_n, what in cases:
-        got = evaluate(run, bar, min_n)
-        ok = got["verdict"] == want and (want != "VOID" or got["n"] == 0)
-        bad += not ok
-        print("  %s %s selftest: want %-9s got %-9s %s" % ("ok  " if ok else "FAIL", LANE, want, got["verdict"], what))
-    padded_n = evaluate(_run(padded), 90, 1)["n"]
-    if padded_n != 5:
-        bad += 1
-        print("  FAIL %s selftest: padding counted %d units, expected 5" % (LANE, padded_n))
-    for problem in selfcheck():
-        bad += 1
-        print("  FAIL " + problem)
-    return 1 if bad else 0
+    return R.selftest(LANE, drive, [("dead_button", "G6-SERVER"), ("low_contrast", "G6-CONTRAST"), ("wide", "G6-PHONE"), ("no_focus", "G6-FOCUS"), ("line_over_gap", "G6-GAPS"), ("gap_zero", "G6-HISTORY")])
 
 
 if __name__ == "__main__":
