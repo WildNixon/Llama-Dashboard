@@ -14,6 +14,8 @@ struct Entry {
     lease: Lease,
     /// Free to start by itself: the project allows it, or the user pressed Allow.
     allowed: bool,
+    /// Was allowed until the user pressed Stop.
+    held: bool,
     name: String,
     /// Last renewal or call by the holder.
     heard: f64,
@@ -27,6 +29,8 @@ pub struct Book {
     past: VecDeque<Lease>,
     /// Numbers handed out; part of each id.
     count: u64,
+    /// Presses of Stop.
+    stops: u64,
 }
 
 pub struct Ask<'a> {
@@ -85,6 +89,7 @@ impl Book {
         Entry {
             lease,
             allowed: a.unattended,
+            held: false,
             name: a.name.into(),
             heard: now,
         }
@@ -225,14 +230,35 @@ impl Book {
         (lease, pushed)
     }
 
+    /// After Stop the user wants the card free: everyone waiting now needs an Allow of their own.
+    pub fn hold(&mut self, now: f64) {
+        self.stops += 1;
+        for e in self.queue.iter_mut().filter(|e| e.allowed) {
+            (e.allowed, e.held) = (false, true);
+            e.lease.status = LeaseStatus::NeedsAllow;
+            e.lease.since = now;
+            e.lease.message = "You pressed Stop. Waiting for you to press Allow or Start.".into();
+        }
+    }
+
+    pub fn stops(&self) -> u64 {
+        self.stops
+    }
+
+    /// Start: those held by a Stop are free again. Not when Stop was pressed once more since `stops` was read.
+    pub fn end_hold(&mut self, stops: u64) {
+        if stops != self.stops {
+            return;
+        }
+        for e in self.queue.iter_mut().filter(|e| e.held) {
+            e.let_go();
+        }
+    }
+
     /// The user's Allow. None for an unknown id; an error in words when it is over or already granted.
     pub fn allow(&mut self, id: &str) -> Option<Result<(), String>> {
         if let Some(e) = self.queue.iter_mut().find(|e| e.lease.id == id) {
-            e.allowed = true;
-            if e.lease.status == LeaseStatus::NeedsAllow {
-                e.lease.status = LeaseStatus::Queued;
-                e.lease.message = String::new();
-            }
+            e.let_go();
             return Some(Ok(()));
         }
         let l = self.find(id)?;
@@ -432,6 +458,14 @@ impl Book {
 }
 
 impl Entry {
+    fn let_go(&mut self) {
+        (self.allowed, self.held) = (true, false);
+        if self.lease.status == LeaseStatus::NeedsAllow {
+            self.lease.status = LeaseStatus::Queued;
+            self.lease.message = String::new();
+        }
+    }
+
     fn hear(&mut self, at: f64) {
         self.heard = self.heard.max(at);
         if self.lease.status == LeaseStatus::Active {
@@ -492,6 +526,25 @@ mod tests {
         assert_eq!(b.find(&d.id).unwrap().place, Some(1));
         assert!(b.allow(&c.id).unwrap().unwrap_err().contains("released"));
         assert_eq!(b.allow("zz"), None);
+    }
+
+    #[test]
+    fn a_stop_holds_who_waits_and_only_a_later_start_ends_it() {
+        let mut b = Book::default();
+        let ids = ["a", "b", "shy"].map(|p| b.ask(&ask(p, p != "shy", true), 0.0).0.id);
+        let stops = b.stops();
+        b.hold(1.0);
+        assert!(b.next(1.0).is_none());
+        b.end_hold(stops);
+        assert!(b.next(1.0).is_none(), "Stop came after that Start");
+        assert_eq!(b.allow(&ids[1]), Some(Ok(())));
+        assert_eq!(b.next(2.0).unwrap().lease.id, ids[1]);
+        b.release(&ids[1], 3.0);
+        assert!(b.next(3.0).is_none());
+        b.end_hold(b.stops());
+        assert_eq!(b.next(4.0).unwrap().lease.id, ids[0]);
+        b.release(&ids[0], 5.0);
+        assert!(b.next(5.0).is_none(), "never allowed at all");
     }
 
     #[test]

@@ -474,3 +474,49 @@ async fn moving_and_frozen() {
         }
     }
 }
+
+#[tokio::test]
+async fn after_stop_nothing_waiting_starts_by_itself() {
+    let mut d = Dash::new(json!({})).await;
+    for p in ["one", "two", "three", "four"] {
+        d.project(p, FREE, "");
+    }
+    d.leased("one", json!({})).await;
+    let mut ids = vec![];
+    for p in ["two", "three"] {
+        ids.push(
+            d.ask(p, json!({})).await["id"]
+                .as_str()
+                .unwrap()
+                .to_string(),
+        );
+    }
+    d.act("/api/server/stop", json!({"confirm": true})).await;
+    let status = async |d: &Dash, id: &str| d.lease(id).await["status"].clone();
+    for _ in 0..12 {
+        for id in &ids {
+            assert_eq!(status(&d, id).await, "needs_allow");
+        }
+        assert_eq!(d.state().await["server"]["phase"], "stopped");
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+    // One that is asked for now follows the usual rules, and its end does not free the others.
+    let release = async |d: &Dash, id: &str| {
+        d.act("/api/lease/release", json!({"id": id})).await;
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+    };
+    let four = d.leased("four", json!({})).await;
+    release(&d, &four).await;
+    assert_eq!(status(&d, &ids[0]).await, "needs_allow");
+    // An Allow is for one lease.
+    d.act("/api/lease/allow", json!({"id": ids[0]})).await;
+    d.lease_is(&ids[0], "active").await;
+    release(&d, &ids[0]).await;
+    assert_eq!(status(&d, &ids[1]).await, "needs_allow");
+    d.relaunch().await;
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    assert_eq!(status(&d, &ids[1]).await, "needs_allow");
+    // Start is for all.
+    d.act("/api/server/start", json!({})).await;
+    d.lease_is(&ids[1], "active").await;
+}

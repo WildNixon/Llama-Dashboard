@@ -326,6 +326,7 @@ impl App {
             );
         }
         let app = self.arc();
+        let stops = self.book().stops();
         let r = self
             .act(CancellationToken::new(), async move {
                 let started = app.start_server(app.plain_start()).await?;
@@ -335,6 +336,8 @@ impl App {
                         "The server was started without this profile.",
                     );
                 }
+                app.book().end_hold(stops);
+                app.save_leases();
                 Ok(started)
             })
             .await?;
@@ -348,6 +351,7 @@ impl App {
         {
             return Err(Self::need_confirm(&h, "Stopping ends its run."));
         }
+        self.book().hold(util::now());
         let app = self.arc();
         // Cancelled first, so nothing it was doing can bring the lease or the server back.
         let stopping = self
@@ -360,6 +364,7 @@ impl App {
             LeaseStatus::Released
         };
         self.end_lease(status, "Stop was pressed.");
+        self.save_leases();
         let r = settle(stopping.await);
         self.live().step.clear();
         self.refresh().await;
