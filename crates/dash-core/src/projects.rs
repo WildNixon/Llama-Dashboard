@@ -594,7 +594,6 @@ fn edit_toml(
         .ok_or("the profile has gone from the file")?;
     let ctx = i64::try_from(ctx).map_err(|e| e.to_string())?;
     let set = |t: &mut dyn toml_edit::TableLike| {
-        // Assigning through the old value keeps the spaces and comments around it.
         put(t, "ctx", ctx);
         match slots {
             Some(n) => put(t, "slots", i64::from(n)),
@@ -615,10 +614,13 @@ fn edit_toml(
 
 fn put(t: &mut dyn toml_edit::TableLike, key: &str, n: i64) {
     let mut new = toml_edit::Value::from(n);
-    if let Some(old) = t.get(key).and_then(Item::as_value) {
+    // Only the value is replaced: line breaks and comments before it belong to the key.
+    if let Some(old) = t.get_mut(key).and_then(Item::as_value_mut) {
         *new.decor_mut() = old.decor().clone();
+        *old = new;
+    } else {
+        t.insert(key, Item::Value(new));
     }
-    t.insert(key, Item::Value(new));
 }
 
 fn to_toml(l: &Loaded) -> String {
@@ -708,6 +710,29 @@ ctx = 7 # small
             .for_each(|(n, t)| std::fs::write(d.path().join(n), t).unwrap());
         let r = Registry::new(d.path());
         (d, r)
+    }
+
+    #[test]
+    fn what_can_be_read_can_be_saved_and_checked() {
+        // TOML 1.1: a table in braces over several lines, with a comma at its end.
+        let text = r#"name = "P"
+colour = 1
+[profile.p]
+models = [
+  {
+    id = "A",
+    ctx = 4096, # the writer
+    slots = 1,
+  },
+]
+"#;
+        toml::from_str::<toml::Table>(text).unwrap();
+        let new = edit_toml(text, "p", "A", 8192, Some(2)).unwrap();
+        let want = text
+            .replace("4096", "8192")
+            .replace("slots = 1", "slots = 2");
+        assert_eq!(new, want);
+        assert_eq!(crate::unknown_keys::unknown_keys(text).len(), 1);
     }
 
     #[test]
