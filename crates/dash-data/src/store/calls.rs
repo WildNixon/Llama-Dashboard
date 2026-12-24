@@ -1,5 +1,5 @@
 //! Calls: adding, importing, reading.
-use super::{CallFilter, LogKey, Store, from_word, word, write_value};
+use super::{CallFilter, LogKey, Store, from_word, tally::Tally, word, write_value};
 use crate::stats;
 use anyhow::{Context, anyhow, bail};
 use dash_types::*;
@@ -120,6 +120,9 @@ impl Store {
     /// Adds what the gateway knows (project, first-token time) to the row the log made, found by model, task and time.
     pub fn enrich_call(&mut self, id: i64, project: &str, ttft_ms: f64) -> anyhow::Result<()> {
         let ttft = Some(ttft_ms).filter(|t| t.is_finite() && *t >= 0.0);
+        // Out of its place, so that the sums are made anew should anything here fail.
+        let tally = self.tally.take();
+        let before = self.call(id)?;
         let n = self
             .db
             .prepare_cached(
@@ -129,6 +132,12 @@ impl Store {
             .execute(params![id, project, ttft])?;
         if n == 0 {
             bail!("There is no call {id}. It may have been deleted because of its age.");
+        }
+        if let (Some((run, mut tally)), Some(before), Some(now)) = (tally, before, self.call(id)?) {
+            if now.run_id == Some(run) && id <= tally.last {
+                tally.enriched(&before, &now);
+            }
+            self.tally.set(Some((run, tally)));
         }
         Ok(())
     }
@@ -191,12 +200,11 @@ impl Store {
             wanted.add("project = ?", p.to_string());
         }
         let sql = format!("SELECT {COLUMNS} FROM calls {} ORDER BY ts", wanted.sql());
-        let calls: Vec<Call> = self
-            .read_calls(&sql, wanted.values)?
-            .into_iter()
-            .filter(stats::knows_reuse)
-            .collect();
-        Ok(super::runs::by_model(&calls))
+        let calls = self.read_calls(&sql, wanted.values)?;
+        let mut tally = Tally::default();
+        let known = calls.iter().filter(|c| stats::knows_reuse(c));
+        known.for_each(|c| tally.add(c));
+        Ok(tally.by_model())
     }
 
     /// Median tokens per second of the model's last 200 good calls of 20 tokens or more.
@@ -211,11 +219,20 @@ impl Store {
         Ok(stats::percentile(&v, 50.0))
     }
 
-    pub(super) fn run_calls(&self, run: i64) -> anyhow::Result<Vec<Call>> {
-        self.read_calls(
-            &format!("SELECT {COLUMNS} FROM calls WHERE run_id = ? ORDER BY ts, id"),
-            vec![run.into()],
-        )
+    /// The calls of a run that were stored after the one with this id.
+    pub(super) fn run_calls(&self, run: i64, after: i64) -> anyhow::Result<Vec<Call>> {
+        // The + keeps SQLite from going through all calls of the run to find the new ones.
+        let rest = match after {
+            0 => "WHERE run_id = ?1 AND id > ?2 ORDER BY ts, id",
+            _ => "WHERE +run_id = ?1 AND id > ?2 ORDER BY id",
+        };
+        let sql = format!("SELECT {COLUMNS} FROM calls {rest}");
+        self.read_calls(&sql, vec![run.into(), after.into()])
+    }
+
+    fn call(&self, id: i64) -> anyhow::Result<Option<Call>> {
+        let sql = format!("SELECT {COLUMNS} FROM calls WHERE id = ?");
+        Ok(self.read_calls(&sql, vec![id.into()])?.pop())
     }
 
     fn read_calls(&self, sql: &str, values: Vec<Value>) -> anyhow::Result<Vec<Call>> {

@@ -334,3 +334,51 @@ fn compare_says_when_runs_are_not_comparable() {
         notes(changed)
     );
 }
+
+/// The run that goes on keeps its sums, and another program that opens the file has to work them out from all calls.
+#[test]
+fn sums_kept_up_to_date_are_those_of_all_calls() {
+    use CallStatus::*;
+    let f = Folder::new();
+    let mut s = f.store();
+    let mut run = |name: &str| {
+        let run = Run {
+            name: name.into(),
+            started: T0,
+            ..Run::default()
+        };
+        s.start_run(&run).unwrap()
+    };
+    let (one, two) = (run("one"), run("two"));
+    let mut ids = vec![];
+    for i in 0..200u32 {
+        // Not in the order of time, as when the log is caught up.
+        let ts = T0 + f64::from(i * 37 % 200);
+        let mut c = call(
+            ["a", "b", "c"][i as usize % 3],
+            ts,
+            20.0 + f64::from(i % 41),
+        );
+        c.run_id = Some(if i % 5 == 0 { two } else { one });
+        c.status = [Ok, Ok, Ok, Rejected, Error, Cancelled, Truncated][i as usize % 7];
+        c.tokens_known = i % 11 != 0;
+        c.total_s = f64::from(i % 13);
+        c.ttft_ms = (i % 6 != 0).then_some(f64::from(i % 17));
+        c.draft_tokens = (i % 2 == 0).then_some(7);
+        ids.push(s.add_call(&c, None).unwrap());
+        if i % 3 == 0 {
+            let earlier = ids[i as usize * 7 % ids.len()];
+            s.enrich_call(earlier, "other", f64::from(i % 19)).unwrap();
+        }
+        if i % 4 == 0 {
+            let other = f.store();
+            for run in [one, one, two] {
+                assert_eq!(s.run(run).unwrap(), other.run(run).unwrap(), "call {i}");
+            }
+        }
+    }
+    let before = s.run(one).unwrap().unwrap().summary;
+    assert_eq!(before.calls, 160);
+    s.end_run(one, RunStatus::Finished, T0 + 300.0).unwrap();
+    assert_eq!(s.run(one).unwrap().unwrap().summary, before);
+}

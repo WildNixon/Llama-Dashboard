@@ -5,12 +5,14 @@ mod history;
 mod runs;
 mod samples;
 mod schema;
+mod tally;
 
 use anyhow::Context;
 pub use calls::fnv;
 use dash_types::*;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Serialize, de::DeserializeOwned};
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::path::Path;
 
@@ -19,6 +21,8 @@ pub struct Store {
     /// The minute (unix time / 60) being filled now. It is read from the raw samples; every other one from its minute row.
     open_minute: Option<i64>,
     model_ids: HashMap<String, i64>,
+    /// The sums of the run that goes on, with its id.
+    tally: Cell<Option<(i64, tally::Tally)>>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -87,6 +91,7 @@ impl Store {
             db,
             open_minute: None,
             model_ids: HashMap::new(),
+            tally: Cell::default(),
         };
         store
             .resume_samples()
