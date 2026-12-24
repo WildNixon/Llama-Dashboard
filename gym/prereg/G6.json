@@ -1,12 +1,12 @@
 {
  "status": "registered",
- "prereg_id": "G6-v1-actions-access-charts",
+ "prereg_id": "G6-v2-actions-access-charts",
  "lane": "G6",
  "title": "The new page: every action, phone and keyboard, charts",
- "written_at": "2026-12-24T04:03:01+00:00",
+ "written_at": "2026-12-24T10:53:57+00:00",
  "written_by": "independent grader session (no badge: this container has no crew office); not the builder, not the manager who directed the build",
- "written_before": "gym/series/G6.json held no point, and the grader had seen no program and no builder code, only the contract, docs/API.md, docs/FAKE_LLAMA.md, dash-types and launcher.py",
- "supersedes": null,
+ "written_before": "this version was written after one counted run of v1 (20261224-092121-05a3, PASS, 28 of 28), which is a different instrument and is not pooled with it, and before any counted run of v2. The grader has seen no builder code. No unit, bar, minimum n or decision rule differs from v1",
+ "supersedes": "G6-v1-actions-access-charts",
  "question": "In Chromium, does every action of the old page work on the new one, is the page usable at phone width and by keyboard with readable text, and do its charts, speed limit and comparison show what is stored?",
  "null": "none is scored: a unit is a yes-or-no behaviour. The dumb winner, a program that answers ok to everything, is caught because effects are read from the fake server, the process table and files, not from the answer",
  "unit_of_inference": "one named behaviour, driven with inputs the grader chose; it holds when every one of its checks holds. Checks are never averaged",
@@ -253,96 +253,15 @@
   "contrast 4.5 to 1, 0.05 let through for rounding",
   "speed limit within 8 percent (GB or GiB)"
  ],
- "amendments": [
-  {
-   "id": "A1",
-   "at": "2026-12-24T04:32:19+00:00",
-   "by": "independent grader session",
-   "before_data": "gym/series/G6.json held no point: no counted data existed",
-   "reason": "the contract's amendment 1, and the Content-Security-Policy in docs/API.md",
-   "what": "contract pinned again; unit G6-POLICY added; a profile's data-id is project/profile and nothing else; min_n is 14; grader g6-v2. No bar moved",
-   "contract_sha256_before": "8aeace92e509ed3c8cebd77db505a69e27188edc5cf104520e73e5431360ef54"
-  },
-  {
-   "id": "A2",
-   "at": "2026-12-24T04:49:13+00:00",
-   "by": "independent grader session",
-   "before_data": "gym/series/G6.json held no point: no counted data existed",
-   "reason": "G3's amendment 1: the page never shows such a count as a number",
-   "what": "unit G6-NOT-KNOWN added; min_n is 15; grader g6-v3. No bar moved"
-  },
-  {
-   "id": "A3",
-   "at": "2026-12-24T04:57:55+00:00",
-   "by": "independent grader session",
-   "before_data": "gym/series/G6.json held no point: no counted data existed",
-   "reason": "first dry runs on the real program; each point is the lane's own mistake, found from the outside",
-   "what": "answers over 20 kB were cut before they were read; controls inside a closed section were taken for visible. Closed sections are now opened and what is in them is judged too, in width, contrast and focus; grader g6-v4. No bar moved"
-  },
-  {
-   "id": "A4",
-   "at": "2026-12-24T05:01:09+00:00",
-   "by": "independent grader session",
-   "before_data": "gym/series/G6.json held no point: no counted data existed",
-   "reason": "first dry runs on the real program; each point is the lane's own mistake, found from the outside",
-   "what": "upright ticks of an axis are no part of a curve; grader g6-v5. No bar moved"
-  },
-  {
-   "id": "A5",
-   "at": "2026-12-24T05:54:17+00:00",
-   "by": "independent grader session",
-   "before_data": "gym/series/G6.json held no point: no counted data existed",
-   "reason": "the contract's amendment 2: the user's redesign is the design of the page",
-   "what": "contract pinned again; ten units for PAGE-04 added; the six new views are used everywhere; Allow and Deny are looked for on every tab; stored charts are judged over 24 hours; min_n is 25; grader g6-v6. No bar moved",
-   "contract_sha256_before": "7dffae167b2da07aae1508af8053ff9fde283c415fe16c51c9ed8d3a10844269"
-  },
-  {
-   "id": "A6",
-   "at": "2026-12-24T06:05:57+00:00",
-   "by": "independent grader session",
-   "before_data": "gym/series/G6.json held no point: no counted data existed",
-   "reason": "the figures planted in the page's State had been written into GRADER-QUESTIONS.md, where builders read them",
-   "what": "the lane draws them anew in each run and notes them in the run's record; what is checked is unchanged; grader g6-v7. No bar moved"
-  },
-  {
-   "id": "A7",
-   "at": "2026-12-24T06:19:28+00:00",
-   "by": "independent grader session",
-   "before_data": "gym/series/G6.json held no point: no counted data existed",
-   "reason": "dry run on the redesigned page; both points are the lane's own mistakes",
-   "what": "the card file now says what the loaded models take, without which nobody can tell whether a change fits; new planted log lines no longer let the page reach the program in between; grader g6-v8. No bar moved"
-  },
-  {
-   "id": "A8",
-   "at": "2026-12-24T06:27:59+00:00",
-   "by": "independent grader session",
-   "before_data": "gym/series/G6.json held no point: no counted data existed",
-   "reason": "docs/DESIGN.md now says what the settings panel tells about memory",
-   "what": "G6-FIT-PANEL checks the four sentences and their figures, where it only looked for 'fits' or not; grader g6-v9. No bar moved"
-  },
-  {
-   "id": "A9",
-   "at": "2026-12-24T07:15:57+00:00",
-   "by": "independent grader session",
-   "before_data": "gym/series/G6.json held no point: no counted data existed",
-   "reason": "behaviours from the page's review, told to the grader by the contract's owner without the code",
-   "what": "units G6-DOUBLE-CLICK and G6-CHOICE added; the page must confirm with the lease's id; min_n is 27; grader g6-v10. No bar moved"
-  },
-  {
-   "id": "A10",
-   "at": "2026-12-24T07:30:34+00:00",
-   "by": "independent grader session",
-   "before_data": "gym/series/G6.json held no point: no counted data existed",
-   "reason": "the page takes no click on a button that has moved within 400 ms (from its review, told by the contract's owner)",
-   "what": "unit G6-SLIDE added; the lane presses a button only after it has stood still for half a second; min_n is 28; grader g6-v11. No bar moved"
-  },
-  {
-   "id": "A11",
-   "at": "2026-12-24T07:37:11+00:00",
-   "by": "independent grader session",
-   "before_data": "gym/series/G6.json held no point: no counted data existed",
-   "reason": "a dry run read VOID by chance: the width that must not be found was drawn equal to the bar's free part",
-   "what": "the control's width now differs from every part of the bar and every group of parts; nothing else changed. No bar moved"
-  }
- ]
+ "amendments": [],
+ "changes_from_v1": [
+  "Why: a planted page that shows no waiting time could pass G6-HEADLINES by chance, in 5 to 7 percent of draws, since the drawn waiting time stood on the page for another reason. The program did not cause this and v1's counted PASS is no false alarm, but that one check had that chance of proving nothing. On a very busy machine v1 could also fail an honest page, by looking or pressing too soon",
+  "The drawn figures differ from each other and from the page's other figures. Afterwards the planted fault was caught in 12 of 12 tries",
+  "A look after a press waits for the expected state, up to 8 s, and is judged as it then is",
+  "G6-DOUBLE-CLICK also presses 200 ms after the button has flipped, where docs/DESIGN.md counts its 700 ms from",
+  "G6-DOUBLE-CLICK and G6-SLIDE measure how late the press really came. One later than the promise reaches is made again; after 5 or 6 such tries the unit is blocked, never passed",
+  "The keyboard presses only what has come to rest, and Tabs there again, up to 4 times, when a redraw took the focus along",
+  "Grader g6-v12"
+ ],
+ "earlier_amendments": "those of v1 hold here too; they stand in gym/prereg/old/G6-v1.json"
 }
