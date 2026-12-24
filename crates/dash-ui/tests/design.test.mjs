@@ -122,7 +122,7 @@ test("the settings panel shows whether a change fits, before saving", async () =
   await says(/Other loaded models 1\.6 GB/);
 
   // What could not be measured is named, not guessed.
-  await api.set({ patch: { "models.0.vram_dedicated_mib": null }, fits: { [SMALL]: { ok: true, error: null, models: [], total_mib: 3000, card_mib: 10240, other_used_mib: null, margin_mib: 600, verdict: "fits", text: "" } } });
+  await api.set({ patch: { "models.0.vram_dedicated_mib": null, "gpu.0.used_mib": 9420 }, fits: { [SMALL]: { ok: true, error: null, models: [], total_mib: 3000, card_mib: 10240, other_used_mib: null, margin_mib: 600, verdict: "fits", text: "" } } });
   await page.locator("[data-ctx='4096']").click();
   await page.getByText(`Whether it fits beside ${GRADER}, which is loaded now, is not known: that memory could not be measured.`).waitFor();
   await act("settings-open", "*").click();
