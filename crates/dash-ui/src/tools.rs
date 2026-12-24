@@ -2,7 +2,7 @@
 use crate::{
     app::*,
     fmt,
-    models::{FitAnswer, Models, fit},
+    models::{FitAnswer, fit},
     parts::*,
     words,
 };
@@ -13,11 +13,11 @@ use serde_json::{Value, json};
 #[component]
 pub fn Tools() -> impl IntoView {
     view! {
+        <h2 class="view-title">"Tools"</h2>
         <Subject />
         <FitTool />
         <ProbeTool />
         <BenchTool />
-        <Models full=false />
     }
 }
 
@@ -91,9 +91,9 @@ fn Subject() -> impl IntoView {
         key
     });
     view! {
-        <section aria-labelledby="h-subject">
-            <h2 id="h-subject">"What to test"</h2>
-            <div class="row filters">
+        <section class="card pile" aria-labelledby="h-subject">
+            <h3 id="h-subject">"What to test"</h3>
+            <div class="row low">
                 <Choice label="Model" name="model" value=f.tool_model options=models />
                 <Choice label="Profile" name="profile" value=f.tool_profile options=profiles />
             </div>
@@ -125,11 +125,11 @@ fn FitTool() -> impl IntoView {
         }
     };
     view! {
-        <section aria-labelledby="h-fit">
-            <h2 id="h-fit">"Will it fit?"</h2>
-            <p class="dim">"Estimates the card memory a model or a profile needs. Loads nothing."</p>
-            <div class="row filters">
-                <Field label="Context per request" name="fit-ctx" value=f.fit_ctx number=true list="ctx-choices" placeholder="as set" />
+        <section class="card pile" aria-labelledby="h-fit">
+            <h3 id="h-fit">"Will it fit?"</h3>
+            <p class="small dim">"Estimates the card memory a model or a profile needs. Loads nothing."</p>
+            <div class="row low">
+                <Field label="Context per request" name="fit-ctx" value=f.fit_ctx number=true placeholder="as set" />
                 <Field label="Slots" name="fit-slots" value=f.fit_slots number=true placeholder="as set" />
                 <Act act="fit" id=model place="tool-fit" class="primary" label="Will the model fit?"
                     blocked=missing(model, "model") run=run_model />
@@ -190,14 +190,14 @@ fn ProbeTool() -> impl IntoView {
     };
     let busy = Memo::new(move |_| app.is_busy("probe"));
     view! {
-        <section aria-labelledby="h-probe">
-            <h2 id="h-probe">"Probe"</h2>
-            <p class="dim">"Continues one prompt and shows how sure the model was of each token. Uses a loaded model, and never loads one."</p>
-            <div class="row filters">
+        <section class="card pile" aria-labelledby="h-probe">
+            <h3 id="h-probe">"Probe"</h3>
+            <p class="small dim">"Continues one prompt and shows how sure the model was of each token. Uses a loaded model, and never loads one."</p>
+            <div class="row low">
                 <Field label="Tokens to write" name="probe-n" value=f.probe_n number=true />
                 <Field label="Candidates per token" name="probe-top" value=f.probe_top number=true />
             </div>
-            <label class="tall"><span>"Prompt"</span>
+            <label class="field"><span>"Prompt"</span>
                 <textarea name="prompt" data-field="prompt" rows="4" prop:value=move || f.probe_prompt.get()
                     on:input=move |e| f.probe_prompt.set(event_target_value(&e))></textarea></label>
             <div class="row">
@@ -247,24 +247,24 @@ fn probe_answer(p: Probe) -> impl IntoView {
                 .join(", ");
             view! {
                 <tr>
-                    <td class="num" data-label="No.">{i + 1}</td>
+                    <td class="r" data-label="No.">{i + 1}</td>
                     <td class="mono" data-label="Token">"“"{visible(&t.text)}"”"</td>
-                    <td class="num" data-label="Likely">{fmt::percent(t.p)}</td>
-                    <td class="num" data-label="Doubt">{format!("{:.2} bits", t.entropy)}</td>
+                    <td class="r" data-label="Likely">{fmt::percent(t.p)}</td>
+                    <td class="r" data-label="Doubt">{format!("{:.2} bits", t.entropy)}</td>
                     <td data-label="Candidates">{others}</td>
                 </tr>
             }
         })
         .collect_view();
     view! {
-        <div id="probe-result" class="answer" role="status">
+        <div id="probe-result" class="answer pile near" role="status">
             <p>{format!("Average doubt: {:.2} bits, over the {} most likely candidates of each token. The real doubt is at least this.", p.mean_entropy, p.top)}</p>
             <p class="tokens">{tokens}</p>
-            <p class="dim key-row"><span class="d0">"under 0.5 bits"</span>" "<span class="d1">"0.5 to 1.5"</span>" "<span class="d2">"1.5 to 2.5"</span>" "<span class="d3">"over 2.5"</span></p>
-            <details>
+            <p class="small key-row"><span class="d0">"under 0.5 bits"</span>" "<span class="d1">"0.5 to 1.5"</span>" "<span class="d2">"1.5 to 2.5"</span>" "<span class="d3">"over 2.5"</span></p>
+            <details class="plain">
                 <summary>"Show each token"</summary>
-                <table class="stack"><thead><tr><th class="num">"No."</th><th>"Token"</th><th class="num">"Likely"</th><th class="num">"Doubt"</th><th>"Candidates"</th></tr></thead>
-                    <tbody>{rows}</tbody></table>
+                <div class="tbl"><table class="fold"><thead><tr><th class="r">"No."</th><th>"Token"</th><th class="r">"Likely"</th><th class="r">"Doubt"</th><th>"Candidates"</th></tr></thead>
+                    <tbody>{rows}</tbody></table></div>
             </details>
         </div>
     }
@@ -328,20 +328,20 @@ fn BenchTool() -> impl IntoView {
         app.press("bench-start", "/api/bench/start", body, |_: &Value| None);
     };
     view! {
-        <section aria-labelledby="h-bench">
-            <h2 id="h-bench">"Speed test"</h2>
-            <p class="dim">
+        <section class="card pile" aria-labelledby="h-bench">
+            <h3 id="h-bench">"Speed test"</h3>
+            <p class="small dim">
                 "Measures a profile as it is, then each change alone, then puts the original back. It reloads the model many times, so it takes minutes. It never saves a setting."
             </p>
-            <div class="row filters">
+            <div class="row low">
                 <Field label="Tokens per answer" name="bench-n" value=f.bench_n number=true />
                 <Field label="Repeats" name="bench-repeats" value=f.bench_repeats number=true />
             </div>
-            <label class="tall"><span>"Changes to test, one per line"</span>
+            <label class="field"><span>"Changes to test, one per line"</span>
                 <textarea name="bench-tests" data-field="bench-tests" rows="4" placeholder="cache-type-k = q8_0" prop:value=move || f.bench_tests.get()
                     on:input=move |e| f.bench_tests.set(event_target_value(&e))></textarea></label>
-            <p class="dim">"Left empty: context at 75%, compressed context memory (q8_0), drafting from repeated text (ngram-mod), and 2 slots."</p>
-            <label class="tall"><span>"Prompt"</span>
+            <p class="small dim">"Left empty: context at 75%, compressed context memory (q8_0), drafting from repeated text (ngram-mod), and 2 slots."</p>
+            <label class="field"><span>"Prompt"</span>
                 <textarea name="bench-prompt" data-field="bench-prompt" rows="4" placeholder="Left empty: the built-in prompts" prop:value=move || f.bench_prompt.get()
                     on:input=move |e| f.bench_prompt.set(event_target_value(&e))></textarea></label>
             <div class="row">
@@ -359,11 +359,11 @@ fn BenchTool() -> impl IntoView {
 
 fn bench_answer(b: Bench) -> impl IntoView {
     let (look, word) = match b.status {
-        BenchStatus::Idle => ("off", "not started"),
-        BenchStatus::Running => ("busy", "running"),
-        BenchStatus::Done => ("good", "done"),
-        BenchStatus::Cancelled => ("off", "cancelled"),
-        BenchStatus::Failed => ("bad", "failed"),
+        BenchStatus::Idle => ("off", "Not started"),
+        BenchStatus::Running => ("busy", "Running"),
+        BenchStatus::Done => ("good", "Done"),
+        BenchStatus::Cancelled => ("off", "Cancelled"),
+        BenchStatus::Failed => ("bad", "Failed"),
     };
     let running = b.status == BenchStatus::Running;
     let num = |v: Option<f64>, unit: &str| {
@@ -374,31 +374,31 @@ fn bench_answer(b: Bench) -> impl IntoView {
         let range = r.tps_low.zip(r.tps_high).map(|(a, b)| format!("{} to {}", fmt::short(a), fmt::short(b)));
         view! {
             <tr>
-                <td class="name">{what}{r.error.map(|e| view! { <span class="under say bad">{e}</span> })}</td>
-                <td class="num" data-label="Speed">{num(r.tps, "tok/s")}</td>
-                <td class="num" data-label="Lowest to highest">{range}</td>
-                <td class="num" data-label="First token">{num(r.ttft_ms, "ms")}</td>
-                <td class="num" data-label="Card memory">{num(r.vram_mib, "MiB")}</td>
-                <td class="num" data-label="Spilled">{num(r.spill_mib, "MiB")}</td>
+                <th scope="row">{what}{r.error.map(|e| view! { <span class="under"><b class="bad">{e}</b></span> })}</th>
+                <td class="r" data-label="Speed">{num(r.tps, "tok/s")}</td>
+                <td class="r" data-label="Lowest to highest">{range}</td>
+                <td class="r" data-label="First token">{num(r.ttft_ms, "ms")}</td>
+                <td class="r" data-label="Card memory">{num(r.vram_mib, "MiB")}</td>
+                <td class="r" data-label="Spilled">{num(r.spill_mib, "MiB")}</td>
                 <td data-label="Same text">{match r.same_output { None => "", Some(true) => "yes", Some(false) => "no, read it before you keep this" }}</td>
             </tr>
         }
     }).collect_view();
     view! {
-        <div id="bench-result" class="answer">
+        <div id="bench-result" class="answer pile near">
             <p>
-                <b class=format!("say {look}")>{word}</b>
+                {status((look, word.to_owned()))}
                 {format!(" · {} in {}/{}", b.model, b.project, b.profile)}
                 {running.then(|| format!(" · {} of {} · {}", b.done, b.total, b.step))}
             </p>
             {b.error.map(|e| view! { <p class="say bad">{e}</p> })}
             {(!b.advice.is_empty()).then(|| view! { <p><b>"Advice: "</b>{b.advice}</p> })}
             {b.recommended.map(|c| view! { <p>"To keep it, put "<span class="mono">{format!("{} = {}", c.setting, c.value)}</span>" in the profile's file."</p> })}
-            <table class="stack">
-                <thead><tr><th>"Setting"</th><th class="num">"Speed"</th><th class="num">"Lowest to highest"</th><th class="num">"First token"</th>
-                    <th class="num">"Card memory"</th><th class="num">"Spilled"</th><th>"Same text"</th></tr></thead>
+            <div class="tbl"><table class="fold">
+                <thead><tr><th>"Setting"</th><th class="r">"Speed"</th><th class="r">"Lowest to highest"</th><th class="r">"First token"</th>
+                    <th class="r">"Card memory"</th><th class="r">"Spilled"</th><th>"Same text"</th></tr></thead>
                 <tbody>{rows}</tbody>
-            </table>
+            </table></div>
         </div>
     }
 }

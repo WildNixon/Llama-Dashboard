@@ -3,9 +3,9 @@ use crate::{
     app::*,
     fmt,
     models::{FitAnswer, fit},
-    now::Queue,
     parts::*,
     profile::{Check, ProfileButtons},
+    queue::Queue,
     words,
 };
 use dash_types::*;
@@ -18,6 +18,8 @@ pub fn Projects() -> impl IntoView {
     let app = app();
     let ids = app.pick(|s| s.projects.iter().map(|p| p.id.clone()).collect::<Vec<_>>());
     let ready = app.pick(|s| s.ready);
+    let held = app.pick(|s| s.profile.check.is_some());
+    let unchecked = Memo::new(move |_| !held.get() && app.checked.with(Option::is_none));
     let has_old = app.pick(|s| {
         s.projects
             .iter()
@@ -33,23 +35,32 @@ pub fn Projects() -> impl IntoView {
         ))
     };
     view! {
-        <Queue />
-        <section aria-labelledby="h-projects">
-            <div class="head">
-                <h2 id="h-projects">"Projects"</h2>
-                <Show when=move || has_old.get()>
-                    <Act act="projects-import" place="import" label="Import profiles.json"
-                        title="Write each profile of profiles.json into projects/imported.toml. The original is kept."
-                        run=move |_| app.press("import", "/api/projects/import", json!({}), imported) />
-                </Show>
+        <div class="row">
+            <h2 class="view-title">"Projects"</h2>
+            <span class="grow"></span>
+            <Show when=move || has_old.get()>
+                <Act act="projects-import" place="import" label="Import profiles.json"
+                    title="Write each profile of profiles.json into projects/imported.toml. The original is kept."
+                    run=move |_| app.press("import", "/api/projects/import", json!({}), imported) />
+            </Show>
+        </div>
+        <Notes place="import" />
+        <div class="cols">
+            <div class="main pile">
+                {move || (ready.get() && ids.with(Vec::is_empty)).then(|| view! {
+                    <p class="card empty">"No projects yet. Add a file such as projects/my-project.toml; it is read as soon as it is saved."</p>
+                })}
+                <For each=move || ids.get() key=|id| id.clone() let:id><ProjectPart id=id /></For>
             </div>
-            <Notes place="import" />
-            <Check />
-            {move || (ready.get() && ids.with(Vec::is_empty)).then(|| view! {
-                <p class="dim">"No projects yet. Add a file such as projects/my-project.toml; it is read as soon as it is saved."</p>
-            })}
-            <For each=move || ids.get() key=|id| id.clone() let:id><ProjectPart id=id /></For>
-        </section>
+            <div class="side pile wide">
+                <Queue />
+                <section class="card pile" aria-labelledby="h-last-check">
+                    <h2 id="h-last-check">"Last check"</h2>
+                    {move || unchecked.get().then(|| view! { <p class="empty">"Press Check on a profile to compare it with what is loaded."</p> })}
+                    <Check />
+                </section>
+            </div>
+        </div>
     }
 }
 
@@ -107,15 +118,15 @@ fn ProjectPart(id: String) -> impl IntoView {
     let gateway = format!("{origin}/gw/{id}/v1");
     let owner = id.clone();
     view! {
-        <article class="project" data-id=id.clone()>
-            <h3>{let id = id.clone(); move || p.with(|p| if p.name.is_empty() { id.clone() } else { p.name.clone() })}</h3>
+        <article class="card pile" data-id=id.clone()>
+            <h2 class="any">{let id = id.clone(); move || p.with(|p| if p.name.is_empty() { id.clone() } else { p.name.clone() })}</h2>
             {move || p.with(|p| p.error.clone()).map(|e| view! {
                 <div class="note error" role="alert"><span>"This project's file could not be used. Fix it and save; it is read again at once. "{e}</span></div>
             })}
             // The rules of a file that could not be read are guesses.
             <Show when=move || p.with(|p| p.error.is_none())>
-                <p class="dim">{rules}</p>
-                <p class="dim">"Exact call counts: send this project's calls to "<span class="mono">{gateway.clone()}</span></p>
+                <p class="small soft">{rules}</p>
+                <p class="small soft">"Exact call counts: send this project's calls to "<span class="mono">{gateway.clone()}</span></p>
             </Show>
             <For each=move || names.get() key=|n| n.clone() let:name>
                 <ProfilePart owner=owner.clone() name=name project=p />
@@ -151,22 +162,22 @@ fn ProfilePart(owner: String, name: String, project: Memo<Project>) -> impl Into
     let fit_key = StoredValue::new(format!("profile:{key}"));
     let body = json!({"profile": key.clone()});
     view! {
-        <div class="profile" data-id=key.clone()>
-            <h4>{name}{move || on.get().then(|| view! { <span class="tag">"set up now"</span> })}</h4>
-            <p class="dim">{move || p.with(|p| p.description.clone())}</p>
-            <ul>
+        <div class="inset profile" data-id=key.clone()>
+            <h4 class="name">{name}{move || on.get().then(|| view! { <span class="tag">"set up now"</span> })}</h4>
+            <p class="small soft">{move || p.with(|p| p.description.clone())}</p>
+            <ul class="small pile near">
                 {move || p.with(|p| p.models.iter().map(|m| {
                     let mut bits = vec![m.ctx.map_or("context as set for the model".into(), |c| format!("context {}", fmt::count(c)))];
-                    bits.push(m.slots.map_or("auto slots".into(), |n| fmt::plural(n as usize, "slot", "slots")));
+                    bits.push(m.slots.map_or("shared slots".into(), |n| fmt::plural(n as usize, "slot", "slots")));
                     bits.extend(m.min_tps.map(|t| format!("at least {} tok/s", fmt::short(t))));
                     bits.extend(Some(flags(&m.flags)).filter(|f| !f.is_empty()));
                     view! {
-                        <li><b>{m.id.clone()}</b>{(!m.role.is_empty()).then(|| view! { <span class="tag">{m.role.clone()}</span> })}
+                        <li class="any name"><b>{m.id.clone()}</b>{(!m.role.is_empty()).then(|| view! { <span class="tag">{m.role.clone()}</span> })}
                             <span class="dim">" "{bits.join(" · ")}</span></li>
                     }
                 }).collect_view())}
             </ul>
-            {move || p.with(|p| (!p.flags.is_empty()).then(|| view! { <p class="dim">"For all its models: "{flags(&p.flags)}</p> }))}
+            {move || p.with(|p| (!p.flags.is_empty()).then(|| view! { <p class="small dim">"For all its models: "{flags(&p.flags)}</p> }))}
             <div class="row">
                 <ProfileButtons key=key.clone() />
                 <Act act="fit" id=Some(key.clone()) place=fit_key.get_value() label="Will it fit?" about=Some(key.clone())
