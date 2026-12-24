@@ -3,10 +3,7 @@ mod common;
 use common::*;
 use dash_core::{App, Options, config::Config};
 use serde_json::{Value, json};
-use std::{
-    os::unix::fs::PermissionsExt,
-    time::{Duration, Instant},
-};
+use std::time::{Duration, Instant};
 
 const LIMIT: Duration = Duration::from_secs(5);
 
@@ -205,22 +202,35 @@ async fn an_old_style_setup_recovers_only_when_its_project_says_so() {
     assert_eq!(d.state().await["server"]["phase"], "crashed");
 }
 
-/// In this process, so the waits between restarts can be short.
-#[tokio::test(flavor = "multi_thread")]
-async fn three_failed_restarts_and_then_no_more() {
+const SETTINGS: &str = "FAKE_LLAMA_CONFIG";
+
+/// The dashboard runs inside this test, so the waits between restarts can be short. The fake server then takes its
+/// settings from this process's environment, so the test starts itself again with that set.
+#[test]
+fn three_failed_restarts_and_then_no_more() {
+    if std::env::var_os(SETTINGS).is_some() {
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        return runtime.block_on(three_failed_restarts());
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let again = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "three_failed_restarts_and_then_no_more",
+            "--nocapture",
+        ])
+        .env(SETTINGS, dir.path().join("fake.json"))
+        .status();
+    assert!(again.unwrap().success());
+}
+
+async fn three_failed_restarts() {
+    let set =
+        |c: Value| std::fs::write(std::env::var_os(SETTINGS).unwrap(), c.to_string()).unwrap();
+    set(json!({"load_ms": 50, "gen_tps": 400}));
     let d = Dash::folder(json!({}));
     d.project("one", "allow_unattended = true\nauto_restart = true", "");
-    // This process has no way to give the fake server its settings but a program in between.
-    let start = d.path("bin/start.sh");
-    let text = format!(
-        "#!/bin/sh\nexport FAKE_LLAMA_CONFIG='{}'\nexec '{}' \"$@\"\n",
-        d.path("fake.json").display(),
-        fake().display()
-    );
-    std::fs::write(&start, text).unwrap();
-    std::fs::set_permissions(&start, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let (mut cfg, _) = Config::load(&d.path("config.json"));
-    cfg.server_exe = start.display().to_string();
+    let (cfg, _) = Config::load(&d.path("config.json"));
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", d.port))
         .await
         .unwrap();
@@ -234,7 +244,7 @@ async fn three_failed_restarts_and_then_no_more() {
     tokio::spawn(dash_server::serve(app, listener));
 
     let id = d.leased("one", json!({})).await;
-    d.fake(json!({"fail_load": [A]}));
+    set(json!({"fail_load": [A]}));
     kill(d.pid().await);
     let l = d.lease_is(&id, "failed").await;
     assert!(l["message"].as_str().unwrap().contains("3 restarts"), "{l}");

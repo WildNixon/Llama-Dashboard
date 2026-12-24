@@ -113,7 +113,17 @@ pub fn write_whole(path: &Path, text: &str) -> std::io::Result<()> {
     let mut tmp = path.as_os_str().to_owned();
     tmp.push(".tmp");
     std::fs::write(&tmp, text)?;
-    std::fs::rename(&tmp, path)
+    // On Windows another program, such as a virus scanner, can hold the file for a moment.
+    let mut tries = 0;
+    loop {
+        match std::fs::rename(&tmp, path) {
+            Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied && tries < 5 => {
+                tries += 1;
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            done => return done,
+        }
+    }
 }
 
 /// Text of a file written by hand, without the mark some Windows editors put at its start.
