@@ -102,6 +102,7 @@ fn a_failure_halfway_changes_nothing() {
         t.path().join("b"),
         t.path().join("dash"),
     );
+    install(&a, &pack(&a, 0, "v0", &FILES), &to).unwrap();
     install(&a, &pack(&a, 1, "v1", &FILES), &to).unwrap();
     let mut files = FILES.to_vec();
     files.push("zz.txt");
@@ -113,6 +114,17 @@ fn a_failure_halfway_changes_nothing() {
     assert!(FILES.iter().all(|f| read(to.join(f)) == "v1"));
     assert_eq!(read(to.join("zz.txt")), "mine");
     assert_eq!(installed(&to).unwrap().run, 1);
+    assert_eq!(
+        read(previous(&to).join(PROGRAM)),
+        "v0",
+        "still there to go back to"
+    );
+    install(&a, &pack(&a, 1, "v1", &FILES), &to).unwrap();
+    assert_eq!(
+        read(previous(&to).join(PROGRAM)),
+        "v0",
+        "the same again pushes nothing out"
+    );
     assert!(!to.join(format!("{PROGRAM}.new")).exists());
 }
 
@@ -139,6 +151,16 @@ fn unpacked_into_the_dashboards_own_folder() {
     install(to, &build, to).unwrap();
     assert_eq!(installed(to).unwrap().run, 3);
     assert!(FILES.iter().all(|f| read(to.join(f)) == "v3"));
+    // Changed after that, so it is the user's, though setup never saw it change.
+    write(&to.join(FILES[3]), "edited");
+    let new = tempfile::tempdir().unwrap();
+    let build = pack(new.path(), 4, "v4", &FILES);
+    assert_eq!(install(new.path(), &build, to).unwrap().kept.len(), 1);
+    assert_eq!(read(to.join(FILES[3])), "edited");
+    assert!(
+        !to.join(BUILD).exists(),
+        "or setup would offer the old package again"
+    );
     assert!(remove(to).is_empty());
     assert!(!to.join(BUILD).exists() && !to.join(PROGRAM).exists());
     assert_eq!(read(to.join("config.json")), "mine");
@@ -180,6 +202,8 @@ fn not_every_folder_will_do() {
     let t = tempfile::tempdir().unwrap();
     may_use(t.path()).unwrap();
     may_use(&t.path().join("new")).unwrap();
+    fs::create_dir(t.path().join("setup")).unwrap();
+    may_use(t.path()).expect("left by an installation that failed");
     write(&t.path().join("holiday.jpg"), "x");
     assert!(may_use(t.path()).is_err());
     write(&t.path().join("launcher.py"), "x");
@@ -217,4 +241,36 @@ fn the_newest_green_run_of_our_branch_or_main() {
     };
     assert_eq!(newer_run(&list, &on_main).unwrap(), Some((1007, 7)));
     assert!(newer_run("nonsense", &ours(1)).is_err());
+}
+
+#[test]
+fn a_dashboard_that_does_not_answer_is_not_free() {
+    use std::io::{Read, Write};
+    let answer = |text: &'static str| {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = l.local_addr().unwrap().port();
+        let t = std::thread::spawn(move || {
+            let (mut s, _) = l.accept().unwrap();
+            _ = s.read(&mut [0; 1024]);
+            _ = s.write_all(format!("HTTP/1.1 200 OK\r\n\r\n{text}").as_bytes());
+        });
+        let card = card(port);
+        t.join().unwrap();
+        card
+    };
+    assert_eq!(answer(r#"{"lease":{"holder":null}}"#), Card::Free);
+    assert_eq!(
+        answer(r#"{"lease":{"holder":{"project":"novel"}}}"#),
+        Card::Busy("novel".into())
+    );
+    for bad in ["{}", "", "<html>"] {
+        assert_eq!(answer(bad), Card::Unknown);
+    }
+    assert_eq!(card(1), Card::Unknown);
+}
+
+#[test]
+fn the_form_of_the_history() {
+    assert_eq!(history_form("llama-dash 0.9.0 (history 2)\n"), Some(2));
+    assert_eq!(history_form("llama-dash 0.9.0"), None);
 }

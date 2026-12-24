@@ -5,6 +5,9 @@ use std::path::Path;
 use std::time::Duration;
 
 /// One entry per version, in order. Never edit a released entry: add another.
+/// The form of the database that this program writes.
+pub const FORM: usize = STEPS.len();
+
 const STEPS: &[&str] = &["
 CREATE TABLE calls(
   id INTEGER PRIMARY KEY AUTOINCREMENT,

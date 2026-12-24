@@ -99,7 +99,7 @@ pub fn may_use(dir: &Path) -> Result<()> {
         d => d.with_context(|| dir.display().to_string())?,
     };
     ensure!(
-        inside.next().is_none() || is_dashboard(dir),
+        is_dashboard(dir) || inside.all(|f| f.is_ok_and(|f| f.file_name() == OURS)),
         "{} holds other things. Name an empty folder, or the one of your dashboard.",
         dir.display()
     );
@@ -109,7 +109,8 @@ pub fn may_use(dir: &Path) -> Result<()> {
 pub fn is_dashboard(dir: &Path) -> bool {
     dir.join(PROGRAM).is_file()
         || dir.join("launcher.py").is_file()
-        || (dir.join("config.json").is_file() && dir.join("models.ini").is_file())
+        || (dir.join("config.json").is_file()
+            && (dir.join("models.ini").is_file() || dir.join("dash.db").is_file()))
 }
 
 /// What the user should hear about an installation.
@@ -126,10 +127,21 @@ pub fn install(from: &Path, build: &Build, to: &Path) -> Result<Done> {
     let old = installed(to);
     let in_place = same_folder(from, to);
     if !in_place {
-        keep_previous(to, build, old.as_ref())?;
+        let kept = keep_present(to, build, old.as_ref())?;
         replace(from, build, to)?;
+        if let Some(kept) = kept {
+            let last = previous(to);
+            if last.exists() {
+                fs::remove_dir_all(&last).with_context(|| last.display().to_string())?;
+            }
+            fs::rename(&kept, &last).with_context(|| last.display().to_string())?;
+        }
     }
-    let done = projects(from, build, to, in_place)?;
+    // In place, nobody knows whether the user has changed them already. Not remembered, they count as the user's.
+    let done = match in_place {
+        true => Done::default(),
+        false => projects(from, build, to)?,
+    };
     let mut now = build.clone();
     // A file that the new version no longer has. After going back to a version without setup, setup itself stays.
     for f in old.iter().flat_map(|o| o.program_files()) {
@@ -143,6 +155,8 @@ pub fn install(from: &Path, build: &Build, to: &Path) -> Result<Done> {
         }
     }
     write_build(&ours.join("installed.json"), &now)?;
+    // Only a package has this one. Left here by a zip unpacked into this folder, it would be installed again.
+    _ = fs::remove_file(to.join(BUILD));
     Ok(done)
 }
 
@@ -162,17 +176,21 @@ pub fn previous(dir: &Path) -> PathBuf {
     dir.join(OURS).join("previous")
 }
 
-/// Copies what is about to be replaced, as a package of its own, for "go back".
-fn keep_previous(to: &Path, new: &Build, old: Option<&Build>) -> Result<()> {
+/// Copies what is about to be replaced, as a package of its own, for "go back". None when there is nothing to keep: no
+/// program yet, or the same version again, which must not push out the one before it.
+fn keep_present(to: &Path, new: &Build, old: Option<&Build>) -> Result<Option<PathBuf>> {
+    if old.is_some_and(|o| o.run != 0 && o.run == new.run) {
+        return Ok(None);
+    }
     let known = old.map(|o| o.files.as_slice()).unwrap_or_default();
     let mut files: Vec<String> = known.iter().chain(&new.files).cloned().collect();
     files.sort();
     files.dedup();
     files.retain(|f| is_inside(f) && !f.starts_with(PROJECTS) && to.join(f).is_file());
     if !files.iter().any(|f| f == PROGRAM) {
-        return Ok(());
+        return Ok(None);
     }
-    let (last, next) = (previous(to), to.join(OURS).join("previous.new"));
+    let next = to.join(OURS).join("previous.new");
     _ = fs::remove_dir_all(&next);
     for f in &files {
         copy(&to.join(f), &next.join(f))?;
@@ -185,10 +203,7 @@ fn keep_previous(to: &Path, new: &Build, old: Option<&Build>) -> Result<()> {
         })
     };
     write_build(&next.join(BUILD), &build)?;
-    if last.exists() {
-        fs::remove_dir_all(&last).with_context(|| last.display().to_string())?;
-    }
-    fs::rename(&next, &last).with_context(|| last.display().to_string())
+    Ok(Some(next))
 }
 
 fn copy(from: &Path, to: &Path) -> Result<()> {
@@ -248,7 +263,7 @@ fn replace(from: &Path, build: &Build, to: &Path) -> Result<()> {
 }
 
 /// A project file is the user's as soon as it differs from the one we brought.
-fn projects(from: &Path, build: &Build, to: &Path, in_place: bool) -> Result<Done> {
+fn projects(from: &Path, build: &Build, to: &Path) -> Result<Done> {
     let mut done = Done::default();
     let brought = to.join(OURS);
     for f in build.files.iter().filter(|f| f.starts_with(PROJECTS)) {
@@ -258,13 +273,12 @@ fn projects(from: &Path, build: &Build, to: &Path, in_place: bool) -> Result<Don
         _ = fs::remove_file(&beside);
         let (now, was) = (fs::read(&target).ok(), fs::read(&last).ok());
         let theirs = match (&now, &was) {
-            _ if in_place => false,
             (None, None) => false,
             // Deleted by the user.
             (None, Some(_)) => true,
             (Some(now), was) => *now != new && was.as_ref() != Some(now),
         };
-        if !theirs && !in_place {
+        if !theirs {
             copy(&from.join(f), &target)?;
         }
         if theirs && now.is_some() {
@@ -351,14 +365,31 @@ pub fn port(dir: &Path) -> u16 {
     port().unwrap_or(8780)
 }
 
-/// The project that uses the card through this dashboard now.
-pub fn busy(port: u16) -> Option<String> {
-    let state = ask(port, "/api/state")?;
-    let holder = &state["lease"]["holder"];
-    holder.is_object().then(|| {
-        let name = holder["project"].as_str();
-        name.unwrap_or("a project").to_string()
-    })
+#[derive(Debug, PartialEq)]
+pub enum Card {
+    Free,
+    /// The project that uses it.
+    Busy(String),
+    /// The dashboard does not answer.
+    Unknown,
+}
+
+/// Whether a project uses the card through this dashboard now.
+pub fn card(port: u16) -> Card {
+    let Some(state) = ask(port, "/api/state") else {
+        return Card::Unknown;
+    };
+    match state["lease"].get("holder") {
+        None => Card::Unknown,
+        Some(h) if h.is_null() => Card::Free,
+        Some(h) => Card::Busy(h["project"].as_str().unwrap_or("a project").into()),
+    }
+}
+
+/// The form of the history that a program writes, from its answer to `--version`. None for one that does not say.
+pub fn history_form(said: &str) -> Option<u32> {
+    let (_, rest) = said.split_once("(history ")?;
+    rest.split_once(')')?.0.parse().ok()
 }
 
 pub fn parent_of(program: &Path) -> Result<PathBuf> {

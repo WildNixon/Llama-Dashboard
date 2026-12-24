@@ -5,6 +5,7 @@ mod history;
 mod runs;
 mod samples;
 mod schema;
+pub use schema::FORM;
 mod tally;
 
 use anyhow::Context;

@@ -1,6 +1,6 @@
 //! Installs, updates, takes back and removes the dashboard. It asks before it changes anything.
 use anyhow::{Context, Result, bail, ensure};
-use dash_setup::{self as setup, Build, ICON, PROGRAM, SETUP, system};
+use dash_setup::{self as setup, Build, Card, ICON, PROGRAM, SETUP, system};
 use std::{
     io::Write,
     path::{Path, PathBuf},
@@ -72,12 +72,19 @@ fn main() -> ExitCode {
         line("\nPress Enter to close.");
     }
     match done {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(left) => {
+            // Not before the wait: Windows deletes no program that still runs.
+            if let Some(us) = left {
+                _ = system::delete_later(&us);
+            }
+            ExitCode::SUCCESS
+        }
         Err(_) => ExitCode::FAILURE,
     }
 }
 
-fn run(args: &Args) -> Result<()> {
+/// Gives back this program's own file when it has to go.
+fn run(args: &Args) -> Result<Option<PathBuf>> {
     let here = setup::parent_of(&std::env::current_exe()?)?;
     let what = match args.what.as_str() {
         "" => choose(&here)?,
@@ -95,9 +102,10 @@ fn run(args: &Args) -> Result<()> {
         }
         "update" => update(&installed_in(args, &here)?, args),
         "back" => back(&installed_in(args, &here)?, args),
-        "uninstall" => uninstall(&installed_in(args, &here)?, args),
+        "uninstall" => return uninstall(&installed_in(args, &here)?, args),
         _ => Ok(()),
-    }
+    }?;
+    Ok(None)
 }
 
 /// A double-click installs what lies beside this program. The installed copy asks what to do.
@@ -114,35 +122,37 @@ fn choose(here: &Path) -> Result<&'static str> {
         here.display()
     );
     println!("  1  Look for an update\n  2  Go back to the version before\n  3  Uninstall");
-    Ok(match line("\nNumber, or Enter to leave: ").as_str() {
-        "1" => "update",
-        "2" => "back",
-        "3" => "uninstall",
+    Ok(match line("\nNumber, or Enter to leave: ").as_deref() {
+        Some("1") => "update",
+        Some("2") => "back",
+        Some("3") => "uninstall",
         _ => "leave",
     })
 }
 
-fn line(ask: &str) -> String {
+/// None when nobody can answer.
+fn line(ask: &str) -> Option<String> {
     print!("{ask}");
     _ = std::io::stdout().flush();
     let mut text = String::new();
-    _ = std::io::stdin().read_line(&mut text);
-    text.trim().to_string()
+    match std::io::stdin().read_line(&mut text) {
+        Ok(1..) => Some(text.trim().to_string()),
+        _ => None,
+    }
 }
 
 /// Enter means what `usual` says. When nobody can answer, nothing is done.
 fn agreed(ask: &str, usual: bool) -> bool {
     let hint = if usual { "[Y/n]" } else { "[y/N]" };
-    print!("{ask} {hint} ");
-    _ = std::io::stdout().flush();
-    let mut text = String::new();
-    if !matches!(std::io::stdin().read_line(&mut text), Ok(1..)) {
-        return false;
+    match line(&format!("{ask} {hint} ")) {
+        None => false,
+        Some(t) if t.is_empty() => usual,
+        Some(t) => is_yes(&t),
     }
-    match text.trim().to_lowercase().as_str() {
-        "" => usual,
-        t => t == "y" || t == "yes",
-    }
+}
+
+fn is_yes(text: &str) -> bool {
+    ["y", "yes"].contains(&text.to_lowercase().as_str())
 }
 
 fn installed_in(args: &Args, here: &Path) -> Result<PathBuf> {
@@ -159,17 +169,23 @@ fn installed_in(args: &Args, here: &Path) -> Result<PathBuf> {
 
 /// The folder of the dashboard that is there, so that settings and history go on. Else a new one.
 fn where_to(here: &Path, yes: bool) -> Result<PathBuf> {
-    let registered = system::registered().filter(|d| d.is_dir());
-    let known = registered.is_some();
-    let found = registered
-        .or_else(|| Some(here.to_path_buf()).filter(|d| d.join("config.json").is_file()))
-        .or_else(|| {
-            let drives = ('C'..='Z').map(|c| PathBuf::from(format!(r"{c}:\llama-dashboard")));
-            drives.into_iter().find(|d| setup::is_dashboard(d))
-        });
-    if known && let Some(dir) = found {
+    if let Some(dir) = system::registered().filter(|d| d.is_dir()) {
         return Ok(dir);
     }
+    let drives = ('C'..='Z').map(|c| PathBuf::from(format!(r"{c}:\llama-dashboard")));
+    let mut all: Vec<PathBuf> = drives.filter(|d| setup::is_dashboard(d)).collect();
+    if !all.iter().any(|d| setup::same_folder(d, here)) {
+        // It may only have been tried where it was unpacked. With the old dashboard in it, it is the real one.
+        if here.join("launcher.py").is_file() {
+            all.insert(0, here.into());
+        } else if here.join("config.json").is_file() {
+            all.push(here.into());
+        }
+    }
+    for other in all.iter().skip(1) {
+        println!("There is also a dashboard in {}.", other.display());
+    }
+    let found = all.into_iter().next();
     let dir = match found {
         Some(d) => {
             println!("Your dashboard is in {}.", d.display());
@@ -185,9 +201,17 @@ fn where_to(here: &Path, yes: bool) -> Result<PathBuf> {
         return Ok(dir);
     }
     println!("Install into: {}", dir.display());
-    match line("Enter for this folder, or type another one: ").trim_matches('"') {
-        "" => Ok(dir),
-        other => Ok(std::path::absolute(other)?),
+    loop {
+        let said = line("Enter for this folder, or type another one: ");
+        let said = said.context("nothing was changed")?;
+        if said.is_empty() || is_yes(&said) {
+            return Ok(dir);
+        }
+        let other = Path::new(said.trim_matches('"'));
+        if other.is_absolute() {
+            return Ok(other.into());
+        }
+        println!("Type the whole path, for example {}", dir.display());
     }
 }
 
@@ -206,12 +230,18 @@ fn install(from: &Path, build: &Build, to: &Path, args: &Args) -> Result<()> {
 fn put(from: &Path, build: &Build, to: &Path, args: &Args) -> Result<()> {
     let program = to.join(PROGRAM);
     // Before anything is closed: a version that does not even start is not installed.
-    let try_it = Command::new(from.join(PROGRAM)).arg("--version").output();
-    let try_it = try_it.context("the new version does not start on this PC")?;
-    ensure!(
-        try_it.status.success(),
-        "the new version does not start on this PC"
-    );
+    let new = says(&from.join(PROGRAM)).context("the new version does not start on this PC")?;
+    let form = |said: &str| setup::history_form(said).unwrap_or(0);
+    let newer_history = says(&program).is_ok_and(|now| form(&now) > form(&new));
+    if newer_history && to.join("dash.db").is_file() {
+        println!(
+            "That version cannot read the history as it is now. It would only start after you"
+        );
+        println!("move dash.db out of {}.", to.display());
+        if args.yes || !agreed("Install it all the same?", false) {
+            bail!("nothing was changed");
+        }
+    }
     let ran = close(to, &program, args)?;
     let done = setup::install(from, build, to);
     if done.is_err() && ran {
@@ -250,17 +280,31 @@ fn put(from: &Path, build: &Build, to: &Path, args: &Args) -> Result<()> {
     Ok(())
 }
 
+/// What a dashboard program answers to `--version`.
+fn says(program: &Path) -> Result<String> {
+    let out = Command::new(program).arg("--version").output()?;
+    ensure!(out.status.success(), "it ended with {}", out.status);
+    Ok(String::from_utf8_lossy(&out.stdout).into())
+}
+
 /// Whether it ran.
 fn close(to: &Path, program: &Path, args: &Args) -> Result<bool> {
     if !system::is_running(program)? {
         return Ok(false);
     }
-    if let Some(project) = setup::busy(setup::port(to)) {
-        println!("{project} is using the card through the dashboard. Its run would be cut short.");
+    let ask = match setup::card(setup::port(to)) {
+        Card::Free => None,
+        Card::Busy(p) => Some(format!(
+            "{p} is using the card through the dashboard. Its run would be cut short."
+        )),
+        Card::Unknown => {
+            Some("The dashboard runs but does not say whether a project is using the card.".into())
+        }
+    };
+    if let Some(ask) = ask {
+        println!("{ask}");
         if args.yes || !agreed("Close the dashboard anyway?", false) {
-            bail!(
-                "the card is in use by {project}. Nothing was changed; try again when it is done"
-            );
+            bail!("the dashboard may be in use. Nothing was changed; try again later");
         }
     }
     println!("Closing the dashboard. Loaded models go on running.");
@@ -319,32 +363,36 @@ fn back(dir: &Path, args: &Args) -> Result<()> {
     put(&temp.0, &build, dir, args)
 }
 
-fn uninstall(dir: &Path, args: &Args) -> Result<()> {
+fn uninstall(dir: &Path, args: &Args) -> Result<Option<PathBuf>> {
     println!("This removes the program from {}.", dir.display());
     println!("Your settings, history, projects and models stay.\n");
     if !args.yes && !agreed("Uninstall Llama Dashboard?", false) {
         bail!("nothing was changed");
     }
     close(dir, &dir.join(PROGRAM), args)?;
-    for link in [
-        system::desktop()?.join("Llama Dashboard.lnk"),
-        start_menu_link()?,
-        system::start_menu()?.join("Update Llama Dashboard.lnk"),
-    ] {
-        _ = std::fs::remove_file(link);
+    // Another copy, installed later, keeps its shortcuts.
+    if system::registered().is_none_or(|d| setup::same_folder(&d, dir)) {
+        for link in [
+            system::desktop()?.join("Llama Dashboard.lnk"),
+            start_menu_link()?,
+            system::start_menu()?.join("Update Llama Dashboard.lnk"),
+        ] {
+            _ = std::fs::remove_file(link);
+        }
+        _ = std::fs::remove_dir(system::start_menu()?);
+        system::unregister()?;
     }
-    _ = std::fs::remove_dir(system::start_menu()?);
+    let us = std::env::current_exe()?;
+    let mut left = None;
     for file in setup::remove(dir) {
-        if file.ends_with(SETUP) {
-            // This program itself.
-            system::delete_later(&file)?;
+        if setup::same_folder(&file, &us) {
+            left = Some(file);
         } else {
             println!("Could not delete {}.", file.display());
         }
     }
-    system::unregister()?;
     println!("Uninstalled. What is yours is still in {}.", dir.display());
-    Ok(())
+    Ok(left)
 }
 
 /// A folder that goes when we do.

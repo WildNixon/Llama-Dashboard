@@ -147,8 +147,15 @@ def main(package):
         run(package / SETUP, "install", "--dir", dash, typed="", ok=False)
         assert pids() == after and "# second" in (dash / "docs/API.md").read_text()
 
+        run(package / SETUP, "install", "--dir", dash, "--yes")
+        assert json.loads((dash / "setup/installed.json").read_text())["run"] == first
+        run(new / SETUP, "install", "--dir", dash, "--yes")
+        wait("the dashboard answers after both", ping)
+
         print("6. Back to the version before")
-        run(dash / SETUP, "back", "--yes")
+        said = subprocess.run([str(dash / SETUP)], input="2\ny\n\n", capture_output=True, text=True, timeout=180)
+        print(said.stdout, said.stderr)
+        assert said.returncode == 0 and "is installed in" in said.stdout, "the menu of the installed copy"
         wait("the dashboard answers after going back", ping)
         assert "# second" not in (dash / "docs/API.md").read_text()
         assert json.loads((dash / "setup/installed.json").read_text())["run"] == first
@@ -156,9 +163,14 @@ def main(package):
         print("7. Uninstall, as Windows does it")
         command = entry()["UninstallString"]
         assert command == f'"{dash / SETUP}" uninstall --pause', command
-        r = subprocess.run(command, input="y\n\n", capture_output=True, text=True, timeout=60)
-        print(r.stdout, r.stderr)
-        assert r.returncode == 0
+        # Someone who reads for a while before pressing Enter at the end.
+        p = subprocess.Popen(command, stdin=subprocess.PIPE, text=True)
+        p.stdin.write("y\n")
+        p.stdin.flush()
+        time.sleep(6)
+        p.stdin.write("\n")
+        p.stdin.close()
+        assert p.wait(30) == 0
         assert entry() is None and not desktop.exists() and not menu.exists() and not ping()
         wait("setup has deleted itself", lambda: not (dash / SETUP).exists(), 15)
         left = sorted(p.name for p in dash.iterdir())

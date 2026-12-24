@@ -6,13 +6,11 @@ What only your PC can show: a real card, your real models, Windows with your dri
 
 1. Close the old dashboard's window. Loaded models may go on running.
 2. Copy `config.json`, `models.ini` and `profiles.json` to a safe place.
-3. Unpack the zip into the dashboard's folder, `D:\llama-dashboard`. [Where to get it](setup.md#1-get-the-program).
-
-Windows may warn that it does not know the program, because it is not signed. **More info**, then **Run anyway**.
+3. [Get the zip and run setup](setup.md#1-get-it-and-install-it). It should offer `D:\llama-dashboard`.
 
 ## 1. A look around, 10 minutes
 
-Double-click `start_llama_dash.bat`.
+Start **Llama Dashboard** from the desktop.
 
 - Are all your models there, with the context and slots you set?
 - Is the old history there, under **Performance**?

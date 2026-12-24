@@ -6,7 +6,7 @@ Find what you see, then do what is beside it. The dashboard writes most reasons 
 
 | What you see | What to do |
 |---|---|
-| `llama-dash.exe is missing` | Put `llama-dash.exe` in the same folder as `start_llama_dash.bat`. [Setup](setup.md#1-get-the-program) says where to get it |
+| `llama-dash.exe is missing` | Run `llama-dash-setup.exe` from the zip again. [Setup](setup.md#1-get-it-and-install-it) says where to get it |
 | `Port 8780 is in use by another program. Change dashboard_port in config.json.` | Close the other program, or set another `dashboard_port` in `config.json` and start again. The page is then at that port |
 | `The dashboard is already running at ...` | Nothing is wrong. Use the page that opened. If it is the old dashboard's page, close the old dashboard and start again |
 | The page says `This program was built without its new page` | The program works, but this copy has only the old page, at `/classic`. Get another copy |

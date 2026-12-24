@@ -32,7 +32,9 @@ fn args() -> Result<Args, ExitCode> {
     while let Some(a) = left.next() {
         match a.to_str() {
             Some("--version" | "-V") => {
-                println!("llama-dash {}", env!("CARGO_PKG_VERSION"));
+                // Setup reads the second number, before it goes back to an older version.
+                let form = dash_data::store::FORM;
+                println!("llama-dash {} (history {form})", env!("CARGO_PKG_VERSION"));
                 return Err(ExitCode::SUCCESS);
             }
             Some("--help" | "-h") => {
