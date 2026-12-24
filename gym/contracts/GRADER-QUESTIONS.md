@@ -63,6 +63,32 @@ From the independent grader session, on the contracts G1 to G8 and G10 as pinned
 
 **Reading 23 is replaced** by "When three of them speak" in `docs/API.md`. The grader agrees with the rule: a slow prompt that takes under a second costs nobody anything, and the thresholds are now written where users can read them. G7 checks both sides of it for `slow_prompt`: silent at 0.7 s, speaking at 2 s. Its plants for `slow_output` (50 output tokens, 6 calls) and `low_reuse` (16 calls of 1500 tokens) already met the rule.
 
+## G6 after the redesign: how the lane finds things
+
+`docs/DESIGN.md` makes `index.html` the reference for look, layout and wording, so the lane reads the page as that file writes it. Where the Rust page must differ, tell the grader before the counted run.
+
+| Unit | How it is found |
+|---|---|
+| G6-TABS | `data-tab`; the open one has `aria-current` or `aria-selected`; the address becomes `#<view>` |
+| G6-LEASES | Allow and Deny are visible on every one of the six tabs while a project asks |
+| G6-PROFILES | `profile-apply` and `profile-check` with `data-id` `project/profile`, or without it beside a `data-field="profile"` drop-down that offers the profile |
+| G6-HEADLINES, G6-CONTEXT-BAR, G6-LOG, G6-TIMELINE | the lane answers `/api/state`, `/api/events` and `/api/history` itself, with a State of the program in which some figures are changed. The page must take its data from these three |
+| G6-HEADLINES | the figures as text: `87.5`, `2.4`, `9.7`, `3 requests`, `6.4`, `7.0` of `10.0` GB (or MiB), `63%`, `58` and a degree sign |
+| G6-CONTEXT-BAR | an element with an `aria-label` (or an SVG with a `title`) that has the four numbers reused, new, written and free. Inside it, each part is an element whose width is its share of the whole, to 0.8 percent |
+| G6-FIND | a model is on show when its `settings-open` button is visible in `#models` |
+| G6-FIT-PANEL | `ctx` and `slots` inputs in the panel. It says `fits`, or one of `does not fit`, `will not fit`, `too big`, `spill`, `short`, within 8 s and without saving |
+| G6-ADVICE | the words `waiting for a slot`, `waiting for a free slot` or `waited`, and the model's name |
+| G6-TIMELINE | a lane is an element whose `aria-label` (or SVG `title`) names `Slot 0` or `wait`. A spell is an element inside it, placed and sized by time, to 1.5 percent |
+| G6-TILES | reuse and accepted drafts as whole percents, the peak as a number, and the words `reading time` |
+| G6-LOG | `data-logf`, `data-field="log-search"`. With Follow on, the newest line is in view; with Follow off, the box stays where it was scrolled |
+| G6-GAPS | `data-field="range"` offers a choice with `24` or `1 day` in its text, as a drop-down or as buttons |
+| G6-LIVE | a finished queue is within 2.5 s of its real length. Events must tell of a server start and a settings change; a model load need not be among them, as in `launcher.py` |
+
+Two things in `index.html` itself to watch when it is rebuilt:
+
+- With a long model name, its Performance view is 456 px wide on a 390 px screen: it went away in my copy once buttons could wrap, so the model buttons are the likely cause.
+- An idle model that has not written yet shows "Usual speed 0 tok/s". The rule in `docs/DESIGN.md` is about models at work, so the lane does not judge it.
+
 ## On the measure itself
 
 32. **P1 units.** The task says a P0 behaviour that fails is a FAIL. LAB-01 is P1, but its contract lists it under "What must hold". *Reading:* when only P1 units miss, the lane says MARGINAL. It is then not PASS, and gets a failure entry like any other.

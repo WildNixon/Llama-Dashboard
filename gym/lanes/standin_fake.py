@@ -101,8 +101,8 @@ def single(argv):
     mid = arg(argv, "--alias", default=os.path.basename(path)[:-5])
     total, par = int(arg(argv, "-c", "--ctx-size", default=4096)), int(arg(argv, "--parallel", "-np", default=0))
     n_ctx = total // par if par > 0 else total
-    slots = [{"id": i, "content": [], "busy": False, "task": None, "prompt": 0, "done": 0, "decoded": 0, "want": 0, "used": 0, "at": 0} for i in range(par if par > 0 else 4)]
-    cv, met, tasks = threading.Condition(), {"pt": 0, "ps": 0.0, "ot": 0, "os": 0.0}, [0]
+    slots = [{"id": i, "content": [], "busy": False, "task": None, "prompt": 0, "done": 0, "decoded": 0, "want": 0, "used": 0, "at": 0, "cached": 0, "params": {}} for i in range(par if par > 0 else 4)]
+    cv, met, tasks, waiting = threading.Condition(), {"pt": 0, "ps": 0.0, "ot": 0, "os": 0.0, "peak": 0}, [0], [0]
     c = conf()
     parent = os.getppid()
     if arg(argv, "--child"):
@@ -141,12 +141,12 @@ def single(argv):
                 rate = (lambda a, b: met[a] / met[b] if met[b] else 0)
                 return self.send(200, "\n".join("llamacpp:%s %s" % kv for kv in (
                     ("prompt_tokens_total", met["pt"]), ("prompt_seconds_total", met["ps"]), ("tokens_predicted_total", met["ot"]), ("tokens_predicted_seconds_total", met["os"]),
-                    ("predicted_tokens_seconds", rate("ot", "os")), ("prompt_tokens_seconds", rate("pt", "ps")), ("requests_deferred", 0))).encode(), ctype="text/plain")
+                    ("predicted_tokens_seconds", rate("ot", "os")), ("prompt_tokens_seconds", rate("pt", "ps")), ("requests_deferred", waiting[0]), ("n_tokens_max", met["peak"]), ("n_busy_slots_per_decode", 1.0))).encode(), ctype="text/plain")
             if p == "/slots":
                 while conf()["slots_block"] and any(s["busy"] and s["done"] < s["prompt"] for s in slots):
                     time.sleep(0.05)
                 return self.send(200, [{"id": s["id"], "id_task": s["task"] if s["task"] is not None else -1, "n_ctx": n_ctx, "is_processing": s["busy"], "n_prompt_tokens": s["prompt"],
-                                        "n_prompt_tokens_processed": s["done"], "n_prompt_tokens_cache": 0,
+                                        "n_prompt_tokens_processed": s["done"], "n_prompt_tokens_cache": s["cached"], "params": s["params"],
                                         "next_token": [{"n_decoded": s["decoded"], "n_remain": s["want"] - s["decoded"]}]} for s in slots])
             self.send(404, err(404, "File Not Found"))
 
@@ -180,13 +180,15 @@ def single(argv):
                     idle = [s for s in slots if not s["busy"]]
                     if idle:
                         break
+                    waiting[0] += 1
                     cv.wait()
+                    waiting[0] -= 1
                 s = max(idle, key=lambda s: (common(s), -s["at"]))
                 reused = max(0, min(common(s), len(toks) - 1)) if b.get("cache_prompt", True) else 0
                 if "no_reuse" in BUGS:
                     reused = 0
                 new = len(toks) - reused
-                s.update(busy=True, task=task, prompt=len(toks), done=reused, decoded=0, want=want, content=list(toks))
+                s.update(busy=True, task=task, prompt=len(toks), done=reused, decoded=0, want=want, content=list(toks), cached=reused, params={"temperature": b.get("temperature", 0.8), "top_k": b.get("top_k", 40), "top_p": b.get("top_p", 0.95), "min_p": 0.05, "repeat_penalty": 1.0, "n_predict": want})
             if mid in c["no_output"]:
                 with cv:
                     s["busy"] = False
@@ -261,7 +263,7 @@ def single(argv):
             log("slot      release: id  %d | task %d | stop processing: n_tokens = %d, truncated = %d" % (s["id"], task, reused + new + len(out) - 1, truncated))
             note(task, "cancelled" if cancelled else "truncated" if truncated else "ok", new, reused, len(out), t0)
             with cv:
-                met["pt"], met["ps"], met["ot"] = met["pt"] + new, met["ps"] + tp, met["ot"] + len(out)
+                met["pt"], met["ps"], met["ot"], met["peak"] = met["pt"] + new, met["ps"] + tp, met["ot"] + len(out), max(met["peak"], len(toks) + len(out) - 1)
                 s.update(busy=False, content=toks + out[:-1], used=len(toks) + len(out), at=time.time())
                 cv.notify_all()
             try:
