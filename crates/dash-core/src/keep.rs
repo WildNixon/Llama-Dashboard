@@ -47,9 +47,11 @@ pub fn keep(t: &Target, tested: &ProfileModel) -> Option<(String, String)> {
 
 /// Numbers and true/false are written as such, the way a person would.
 fn flags(m: &ProfileModel) -> Value {
-    let plain = |text: &str| match serde_json::from_str::<Value>(text) {
-        Ok(v @ (Value::Bool(_) | Value::Number(_))) if v.to_string() == text => v,
-        _ => json!(text),
+    let plain = |text: &str| {
+        let read = serde_json::from_str::<Value>(text).unwrap_or_default();
+        let same = read.to_string();
+        let is_plain = matches!(read, Value::Bool(_) | Value::Number(_)) && same == text;
+        if is_plain { read } else { json!(text) }
     };
     m.flags
         .iter()
@@ -147,7 +149,7 @@ mod tests {
             ),
             (
                 "projects/one.toml",
-                format!("[[profile.p.models]]\nid = \"A\"\n\n[[profile.p.models]]\nid = \"B\"\n"),
+                "[[profile.p.models]]\nid = \"A\"\n\n[[profile.p.models]]\nid = \"B\"\n".into(),
             ),
             (
                 "projects/one.toml",
