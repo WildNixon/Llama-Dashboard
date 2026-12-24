@@ -1,6 +1,6 @@
 //! Runs the real `llama-dash` in a folder of its own, against real fake-llama-server processes.
 #![allow(dead_code)]
-use dash_platform::Platform;
+use dash_platform::{Look, Platform};
 use serde_json::{Value, json};
 use std::{
     collections::HashSet,
@@ -75,12 +75,18 @@ fn system() -> &'static dyn Platform {
 }
 
 pub fn alive(pid: u64) -> bool {
-    system().processes().contains_key(&(pid as u32))
+    matches!(system().process(pid as u32), Look::There(_))
 }
 
 /// Ends one process at once, as a crash does.
+fn end(pid: u32, tree: bool) {
+    if let Look::There(p) = system().process(pid) {
+        system().kill(p.id(), tree);
+    }
+}
+
 pub fn kill(pid: u64) {
-    system().kill(pid as u32, false);
+    end(pid as u32, false);
 }
 
 pub struct Dash {
@@ -102,7 +108,7 @@ impl Drop for Dash {
         // The dashboard keeps the pid of the server it left running here, and takes the file away when it stops one.
         let left = std::fs::read_to_string(self.path("logs/router.pid"));
         if let Some(pid) = left.ok().and_then(|t| t.trim().parse().ok()) {
-            system().kill(pid, true);
+            end(pid, true);
         }
     }
 }

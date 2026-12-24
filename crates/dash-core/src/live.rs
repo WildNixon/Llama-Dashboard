@@ -1,6 +1,7 @@
 //! Everything known right now, and how it becomes the `State` the page sees.
 use crate::{config::Config, projects::Loaded, recent::Recent, util};
 use dash_engine::client::Metrics;
+use dash_platform::ProcId;
 use dash_types::*;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -56,9 +57,11 @@ pub struct Live {
 
     pub phase: Phase,
     pub pid: Option<u32>,
+    /// When that process started, by the system. With the pid it names one process for good.
+    pub pid_started: Option<u64>,
     pub started_at: Option<f64>,
     pub message: String,
-    pub children: Vec<u32>,
+    pub children: Vec<ProcId>,
     pub responsive: bool,
     pub engine: String,
     pub exe: String,
@@ -117,6 +120,19 @@ impl Live {
         self.active.as_ref().filter(|a| self.pid == Some(a.pid))
     }
 
+    /// The server's process.
+    pub fn server(&self) -> Option<ProcId> {
+        Some(ProcId {
+            pid: self.pid?,
+            started: self.pid_started,
+        })
+    }
+
+    pub fn set_server(&mut self, id: ProcId) {
+        self.pid = Some(id.pid);
+        self.pid_started = id.started;
+    }
+
     pub fn benching(&self) -> bool {
         self.bench
             .as_ref()
@@ -149,6 +165,7 @@ impl Live {
         self.phase = phase;
         self.message = message.into();
         self.pid = None;
+        self.pid_started = None;
         self.started_at = None;
         self.build = None;
         self.responsive = false;
