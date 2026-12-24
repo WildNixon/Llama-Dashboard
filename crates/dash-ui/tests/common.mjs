@@ -22,6 +22,7 @@ export async function open(view = "overview", width = 1200, colorScheme = "light
   await page?.close();
   page = await browser.newPage({ viewport: { width, height: 844 }, colorScheme });
   page.setDefaultTimeout(6000);
+  if (process.env.DBG) page.on("console", m => console.log("PAGE", m.text()));
   page.on("pageerror", e => complaints.push(e.message));
   page.on("console", m => { if (/Content Security|panicked/.test(m.text())) complaints.push(m.text()); });
   await page.goto(`${api.url}/#${view}`);

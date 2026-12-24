@@ -27,6 +27,8 @@
 /* Old numbers lose their colour, not their contrast: they must stay readable. */
 .aged { --text: var(--dim); --soft: var(--dim); --ok-ink: var(--dim); --warn-ink: var(--dim); --bad-ink: var(--dim); color: var(--text); filter: grayscale(1); }
 
+/* still.rs keeps the view in place, in every browser alike. */
+html, body { overflow-anchor: none; }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 /* Focus moved by keyboard must not end up under the header. */
@@ -70,7 +72,7 @@ nav a:focus-visible { outline-offset: -2px; }
 .alerts .note { margin: 12px 0 0; }
 .allow-strip { max-height: 45vh; overflow: auto; }
 
-main.wrap { padding-top: 20px; padding-bottom: 48px; display: flex; flex-direction: column; gap: 20px; }
+main.wrap { padding-top: calc(20px + var(--room, 0px)); padding-bottom: 48px; display: flex; flex-direction: column; gap: 20px; }
 .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; min-width: 0; }
 .card.dash { border-style: dashed; }
 .pile { display: flex; flex-direction: column; gap: 12px; min-width: 0; }

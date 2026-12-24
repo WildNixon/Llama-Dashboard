@@ -3,6 +3,11 @@ use crate::fmt;
 use crate::fmt::{percent, short};
 use dash_types::*;
 
+/// Why nothing can be done with something the user chose that has since gone from its file.
+pub fn gone(what: &str) -> String {
+    format!("{what} is not there now. Put it back in its file, or choose another.")
+}
+
 /// A look (`pill` class) and a word. The word alone must be enough.
 pub type Badge = (&'static str, String);
 

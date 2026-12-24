@@ -82,10 +82,16 @@ pub fn ProfileButtons(#[prop(into)] key: Signal<String>) -> impl IntoView {
     let again = Memo::new(move |_| active.with(|a| key.with(|k| a.as_ref() == Some(k))));
     let slot = Signal::derive(move || slot_of(&key.get()));
     let id = Signal::derive(move || Some(key.get()));
+    let known = app.pick(|s| {
+        let names = s.profile.names.iter();
+        names.map(words::profile_key).collect::<Vec<_>>()
+    });
     let blocked = Signal::derive(move || {
+        let gone = key.with(|k| (!known.with(|all| all.contains(k))).then(|| words::gone(k)));
         applying
             .get()
             .map(|a| format!("{a} is being set up. Press Stop server to end that."))
+            .or(gone)
     });
     view! {
         <Act act="profile-apply" id=id place=slot class="primary" about=id

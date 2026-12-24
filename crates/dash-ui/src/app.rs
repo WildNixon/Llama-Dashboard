@@ -458,6 +458,11 @@ fn refusal(value: &Value) -> String {
     text
 }
 
+/// Milliseconds since the page was opened. Unlike the time of day, nothing sets it back.
+pub fn now_ms() -> f64 {
+    window().performance().map_or(0.0, |p| p.now())
+}
+
 pub async fn sleep(ms: i32) {
     let promise = js_sys::Promise::new(&mut |resolve, _| {
         if let Some(w) = web_sys::window() {

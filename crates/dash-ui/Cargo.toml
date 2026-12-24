@@ -18,8 +18,9 @@ serde_json = "1"
 wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"
 web-sys = { version = "0.3", features = [
-  "AbortSignal", "Document", "DomRect", "Element", "EventSource", "Headers", "HtmlDialogElement", "HtmlElement",
-  "HtmlInputElement", "Location", "MessageEvent", "Request", "RequestCache", "RequestInit", "Response", "Window",
+  "AbortSignal", "CssStyleDeclaration", "Document", "DomRect", "Element", "EventSource", "Headers", "HtmlDialogElement", "HtmlElement",
+  "HtmlInputElement", "KeyboardEvent", "Location", "MessageEvent", "MouseEvent", "MutationObserver", "MutationObserverInit",
+  "NodeList", "Performance", "Request", "RequestCache", "RequestInit", "Response", "Window",
 ] }
 
 [profile.release]
