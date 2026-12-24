@@ -54,9 +54,7 @@ fn entry(m: &RouterModel) -> Option<Model> {
 
 /// How many models should have a process of their own.
 pub(crate) fn up<'a>(statuses: impl Iterator<Item = &'a str>) -> usize {
-    statuses
-        .filter(|s| ["loaded", "loading"].contains(s))
-        .count()
+    statuses.filter(|s| util::is_up(s)).count()
 }
 
 impl App {
@@ -147,7 +145,7 @@ impl App {
                 let Some(until) = l.unloading.get(&m.id).copied() else {
                     continue;
                 };
-                if ["loaded", "loading"].contains(&m.status.as_str()) && now < until {
+                if util::is_up(&m.status) && now < until {
                     m.status = "unloading".into();
                 } else {
                     l.unloading.remove(&m.id);

@@ -415,13 +415,7 @@ impl App {
         let preset = self.logs.join("speed-test.ini");
         util::write_whole(&preset, &plan.text)
             .map_err(|e| format!("{} could not be written: {e}", preset.display()))?;
-        let spec = StartSpec {
-            engine: plan.engine.clone(),
-            exe: plan.exe.clone(),
-            preset,
-            models_max: plan.nmax,
-        };
-        before.test_pid = Some(self.start_server(spec).await?.pid);
+        before.test_pid = Some(self.start_server(plan.start(preset)).await?.pid);
         self.note(before).await
     }
 

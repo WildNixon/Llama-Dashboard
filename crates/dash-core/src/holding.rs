@@ -365,29 +365,39 @@ impl App {
         Ok(())
     }
 
-    pub async fn start(&self, confirm: Confirm) -> Result<Value, No> {
+    /// Does an action of the page that may disturb a lease. `may` asks: at once, and again when its turn has come, with
+    /// `true`.
+    async fn act_if<T: Send + 'static>(
+        &self,
+        may: impl Fn(bool) -> Result<(), No> + Send + 'static,
+        action: impl Future<Output = Act<T>> + Send + 'static,
+    ) -> Result<T, No> {
         self.not_during_a_speed_test()?;
+        may(false)?;
+        let asked = async move {
+            Ok(match may(true) {
+                Ok(()) => Ok(action.await?),
+                Err(no) => Err(no),
+            })
+        };
+        self.act(CancellationToken::new(), asked).await?
+    }
+
+    pub async fn start(&self, confirm: Confirm) -> Result<Value, No> {
         let app = self.arc();
-        let ask = move |in_queue| {
+        let may = move |in_queue| {
             // Already running: the start changes nothing, so it disturbs nobody.
             if app.live().phase == Phase::Running {
                 return Ok(());
             }
-            app.disturb(
-                &confirm,
-                "A plain start would replace its setup.",
-                in_queue,
-                |_| Some("The user started the server without this profile."),
-            )
+            let what = "A plain start would replace its setup.";
+            let why = "The user started the server without this profile.";
+            app.disturb(&confirm, what, in_queue, |_| Some(why))
         };
-        ask(false)?;
         let app = self.arc();
         let stops = self.book().stops();
         let r = self
-            .act(CancellationToken::new(), async move {
-                if let Err(no) = ask(true) {
-                    return Ok(Err(no));
-                }
+            .act_if(may, async move {
                 let started = app.start_server(app.plain_start()).await?;
                 let holder = app.book().holder().cloned();
                 // One still being prepared has its setup behind this start.
@@ -399,9 +409,9 @@ impl App {
                 }
                 app.book().end_hold(stops);
                 app.save_leases();
-                Ok(Ok(started))
+                Ok(started)
             })
-            .await??;
+            .await?;
         Ok(json!({"ok": true, "already": r.already, "pid": r.pid}))
     }
 
@@ -437,10 +447,8 @@ impl App {
     }
 
     pub async fn load(&self, model: String, confirm: Confirm) -> Result<Value, No> {
-        self.not_during_a_speed_test()?;
-        let app = self.arc();
-        let id = model.clone();
-        let ask = move |in_queue| {
+        let (app, id) = (self.arc(), model.clone());
+        let may = move |in_queue| {
             let up = app.live().model(&id).is_some_and(|m| m.status == "loaded");
             if up {
                 return Ok(());
@@ -448,40 +456,17 @@ impl App {
             let what = "Loading another model takes memory from it.";
             app.disturb(&confirm, what, in_queue, |_| None)
         };
-        ask(false)?;
         let app = self.arc();
-        let already = self
-            .act(CancellationToken::new(), async move {
-                Ok(match ask(true) {
-                    Ok(()) => Ok(app.load_model(&model).await?),
-                    Err(no) => Err(no),
-                })
-            })
-            .await??;
-        Ok(if already {
-            json!({"ok": true, "already": true})
-        } else {
-            json!({"ok": true})
-        })
+        let load = async move { app.load_model(&model).await };
+        self.act_if(may, load).await.map(done)
     }
 
     pub async fn unload(&self, model: String, confirm: Confirm) -> Result<Value, No> {
-        self.not_during_a_speed_test()?;
-        self.unloading(&[&model], &confirm, false)?;
+        let (app, id) = (self.arc(), model.clone());
+        let may = move |in_queue| app.unloading(&[id.as_str()], &confirm, in_queue);
         let app = self.arc();
-        let already = self
-            .act(CancellationToken::new(), async move {
-                Ok(match app.unloading(&[&model], &confirm, true) {
-                    Ok(()) => Ok(app.unload_model(&model).await?),
-                    Err(no) => Err(no),
-                })
-            })
-            .await??;
-        Ok(if already {
-            json!({"ok": true, "already": true})
-        } else {
-            json!({"ok": true})
-        })
+        let unload = async move { app.unload_model(&model).await };
+        self.act_if(may, unload).await.map(done)
     }
 
     /// Unloading a model of the holder's profile ends its lease, once the user has confirmed.
@@ -489,7 +474,7 @@ impl App {
         let in_use = |id: &&&str| {
             self.live()
                 .model(id)
-                .is_some_and(|m| ["loaded", "loading"].contains(&m.status.as_str()))
+                .is_some_and(|m| util::is_up(&m.status))
         };
         let used: Vec<&&str> = models.iter().filter(in_use).collect();
         if used.is_empty() {
@@ -505,43 +490,32 @@ impl App {
     }
 
     pub async fn unload_all(&self, confirm: Confirm) -> Result<Value, No> {
-        self.not_during_a_speed_test()?;
-        self.require_running()?;
         let app = self.arc();
-        let ask = move |in_queue| {
+        let may = move |in_queue| {
+            app.require_running()?;
             let ids: Vec<String> = app.live().models.iter().map(|m| m.id.clone()).collect();
             let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
             app.unloading(&ids, &confirm, in_queue)
         };
-        ask(false)?;
         let app = self.arc();
-        let n = self
-            .act(CancellationToken::new(), async move {
-                app.require_running()?;
-                if let Err(no) = ask(true) {
-                    return Ok(Err(no));
+        let unload = async move {
+            let mut all = app.router.models().await.map_err(|_| {
+                Fail::from("Could not read the model list. Try again, or stop the server.")
+            })?;
+            all.retain(|m| util::is_up(&m.status));
+            let mut errors = vec![];
+            for m in &all {
+                if let Err(f) = app.unload_model(&m.id).await {
+                    errors.push(format!("{}: {}", m.id, f.error));
                 }
-                let all = app.router.models().await.map_err(|_| {
-                    Fail::from("Could not read the model list. Try again, or stop the server.")
-                })?;
-                let mut errors = vec![];
-                let mut n = 0;
-                for m in all
-                    .iter()
-                    .filter(|m| ["loaded", "loading"].contains(&m.status.as_str()))
-                {
-                    n += 1;
-                    if let Err(f) = app.unload_model(&m.id).await {
-                        errors.push(format!("{}: {}", m.id, f.error));
-                    }
-                }
-                if errors.is_empty() {
-                    Ok(Ok(n))
-                } else {
-                    Err(errors.join("; ").into())
-                }
-            })
-            .await??;
+            }
+            if errors.is_empty() {
+                Ok(all.len())
+            } else {
+                Err(errors.join("; ").into())
+            }
+        };
+        let n = self.act_if(may, unload).await?;
         Ok(json!({"ok": true, "count": n}))
     }
 
@@ -677,6 +651,15 @@ impl App {
         self.projects
             .resolve(&holder.profile, Some(&holder.project))
             .or_else(|e| self.book().target(&holder.id).ok_or(e))
+    }
+}
+
+/// The answer when there may have been nothing to do.
+fn done(already: bool) -> Value {
+    if already {
+        json!({"ok": true, "already": true})
+    } else {
+        json!({"ok": true})
     }
 }
 

@@ -494,7 +494,7 @@ impl App {
     /// Asks the router to load a model. True when it was loaded or loading before.
     pub(crate) async fn load_model(&self, model: &str) -> Act<bool> {
         self.require_running()?;
-        if ["loaded", "loading"].contains(&self.status_now(model).await.as_str()) {
+        if util::is_up(&self.status_now(model).await) {
             return Ok(true);
         }
         self.live().died_loading.remove(model);

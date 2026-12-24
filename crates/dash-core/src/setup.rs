@@ -31,6 +31,17 @@ pub(crate) struct Done {
     pub record: Value,
 }
 
+impl Plan {
+    pub fn start(&self, preset: PathBuf) -> StartSpec {
+        StartSpec {
+            engine: self.engine.clone(),
+            exe: self.exe.clone(),
+            preset,
+            models_max: self.nmax,
+        }
+    }
+}
+
 impl App {
     pub(crate) fn plan(&self, t: &Target) -> Result<Plan, String> {
         let whose = |e: String| format!("Profile '{}': {e}", t.profile.name);
@@ -83,10 +94,9 @@ impl App {
         if ports.is_empty() {
             return Ok(());
         }
-        let ports: Vec<String> = ports.iter().map(u16::to_string).collect();
         Err(format!(
             "A llama-server is running on watched port(s) {}. This profile needs the GPU to itself: stop it first.",
-            ports.join(", ")
+            joined(&ports)
         ))
     }
 
@@ -152,13 +162,7 @@ impl App {
             let preset = self.logs.join(file);
             util::write_whole(&preset, &plan.text)
                 .map_err(|e| format!("{} could not be written: {e}", preset.display()))?;
-            let spec = StartSpec {
-                engine: plan.engine.clone(),
-                exe: plan.exe.clone(),
-                preset: preset.clone(),
-                models_max: plan.nmax,
-            };
-            let started = self.start_server(spec).await?;
+            let started = self.start_server(plan.start(preset.clone())).await?;
             let cmd = self.live().cmd.clone();
             self.set_active(Some(Active {
                 name: t.profile.name.clone(),
@@ -187,11 +191,10 @@ impl App {
     }
 
     async fn unload_others(&self, ids: &[&str]) -> Act {
-        let up = |s: &str| s == "loaded" || s == "loading";
         let mut others: Vec<String> = match self.router.models().await {
             Ok(all) => all
                 .into_iter()
-                .filter(|m| up(&m.status) && !ids.contains(&m.id.as_str()))
+                .filter(|m| util::is_up(&m.status) && !ids.contains(&m.id.as_str()))
                 .map(|m| m.id)
                 .collect(),
             Err(_) => {
@@ -372,21 +375,7 @@ impl App {
             r.problems
                 .push("The recorded server pid does not own the server port.".into());
         }
-        let name = &t.profile.name;
-        if active
-            .as_ref()
-            .is_none_or(|a| a.name != *name || a.project != t.project)
-        {
-            // By its name alone it could seem to be the one set up.
-            let other = active.as_ref().filter(|a| a.name == *name);
-            r.problems.push(match other {
-                Some(a) => format!(
-                    "Profile '{name}' of project {} is not the one set up; that of project {} is. Press Set up.",
-                    t.project, a.project
-                ),
-                None => format!("Profile '{name}' is not the one set up. Press Set up."),
-            });
-        }
+        r.problems.extend(not_the_one(&t, active.as_ref()));
         let limit = Duration::from_secs(3);
         let current = tokio::time::timeout(limit, self.router.models())
             .await
@@ -419,27 +408,9 @@ impl App {
                 row.pid = found
                     .and_then(|m| m.port)
                     .and_then(|p| listeners.get(&p).copied());
-                if let Some((own, shared)) = row.pid.and_then(|p| memory.get(&p)) {
-                    let (own, shared) = (own.round(), shared.round());
-                    row.vram_dedicated_mib = Some(own);
-                    row.vram_shared_mib = Some(shared);
-                    row.vram_dedicated_at_load_mib = at_load.get(&w.id).copied();
-                    if let Some(before) = row.vram_dedicated_at_load_mib.filter(|b| b - own > 300.0)
-                    {
-                        r.warnings.push(format!(
-                            "{}: {} MiB was pushed off the card when the next model loaded. The card is over-full; calls \
-                             can be slower when the models take turns.",
-                            w.id,
-                            before - own
-                        ));
-                    }
-                    if shared > 300.0 {
-                        r.warnings.push(format!(
-                            "{} is using {shared} MiB of shared system memory: it did not fully fit on the card and will \
-                             run slowly.",
-                            w.id
-                        ));
-                    }
+                if let Some(held) = row.pid.and_then(|p| memory.get(&p)) {
+                    let before = at_load.get(&w.id).copied();
+                    check_memory(&mut row, *held, before, &mut r.warnings);
                 }
             } else {
                 r.problems
@@ -449,10 +420,7 @@ impl App {
         }
         let extra: Vec<&str> = current
             .iter()
-            .filter(|m| {
-                ["loaded", "loading"].contains(&m.status.as_str())
-                    && !plan.paths.contains_key(&m.id)
-            })
+            .filter(|m| util::is_up(&m.status) && !plan.paths.contains_key(&m.id))
             .map(|m| m.id.as_str())
             .collect();
         if !extra.is_empty() {
@@ -463,10 +431,9 @@ impl App {
         }
         let busy = self.blockers(&[crate::projects::ANY_WATCHED.into()]).await;
         if !busy.is_empty() {
-            let ports: Vec<String> = busy.iter().map(u16::to_string).collect();
             r.warnings.push(format!(
                 "Another llama-server is sharing the GPU on port(s) {}.",
-                ports.join(", ")
+                joined(&busy)
             ));
         }
         if let Some(g) = gpus.and_then(|g| g.into_iter().next())
@@ -572,4 +539,52 @@ pub(crate) fn must_be_ready(d: &Done) -> Act {
         "Profile loaded but is not ready: {}",
         d.check.problems.join(" ")
     )))
+}
+
+/// The problem when another profile than this one is set up.
+fn not_the_one(t: &Target, active: Option<&Active>) -> Option<String> {
+    let name = &t.profile.name;
+    // By its name alone it could seem to be the one set up.
+    match active.filter(|a| a.name == *name) {
+        Some(a) if a.project == t.project => None,
+        Some(a) => Some(format!(
+            "Profile '{name}' of project {} is not the one set up; that of project {} is. Press Set up.",
+            t.project, a.project
+        )),
+        None => Some(format!(
+            "Profile '{name}' is not the one set up. Press Set up."
+        )),
+    }
+}
+
+/// `held` is what the model's process has on the card and in shared memory, `at_load` what it had there when loaded.
+fn check_memory(
+    row: &mut ReadyModel,
+    held: (f64, f64),
+    at_load: Option<f64>,
+    warnings: &mut Vec<String>,
+) {
+    let (own, shared) = (held.0.round(), held.1.round());
+    row.vram_dedicated_mib = Some(own);
+    row.vram_shared_mib = Some(shared);
+    row.vram_dedicated_at_load_mib = at_load;
+    if let Some(before) = at_load.filter(|b| b - own > 300.0) {
+        warnings.push(format!(
+            "{}: {} MiB was pushed off the card when the next model loaded. The card is over-full; calls can be slower \
+             when the models take turns.",
+            row.id,
+            before - own
+        ));
+    }
+    if shared > 300.0 {
+        warnings.push(format!(
+            "{} is using {shared} MiB of shared system memory: it did not fully fit on the card and will run slowly.",
+            row.id
+        ));
+    }
+}
+
+fn joined(ports: &[u16]) -> String {
+    let ports: Vec<String> = ports.iter().map(u16::to_string).collect();
+    ports.join(", ")
 }

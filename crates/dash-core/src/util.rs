@@ -25,6 +25,11 @@ pub fn remember_time_zone() {
     }
 }
 
+/// Whether a model with this status takes memory.
+pub fn is_up(status: &str) -> bool {
+    ["loaded", "loading"].contains(&status)
+}
+
 pub fn now() -> f64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
