@@ -1,44 +1,171 @@
 {
-  "status": "TEMPLATE: not registered. The grader fills every <...> and every null below, sets this to \"registered\", and commits the file before any counted data exists. gym/run.py refuses a counted run until then.",
-  "prereg_id": "G4-v1-<the question in 3-5 words>",
-  "lane": "G4",
-  "title": "Projects, leases and fit",
-  "written_at": "<ISO-8601 time with UTC offset>",
-  "written_by": "<the grader's badge id: never the builder's, never the manager who directed the build>",
-  "written_before": "<proof that no counted data existed, e.g. 'gym/series/G4.json held no point'>",
-  "supersedes": null,
-  "question": "<Does the thing under test do the task, as it ships?>",
-  "null": "the mean of each unit's values: the strongest answer that knows nothing the thing under test is meant to know",
-  "unit_of_inference": "one distinct list of values; a list seen twice counts once",
-  "statistic": "headline = percent of units answered right; delta = answers minus the null, in points, paired by unit",
-  "estimator": "paired bootstrap resampling distinct units, B = 2000, seed 0 (gym_kit.paired_bootstrap)",
-  "min_n": {"units": null, "comment": "the grader sets this before any counted data: the fewest units a verdict may rest on"},
-  "bars": [
-    {"id": "b1", "what": "headline >= threshold, in percent", "kind": "guard", "threshold": null,
-     "comment": "the grader sets the threshold before any counted data; it never moves after"},
-    {"id": "b2", "what": "the CI lower bound of the delta is above 0: the answers beat the null", "kind": "ship"}
-  ],
-  "vetoes": [
-    {"name": "padding", "what": "a repeated list counts once; a list of fewer than 3 values is skipped and counted"}
-  ],
-  "controls": [
-    {"name": "rotated_key", "expect": "the answers score at most 20 percent against the truth rotated by one unit", "void_if": "above 20"},
-    {"name": "grader_selfcheck", "expect": "the true key scores 100 and an all-wrong key 0, every run", "void_if": "either is graded wrong"},
-    {"name": "stand_in", "expect": "the artifacts come from the contract's command", "void_if": "a counted run graded the lane's stand-in"},
-    {"name": "blast_radius", "expect": "git status is clean after the run", "void_if": "the run changed the checkout"}
-  ],
-  "decision_rule": {
-    "VOID": "any control fails, or the artifact is missing (report n = 0)",
-    "MEASURING": "units < min_n.units",
-    "FAIL": "b1 fails, or the CI of the delta lies below 0",
-    "PASS": "b1 holds and the CI of the delta lies above 0",
-    "MARGINAL": "b1 holds and the CI of the delta straddles 0"
+ "status": "registered",
+ "prereg_id": "G4-v1-projects-leases-fit",
+ "lane": "G4",
+ "title": "Projects, leases and fit",
+ "written_at": "2026-12-24T03:50:57+00:00",
+ "written_by": "independent grader session (no badge: this container has no crew office); not the builder, not the manager who directed the build",
+ "written_before": "gym/series/G4.json held no point, and the grader had seen no program and no builder code, only the contract, docs/API.md, docs/FAKE_LLAMA.md, dash-types and launcher.py",
+ "supersedes": null,
+ "question": "Are projects plain files that need no restart, does one project hold the card at a time under any order of requests, do the user's buttons win after a confirm, and are the fit estimate and 'ready' true?",
+ "null": "none is scored: a unit is a yes-or-no behaviour. The dumb winner, a program that answers ok to everything, is caught because effects are read from the fake server, the process table and files, not from the answer",
+ "unit_of_inference": "one named behaviour, driven with inputs the grader chose; it holds when every one of its checks holds. Checks are never averaged",
+ "statistic": "units that hold; the headline (percent of units that hold) is only for the chart",
+ "min_n": {
+  "units": 17
+ },
+ "bars": [
+  {
+   "id": "b1",
+   "what": "every registered P0 unit holds",
+   "kind": "ship",
+   "threshold": 100
+  }
+ ],
+ "units": [
+  {
+   "id": "G4-FILES",
+   "req": "PROJ-01",
+   "what": "a new, changed or removed TOML file shows without a restart, with every field; profiles.json is project default",
+   "p": "P0"
   },
-  "contract": {
-    "path": "",
-    "sha256": "",
-    "comment": "Once the builder's contract exists, the grader reads it and pins it here: path = \"gym/contracts/G4-artifacts.md\" (from the checkout's top), sha256 = the sha256 of that file as read. A later change to the contract is pinned by a dated amendment, never by editing this block."
+  {
+   "id": "G4-BROKEN",
+   "req": "PROJ-01",
+   "what": "a broken file is a project with an error, and the others work",
+   "p": "P0"
   },
-  "constants_pinned_in_code": ["MIN_VALUES = 3", "CONTROL_MAX = 20.0", "TOLERANCE = 1e-9"],
-  "amendments": []
+  {
+   "id": "G4-NAMES",
+   "req": "PROJ-01",
+   "what": "project/profile; a bare name in two projects is refused with the choices; TOML hides the default one",
+   "p": "P0"
+  },
+  {
+   "id": "G4-IMPORT",
+   "req": "PROJ-01",
+   "what": "import writes projects/imported.toml, leaves profiles.json alone and overwrites nothing",
+   "p": "P0"
+  },
+  {
+   "id": "G4-EDIT",
+   "req": "PROJ-01",
+   "what": "an edit of context and slots goes into the active profile's file, comments kept",
+   "p": "P0"
+  },
+  {
+   "id": "G4-LEASE",
+   "req": "PROJ-02",
+   "what": "a lease is answered at once, becomes active with the profile really loaded, opens a run, and is given again to the same asker",
+   "p": "P0"
+  },
+  {
+   "id": "G4-QUEUE",
+   "req": "PROJ-02",
+   "what": "places in the queue, first come first served, wait: false refused with the holder's name, release",
+   "p": "P0"
+  },
+  {
+   "id": "G4-RACE",
+   "req": "PROJ-02",
+   "what": "30 requests of 5 projects at once: never two leases at work, and the holder's own profile is on the server",
+   "p": "P0"
+  },
+  {
+   "id": "G4-EXPIRY",
+   "req": "PROJ-02",
+   "what": "ttl_s without renew or call ends it; renew, a call in progress and a finished call keep it",
+   "p": "P0"
+  },
+  {
+   "id": "G4-BLOCKED",
+   "req": "PROJ-02",
+   "what": "blocked_by refuses with the port, and only for that project",
+   "p": "P0"
+  },
+  {
+   "id": "G4-ALLOW",
+   "req": "PROJ-03",
+   "what": "needs_allow starts nothing, blocks nobody, and Allow counts for one lease",
+   "p": "P0"
+  },
+  {
+   "id": "G4-DENY",
+   "req": "PROJ-03",
+   "what": "Deny gives refused",
+   "p": "P0"
+  },
+  {
+   "id": "G4-CONFIRM",
+   "req": "PROJ-04",
+   "what": "seven page actions answer 409 naming the project and change nothing; confirmed ones end the lease as failed",
+   "p": "P0"
+  },
+  {
+   "id": "G4-IMPLICIT",
+   "req": "PROJ-04",
+   "what": "profile/apply makes an implicit lease; the old buttons do not ask for it, another project's apply and speed test do",
+   "p": "P0"
+  },
+  {
+   "id": "G4-FIT",
+   "req": "PROJ-05",
+   "what": "estimates equal file size + c/32 + 100; fits, tight and spills turn exactly at the margin and at the card's end; nothing is loaded",
+   "p": "P0"
+  },
+  {
+   "id": "G4-SPILL-LEASE",
+   "req": "PROJ-05",
+   "what": "a lease that will spill goes on and says so",
+   "p": "P0"
+  },
+  {
+   "id": "G4-READY",
+   "req": "PROJ-06",
+   "what": "no output, or slower than min_tps, is not ready; readiness never generates",
+   "p": "P0"
+  }
+ ],
+ "live_controls": [
+  "two-at-once"
+ ],
+ "controls": [
+  {
+   "name": "two-at-once",
+   "expect": "two planted leases that overlap in time must be found by the same function that finds none in the run",
+   "void_if": "it holds"
+  },
+  {
+   "name": "grader_selfcheck",
+   "expect": "every operator accepts a true value and rejects a false one, and no check of the run would hold against a wrong expected value",
+   "void_if": "any is judged wrong"
+  },
+  {
+   "name": "stand_in",
+   "expect": "the programs come from the contract's command",
+   "void_if": "a counted run drove the lane's Python stand-in"
+  }
+ ],
+ "decision_rule": {
+  "VOID": "a control holds or did not run, the self-check fails, the lane's own code breaks, or checks come for a unit not registered here (n = 0)",
+  "FAIL": "a P0 unit was driven and does not hold, however many others do",
+  "STARVED": "no P0 unit fails, but one could not be driven because this machine lacks something, or the build gave no programs; the rows say what",
+  "MEASURING": "no P0 unit fails, and some were not driven (GYM_ONLY picked a part)",
+  "MARGINAL": "every P0 unit holds and a P1 unit does not",
+  "PASS": "every registered unit holds, optional ones aside",
+  "SATURATED": "never used: a yes-or-no behaviour has no scale to be pinned on"
+ },
+ "not_covered": [
+  "How close the estimate is on a real card (M9, PC-02).",
+  "409 for server/start with a different setup: the API has no body that names one."
+ ],
+ "contract": {
+  "path": "gym/contracts/G4-artifacts.md",
+  "sha256": "25296b497503d947883ada8daf20c64b83ec97eabfd9f563b40a3d4e9197f370"
+ },
+ "constants_pinned_in_code": [
+  "RACE: 15 clients x 2 leases, 5 projects",
+  "lease answer within 2.0 s"
+ ],
+ "amendments": []
 }

@@ -468,6 +468,7 @@ class Dash:
         c = self.conflict(confirm, pr["id"])
         if c:
             return c
+        self.take("The user set up %s." % name)
         x = self.new_lease(pr["id"], prof["name"], 600, implicit=True)
         x["status"] = "preparing"
         self.leases.append(x)
@@ -1306,6 +1307,8 @@ def serve(D):
                 h = D.holder()
                 if h and not conf and not (h["project"] == b.get("project")):
                     return D.conflict(False)
+                if h and h["project"] != b.get("project"):
+                    D.take("The user started a speed test.")
                 D.bench_stop = False
                 D.bench = {"id": 1 + ((D.bench or {}).get("id") or 0), "status": "running", "project": b["project"], "profile": b["profile"], "model": b["model"], "step": "", "done": 0, "total": 0, "results": [], "advice": "", "recommended": None, "error": None}
                 threading.Thread(target=D.bench_run, args=(*hit, b), daemon=True).start()

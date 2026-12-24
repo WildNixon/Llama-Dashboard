@@ -1,296 +1,273 @@
-"""G5: an example lane. Prereg: gym/prereg/G5.json. Contract: gym/contracts/G5-artifacts.md.
+"""G5: Overnight. Prereg: gym/prereg/G5.json. Contract: gym/contracts/G5-artifacts.md.
 
-A complete, tiny lane to copy: it shows every part a lane needs, on a task small enough to read in one sitting.
-Replace the task with your own; keep the parts.
-
-The task: the thing under test answers "what is the median of these numbers?". The builder's command writes
-samples.jsonl into the run folder, one unit per line: {"id": "...", "values": [numbers], "answer": number}.
-
-    the grader      pure code. It works the truth out itself (its own median, never the builder's function) and
-                    reads only the run folder: it imports nothing from the project.
-    the unit        one distinct list of values. A list seen twice counts once.
-    the null        the mean of the values: the strongest answer that knows nothing about medians. The headline
-                    must beat it on the same units (a paired bootstrap by unit, from gym_kit).
-    the veto        padding. Repeating one easy unit raises n and the score at no cost, so repeats count once; and
-                    a list of fewer than MIN_VALUES numbers is skipped and counted (any answerer gets it right).
-    the control     the truth rotated by one unit. An honest set of answers scores near zero against it; if the
-                    rotated key scores above CONTROL_MAX the units cannot tell right from wrong, and the run is VOID.
-    the self-check  every run: the true key must score 100 and an all-wrong key 0 through the one grading
-                    function, or the run is VOID.
-
-The bar and the minimum n are the prereg's (bars[b1].threshold, min_n.units). While the prereg leaves them empty
-the lane can only say MEASURING. Run this file with no argument for its selftest.
+The server is killed for real, four times in one run, and once each where nothing may restart it. The awake file is
+sampled the whole time. A watched server and a memory spill are put into a run. Then a run's report is compared with
+the fake server's ledger. Selftest: run with no argument.
 """
 from __future__ import annotations
 
-import json
 import os
-import random
+import re
+import signal
 import statistics
-import subprocess
 import sys
+import threading
+import time
 
-GYM = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-if GYM not in sys.path:
-    sys.path.insert(0, GYM)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import dash_rig as R  # noqa: E402
+from dash_rig import Miss, toml_project, wait, words  # noqa: E402
 
-import gym_kit  # noqa: E402
-
-LANE = "G5"
-TITLE = "Overnight"
-GRADER_VERSION = "g5-v1"
-
-# The command that makes the artifacts, as the builder's contract names it: a list of arguments, run in the
-# checkout with GYM_RUN_DIR set to the run folder. It must write the files the contract lists into that folder.
-# Empty: the lane's own stand-in writes them, so the example runs before any project code exists. A stand-in is
-# not the thing under test: a counted run on it is VOID.
-COLLECT = []
-COLLECT_TIMEOUT_S = 600
-
-ARTIFACT = "samples.jsonl"
-MIN_VALUES = 3       # a shorter list is skipped: the null solves it
-CONTROL_MAX = 20.0   # the rotated key may score at most this, in percent
-TOLERANCE = 1e-9
+LANE, TITLE, GRADER_VERSION = "G5", "Overnight: recovery, awake, warnings, a true report", "g5-v1"
+MODELS = [{"id": "alpha", "role": "writer", "ctx": 1024, "slots": 1}, {"id": "beta", "role": "grader", "ctx": 2048, "slots": 1}]
+pro = lambda models=MODELS, **k: toml_project({"main": (models, {})}, **dict({"allow_unattended": True}, **k))  # noqa: E731
 
 
-class LaneRefused(Exception):
-    gym_refused = True
+def kill_server(w):
+    pid = w.state()["server"]["pid"]
+    if not pid:
+        raise Miss("a server pid to kill", "a pid", pid)
+    before = set(w.pids())
+    os.kill(pid, signal.SIGKILL)
+    return pid, time.time(), before
 
 
-def prereg():
-    """The registered numbers: (bar in percent or None, minimum units or None)."""
-    path = os.path.join(GYM, "prereg", LANE + ".json")
-    try:
-        with open(path, encoding="utf-8") as fh:
-            doc = json.load(fh)
-    except (OSError, ValueError):
-        return None, None
-    bar = next((b.get("threshold") for b in doc.get("bars") or [] if isinstance(b, dict) and b.get("id") == "b1"), None)
-    min_n = (doc.get("min_n") or {}).get("units") if isinstance(doc.get("min_n"), dict) else None
-    number = lambda v: v if isinstance(v, (int, float)) and not isinstance(v, bool) else None  # noqa: E731
-    return number(bar), number(min_n)
+def nothing_restarts(run, w, seconds, what, before=()):
+    """No new llama-server for some seconds; the dead server's own model processes may take a moment to go."""
+    end, new = time.time() + seconds, {}
+    while time.time() < end and not new:
+        new = {p: c for p, c in w.pids().items() if p not in before}
+        time.sleep(0.2)
+    run.check("new " + what, "eq", {}, new)
+    run.check("old processes left after %g s" % seconds, "eq", [], [p for p in before if R.alive(p)])
 
 
-# ------------------------------------------------------------------------------------------ collect
+def recover(run):
+    w = run.world("recover", projects={"night": pro(auto_restart=True)})
+    with run.unit("G5-RESTART"):
+        x = w.hold("night", "main", ttl_s=600)
+        w.gen("alpha", words("before", 9), 5)
+        for i, pause in enumerate((2, 10, 30), 1):
+            old, t0, _ = kill_server(w)
+            back = wait(lambda: (lambda s: s if s["server"]["phase"] == "running" and s["server"]["pid"] not in (None, old) and all(m["status"] == "loaded" for m in s["models"]) else None)(w.state()),
+                        pause + 15, "crash %d: the server is back with both models" % i)
+            took = time.time() - t0
+            run.check("crash %d: seconds until it is back, after a wait of %d" % (i, pause), "near", [pause + 3.5, 4.5], took)
+            run.check("crash %d: the same contexts" % i, "eq", [[1024], [2048]], [w.slots("alpha"), w.slots("beta")])
+            run.check("crash %d: the lease goes on, the count is up" % i, "eq", ["active", i], [w.lease(x["id"])["status"], back["server"]["restarts"]])
+            g = w.gen("alpha", words("after%d" % i, 9), 5)
+            run.check("crash %d: it generates" % i, "eq", 200, g.status)
+            time.sleep(1.5)
+        before = kill_server(w)[2]
+        y = w.wait_lease(x["id"], "failed", timeout=15)
+        run.check("the 4th crash ends the lease with a reason", "eq", True, bool(y["message"]))
+        nothing_restarts(run, w, 5, "llama-servers after the 4th crash", before)
+        run.check("the server stays down", "in", ["stopped", "crashed"], w.state()["server"]["phase"])
+        r = w.fetch("/api/runs/%d" % x["run_id"])["run"]
+        run.check("the run: failed, 3 restarts", "eq", ["failed", 3], [r["status"], r["summary"]["restarts"]])
+        run.check("each restart is a run event", "ge", 3, len(r["summary"]["warnings"]))
 
-def _stand_in(run_dir):
-    rng = random.Random(0)
-    with open(os.path.join(run_dir, ARTIFACT), "w", encoding="utf-8", newline="\n") as fh:
-        for i in range(40):
-            values = [rng.randrange(1, 1000) for _ in range(rng.choice((5, 7, 9)))]
-            fh.write(json.dumps({"id": "u%02d" % i, "values": values, "answer": sorted(values)[len(values) // 2]}) + "\n")
+
+def no_recover(run):
+    def off(name, unit, project, act):
+        def go():
+            w = run.world(name, projects={"night": project})
+            with run.unit(unit):
+                x = w.hold("night", "main")
+                act(w, x)
+        return go
+
+    def plain(w, x):
+        run.control("a-server-that-runs", "eq", {}, w.pids() or {1: "none"})
+        before = kill_server(w)[2]
+        nothing_restarts(run, w, 6, "llama-servers after a crash with auto_restart off", before)
+        run.check("phase", "eq", "crashed", w.state()["server"]["phase"])
+
+    def stopped(w, x):
+        w.ok("/api/server/stop", {"confirm": True})
+        nothing_restarts(run, w, 6, "llama-servers after Stop with auto_restart on")
+        run.check("phase and lease", "eq", ["stopped", "failed"], [w.state()["server"]["phase"], w.lease(x["id"])["status"]])
+
+    def released(w, x):
+        w.ok("/api/lease/release", {"id": x["id"]})
+        before = kill_server(w)[2]
+        nothing_restarts(run, w, 6, "llama-servers after a crash without an active lease", before)
+
+    def stopped_while_waiting(w, x):
+        before = kill_server(w)[2]
+        wait(lambda: w.state()["server"]["phase"] != "running", 5, "the crash is noticed")
+        w.api("/api/server/stop", {"confirm": True})
+        nothing_restarts(run, w, 6, "llama-servers after Stop during the wait before a restart", before)
+    R.together(off("off", "G5-NO-RESTART", pro(), plain), off("stopped", "G5-STOP-IS-STOP", pro(auto_restart=True), stopped), off("released", "G5-NO-LEASE", pro(auto_restart=True), released),
+               off("waiting", "G5-STOP-IN-WAIT", pro(auto_restart=True), stopped_while_waiting))
+
+
+def awake(run):
+    w = run.world("awake", projects={"a": pro([MODELS[0]]), "b": pro([dict(MODELS[0], ctx=2048)])}, fake={"load_ms": 1500})
+
+    def now():
+        try:
+            with open(w.awake_path) as fh:
+                return fh.read().strip()
+        except OSError:
+            return "off"  # never asked to stay awake
+    with run.unit("G5-AWAKE"):
+        log, stop = [], threading.Event()
+
+        def look():
+            while not stop.is_set():
+                time.sleep(0.1)
+                try:
+                    h = w.state()["lease"]["holder"]
+                except Miss:
+                    continue
+                a = now()
+                log.append(((h or {}).get("status"), a, (h or {}).get("id")))
+        run.check("before any lease", "eq", "off", now())
+        w.up("beta")
+        time.sleep(1)
+        run.check("a server and a model alone do not keep it awake", "eq", "off", now())
+        th = threading.Thread(target=look, daemon=True)
+        th.start()
+        x = w.ask("a", "main")
+        w.wait_lease(x["id"], "preparing", timeout=5)
+        wait(lambda: now() == "on", 1.5, "awake is on while the lease prepares")
+        w.wait_lease(x["id"], "active")
+        run.check("on while active", "eq", "on", now())
+        time.sleep(1)
+        w.ok("/api/lease/release", {"id": x["id"]})
+        wait(lambda: now() == "off", 3, "awake is off after the release")
+        y = w.hold("b", "main", ttl_s=3)
+        run.check("on for the next lease", "eq", "on", now())
+        w.wait_lease(y["id"], "expired", timeout=12)
+        wait(lambda: now() == "off", 3, "awake is off after an expiry")
+        stop.set()
+        th.join(5)
+        # The file is read after the lease, so 'off' counts only when the same lease is still active in the next sample.
+        run.check("samples where an active lease had the PC free to sleep", "eq", 0, sum(p[0] == "active" and p[1] != "on" and q[0] == "active" and q[2] == p[2] for p, q in zip(log, log[1:])))
+        run.check("samples taken with an active lease", "ge", 8, sum(p[0] == "active" for p in log))
+
+
+def warnings(run):
+    port = R.free_port()
+    gpu = {"gpus": [{"name": "Fake", "used_mib": 3000.0, "total_mib": 10240.0, "util": 10.0, "temp": 50.0, "bandwidth_gbs": 900.0}], "memory": {}}
+    w = run.world("warnings", projects={"night": pro([MODELS[0]])}, watch=(port,), gpu=gpu)
+    with run.unit("G5-WATCHED"):
+        x = w.hold("night", "main")
+        info = lambda: (w.fetch("/api/runs/%d" % x["run_id"])["run"]["summary"]["warnings"], w.state()["notices"])  # noqa: E731
+        time.sleep(2.5)
+        run.check("no event before anything happens", "eq", [], [e["text"] for e in info()[0]])
+        sim = w.single("beta", port)
+        ev = wait(lambda: [e for e in info()[0] if str(port) in e["text"]], 6, "a run event names the watched port")
+        run.check("the event has a kind and a time in this run", "eq", [True, True], [bool(ev[0]["kind"]), abs(ev[0]["ts"] - time.time()) < 10])
+        wait(lambda: any(str(port) in n for n in info()[1]), 3, "a notice names the watched port")
+        time.sleep(2.5)
+        run.check("one start is one event", "eq", 1, len([e for e in info()[0] if str(port) in e["text"]]))
+        sim.kill()
+        sim.wait()
+    with run.unit("G5-SPILL"):
+        p = str(w.model("alpha")["port"])
+        n = len(info()[0])
+        gpu["memory"] = {p: [2500.0, 250.0]}
+        w.set_gpu(gpu)
+        wait(lambda: w.model("alpha")["vram_shared_mib"] == 250.0, 8, "the model's shared memory is read from the card file")
+        time.sleep(2.5)
+        run.check("250 MiB of shared memory is no warning", "eq", n, len(info()[0]))
+        gpu["memory"] = {p: [2500.0, 1400.0]}
+        w.set_gpu(gpu)
+        ev = wait(lambda: [e for e in info()[0][n:] if "spill" in (e["kind"] + e["text"]).lower() or "shared" in e["text"].lower()], 8, "a run event for 1400 MiB of spill")
+        run.check("severity", "in", ["warning", "problem"], ev[0]["severity"])
+        wait(lambda: any("spill" in s.lower() or "shared" in s.lower() for s in info()[1]), 3, "a notice for the spill")
+
+
+def expected(rows):
+    """A run's sums from the ledger rows of that run; `new` tokens were worked out from the prompts sent."""
+    return {"calls": len(rows), "rejected": sum(r["kind"] == "refused" for r in rows), "out_tokens": sum(r["out"] for r in rows), "prompt_tokens": sum(r["new"] for r in rows), "reused_tokens": sum(r["reused"] for r in rows)}
+
+
+def report(run):
+    w = run.world("report", projects={"night": pro(), "day": pro([dict(MODELS[0], ctx=1500)])}, fake={"gen_tps": 300})
+    with run.unit("G5-REPORT"):
+        x = w.hold("night", "main", name="chapter seven")
+        tests = len(w.ledger())  # the test generations of the set-up, one per model
+        sent, base = [], words("base", 120)
+        for i in range(14):
+            mid = "beta" if i % 3 == 0 else "alpha"
+            p = base if i % 4 == 1 else words("n%d" % i, 20 + i)
+            g = w.gen(mid, p, 10 + i)
+            sent.append((mid, g.task, len(p.split()), "ok"))
+        for i in range(2):
+            g = w.gen("alpha", words("over%d" % i, 1100), 3)
+            sent.append(("alpha", g.task, 0, "refused"))
+        g = w.gen("beta", words("leave", 10), 500, stream=True, cut=4)
+        sent.append(("beta", g.task, 10, "cut"))
+        led = wait(lambda: (lambda d: d if all((s[0], s[1]) in d for s in sent) else None)({(r["model"], r["task"]): r for r in w.ledger()}), 5, "the ledger holds every call")
+        rows = [dict(led[(a, t)], new=0 if k == "refused" else n - led[(a, t)]["reused"], kind=k) for a, t, n, k in sent]
+        want, setup = expected(rows), [r for k, r in led.items() if k not in {(s[0], s[1]) for s in sent}]
+        run.check("the set-up's own calls are its test generations", "eq", [tests, True], [len(setup), tests >= 2])
+        wait(lambda: len(w.calls()) >= len(led), 5, "every call has a row")
+        w.ok("/api/lease/release", {"id": x["id"]})
+        r = wait(lambda: (lambda r: r if r["status"] != "active" else None)(w.fetch("/api/runs/%d" % x["run_id"])["run"]), 5, "the run is closed")
+        s = r["summary"]
+        got = {k: s[k] for k in want}
+        # The set-up's test generations reached a model while the run was open, so they are calls of the run too.
+        mine = {"calls": len(setup), "rejected": 0, "out_tokens": sum(q["out"] for q in setup), "reused_tokens": sum(q["reused"] for q in setup)}
+        tested = [c for c in w.calls() if (c["model"], c["task"]) in {(q["model"], q["task"]) for q in setup}]
+        mine["prompt_tokens"] = sum(c["prompt_tokens"] for c in tested)
+        run.check("summary equals the ledger (%d calls and %d of the set-up)" % (len(sent), len(setup)), "eq", {k: want[k] + mine[k] for k in want}, got)
+        run.control("one-more-call", "eq", dict(want, calls=want["calls"] + mine["calls"] + 1), {k: want[k] + mine[k] for k in want})
+        run.check("ok, cancelled, errors", "eq", [14 + len(setup), 1, 0], [s["ok"], s["cancelled"], s["errors"]])
+        for mid in ("alpha", "beta"):
+            b = next((b for b in s["by_model"] if b["model"] == mid), {})
+            run.check("%s: calls and output" % mid, "eq", [sum(q["model"] == mid for q in rows + setup), sum(q["out"] for q in rows + setup if q["model"] == mid)], [b.get("calls"), b.get("out_tokens")])
+        mid_tps = statistics.median(c["gen_tps"] for c in w.calls() if c["run_id"] == x["run_id"] and c["gen_tps"])
+        run.check("middle speed of the run's rows", "near", [mid_tps, max(1.0, 0.15 * mid_tps)], s["tps_p50"])
+        run.check("status, project, name", "eq", ["finished", "night", "chapter seven"], [r["status"], r["project"], r["name"]])
+        page = w.get("/api/runs/%d/report" % x["run_id"])
+        run.check("the report is a page", "eq", [200, True], [page.status, "html" in page.headers.get("content-type", "")])
+        flat = re.sub(r"<(script|style)\b.*?</\1>", " ", page.text, flags=re.S)
+        nums = set(re.sub(r"(?<=\d)[,\u202f\u00a0\u2009' ](?=\d{3}\b)", "", re.sub(r"<[^>]+>", " | ", flat)).replace("|", " ").split())
+        for k in ("calls", "out_tokens", "prompt_tokens", "reused_tokens"):
+            run.check("the page shows %s" % k, "eq", True, str(want[k] + mine[k]) in nums or "no %d among %s" % (want[k] + mine[k], sorted(n for n in nums if n.isdigit())[:60]))
+        run.check("nothing is fetched from elsewhere", "eq", [], re.findall(r"""(?:src|href)\s*=\s*["']?((?:https?:)?//[^"'\s>]+)""", page.text))
+        d = os.path.join(w.data, "logs", "runs")
+        wait(lambda: any(f.endswith((".html", ".htm")) for f in os.listdir(d)) if os.path.isdir(d) else False, 5, "the page is also written to logs/runs/")
+    with run.unit("G5-RUN-LIVES-ON"):
+        x = w.hold("day", "main")
+        n0 = len(w.ledger())
+        for i in range(3):
+            w.gen("alpha", words("d%d" % i, 12), 7)
+        w.end_dash()
+        for i in range(2):
+            w.gen("alpha", words("e%d" % i, 12), 7)
+        time.sleep(1)
+        w.start_dash()
+        run.check("a SIGKILL of the dashboard ends neither lease nor run", "eq", ["active", "active"], [w.lease(x["id"])["status"], w.fetch("/api/runs/%d" % x["run_id"])["run"]["status"]])
+        w.gen("alpha", words("f", 12), 7)
+        out = lambda: [c["out_tokens"] for c in w.calls("n=5000&run=%d" % x["run_id"])]  # noqa: E731
+        wait(lambda: sum(o == 7 for o in out()) >= 6, 6, "the run holds all six calls, also the two made while the dashboard was away")
+        run.check("calls of the run that follow the set-up", "eq", [7] * 6, out()[-(len(w.ledger()) - n0):])
+        run.check("runs of the project", "eq", [x["run_id"]], [r["id"] for r in w.fetch("/api/runs?project=day&n=10")["runs"]])
+
+
+def drive(run):
+    return [(recover, ["G5-RESTART"]), (no_recover, ["G5-NO-RESTART", "G5-STOP-IS-STOP", "G5-NO-LEASE", "G5-STOP-IN-WAIT"]), (awake, ["G5-AWAKE"]), (warnings, ["G5-WATCHED", "G5-SPILL"]), (report, ["G5-REPORT", "G5-RUN-LIVES-ON"])]
 
 
 def collect(run_dir, root, mode):
-    """Make the artifacts in run_dir. Returns the facts the runner keeps in the manifest."""
-    if not COLLECT:
-        _stand_in(run_dir)
-        return {"stand_in": True}
-    env = dict(os.environ, GYM_RUN_DIR=run_dir)
-    try:
-        r = subprocess.run(list(COLLECT), cwd=root, env=env, capture_output=True, text=True, timeout=COLLECT_TIMEOUT_S)
-    except (OSError, subprocess.SubprocessError) as e:
-        return {"stand_in": False, "command": list(COLLECT), "error": "%s: %s" % (type(e).__name__, e)}
-    with open(os.path.join(run_dir, "collect.log"), "w", encoding="utf-8", newline="\n") as fh:
-        fh.write(r.stdout + r.stderr)
-    return {"stand_in": False, "command": list(COLLECT), "exit": r.returncode}
-
-
-# ------------------------------------------------------------------------------------------ grade
-
-def truth_of(values):
-    """The grader's own definition of the target."""
-    return statistics.median(values)
-
-
-def null_of(values):
-    return sum(values) / len(values)
-
-
-def right(answer, truth):
-    return isinstance(answer, (int, float)) and not isinstance(answer, bool) and abs(answer - truth) <= TOLERANCE
-
-
-def score(answers, key):
-    """Percent of the units answered right against a key. The one grading function: the headline, the control and
-    the self-check all go through it."""
-    if not key:
-        return None
-    return 100.0 * sum(1 for a, k in zip(answers, key) if right(a, k)) / len(key)
-
-
-def selfcheck():
-    key = [1.0, 2.0, 3.0, 4.0]
-    problems = []
-    if score(key, key) != 100.0:
-        problems.append("grader self-check: the true key did not score 100")
-    if score([k + 1 for k in key], key) != 0.0:
-        problems.append("grader self-check: an all-wrong key did not score 0")
-    return problems
-
-
-def load_run(run_dir):
-    def opt(name):
-        try:
-            with open(os.path.join(run_dir, name), encoding="utf-8") as fh:
-                return json.load(fh)
-        except (OSError, ValueError):
-            return None
-    rows, bad = [], 0
-    try:
-        with open(os.path.join(run_dir, ARTIFACT), encoding="utf-8") as fh:
-            for line in fh:
-                if not line.strip():
-                    continue
-                try:
-                    row = json.loads(line)
-                except ValueError:
-                    row = None
-                values = row.get("values") if isinstance(row, dict) else None
-                if (isinstance(values, list) and values
-                        and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in values)):
-                    rows.append(row)
-                else:
-                    bad += 1
-        found = True
-    except OSError:
-        found = False
-    return {"dir": run_dir, "manifest": opt("manifest.json") or {}, "rows": rows, "bad_rows": bad, "found": found}
-
-
-def evaluate(run, bar=None, min_n=None):
-    """The verdict on a run, as a pure function of what the run folder held."""
-    m = run["manifest"]
-    collect_facts = m.get("collect") if isinstance(m.get("collect"), dict) else {}
-    counted = m.get("mode") == "counted"
-    void = list(selfcheck())
-    if not run["found"]:
-        void.append("the run folder has no %s" % ARTIFACT)
-    if collect_facts.get("error") or collect_facts.get("exit") not in (None, 0):
-        void.append("the collect command failed (%s)" % (collect_facts.get("error") or "exit %s" % collect_facts.get("exit")))
-    if counted and collect_facts.get("stand_in"):
-        void.append("the artifacts are the lane's stand-in, not the thing under test (set COLLECT from the contract)")
-    if counted and m.get("tree_clean_after") is False:
-        void.append("blast radius: the run changed the checkout (is the run folder git-ignored?)")
-
-    units, repeats, short = {}, 0, 0
-    for row in run["rows"]:
-        values = row["values"]
-        if len(values) < MIN_VALUES:
-            short += 1
-            continue
-        key = tuple(sorted(values))
-        if key in units:
-            repeats += 1
-            continue
-        units[key] = row
-    ids = list(units)
-    truth = [truth_of(units[k]["values"]) for k in ids]
-    answers = [units[k].get("answer") for k in ids]
-    nulls = [null_of(units[k]["values"]) for k in ids]
-    n = len(ids)
-    headline = score(answers, truth)
-    null_score = score(nulls, truth)
-    rotated = score(answers, truth[1:] + truth[:1]) if n > 1 else None
-    if rotated is not None and rotated > CONTROL_MAX:
-        void.append("control: the truth rotated by one unit still scores %.1f (at most %.1f allowed): the units "
-                    "cannot tell a right answer from a wrong one" % (rotated, CONTROL_MAX))
-    pairs = [(i, 100.0 * right(nulls[i], truth[i]), 100.0 * right(answers[i], truth[i])) for i in range(n)]
-    ci = gym_kit.paired_bootstrap(pairs)
-
-    if void:
-        word, why = gym_kit.decide(n, 0, void=void)
-    elif bar is None or min_n is None:
-        word, why = "MEASURING", "the prereg registers no bar or minimum n yet, so nothing can be decided"
-    else:
-        guards = [] if headline is None or headline >= bar else ["b1: %.1f%% right is under the bar %.1f%%" % (headline, bar)]
-        word, why = gym_kit.decide(n, min_n, lo=ci["lo"], hi=ci["hi"], bar=0.0, guards_failed=guards)
-        if word in ("PASS", "MARGINAL", "FAIL") and not guards:
-            why = "answers minus the null, in points: " + why
-    if collect_facts.get("stand_in"):
-        why = "(stand-in artifacts) " + why
-    return {
-        "lane": LANE, "grader": GRADER_VERSION, "run_id": m.get("run_id") or os.path.basename(os.path.normpath(run["dir"])),
-        "verdict": word, "why": why, "n": 0 if word == "VOID" else n, "headline": headline, "bar": bar, "min_n": min_n,
-        "null": null_score, "delta": ci["mean"], "delta_ci": [ci["lo"], ci["hi"]], "control_rotated": rotated,
-        "skipped": {"repeated_units": repeats, "short_units": short, "unreadable_rows": run["bad_rows"]},
-        "void": void, "stand_in": bool(collect_facts.get("stand_in")),
-    }
+    return R.collect(run_dir, root, drive)
 
 
 def grade(run_dir):
-    bar, min_n = prereg()
-    return evaluate(load_run(run_dir), bar, min_n)
+    return R.evaluate(R.load_run(run_dir), R.load_prereg(LANE), GRADER_VERSION)
 
 
 def honest_grade(result, run_dir):
-    s = result["skipped"]
-    fmt = lambda v: "none" if v is None else "%.1f" % v  # noqa: E731
-    return "\n".join([
-        "# %s honest grade: %s" % (LANE, result["run_id"]),
-        "",
-        "1. **Verdict: %s.** %s" % (result["verdict"], result["why"]),
-        "2. **Headline:** %s%% of %d units right (bar %s); the null scores %s%%; answers minus the null %s points, "
-        "CI [%s, %s], by unit." % (fmt(result["headline"]), result["n"], fmt(result["bar"]), fmt(result["null"]),
-                                   fmt(result["delta"]), fmt(result["delta_ci"][0]), fmt(result["delta_ci"][1])),
-        "3. **What did not hold:** %s" % ("; ".join(result["void"]) or "nothing voided the run."),
-        "4. **Ceiling:** 100% right is the most this grader can show; a run pinned there needs a harder task, not more runs.",
-        "5. **Exercised:** the rotated-key control scored %s%% (limit %.1f); %d repeated, %d short and %d unreadable "
-        "rows were left out." % (fmt(result["control_rotated"]), CONTROL_MAX, s["repeated_units"], s["short_units"], s["unreadable_rows"]),
-        "6. **Evidence:** run `%s`; series `gym/series/%s.json`; prereg `gym/prereg/%s.json`." % (run_dir, LANE, LANE),
-        "7. **Rollback:** this lane deploys nothing.",
-        "",
-    ])
-
-
-# ------------------------------------------------------------------------------------------ selftest
-
-def _rows(n=40, wrong=0, seed=1, size=7):
-    rng = random.Random(seed)
-    rows = []
-    for i in range(n):
-        values = [rng.randrange(1, 1000) for _ in range(size)]
-        rows.append({"id": "s%d" % i, "values": values, "answer": statistics.median(values) + (1 if i < wrong else 0)})
-    return rows
-
-
-def _run(rows, mode="dev", stand_in=False, clean=True, found=True):
-    return {"dir": "selftest", "found": found, "rows": rows, "bad_rows": 0,
-            "manifest": {"run_id": "selftest", "mode": mode, "tree_clean_after": clean, "collect": {"stand_in": stand_in}}}
+    return R.honest_grade(result, run_dir, R.load_prereg(LANE))
 
 
 def selftest():
-    """Every verdict word this lane can say, and each control, reached by a planted run."""
-    good = _rows()
-    padded = _rows(n=5) * 8                                    # 40 rows, 5 units: the padding veto must see 5
-    null_like = [dict(r, answer=null_of(r["values"])) for r in _rows()]  # a candidate that is the null cannot beat it
-    flat = [{"id": "f%d" % i, "values": [5, 5, 5, i], "answer": 5} for i in range(40)]  # every truth is 5
-    cases = [
-        ("PASS", _run(good), 90, 20, "honest answers clear the bar and beat the null"),
-        ("FAIL", _run(_rows(wrong=30)), 90, 20, "30 of 40 wrong: under the bar"),
-        ("MARGINAL", _run(null_like), 0, 20, "the null as a candidate: it can tie the null, never beat it"),
-        ("MEASURING", _run(good), 90, 200, "40 units against a minimum of 200"),
-        ("MEASURING", _run(padded), 90, 20, "padding: 40 rows are 5 units"),
-        ("MEASURING", _run(good), None, None, "no bar registered"),
-        ("VOID", _run(flat), 90, 20, "the rotated-key control still scores: the units cannot fail"),
-        ("VOID", _run(good, mode="counted", stand_in=True), 90, 20, "a counted run on the stand-in"),
-        ("VOID", _run(good, mode="counted", clean=False), 90, 20, "the run changed the checkout"),
-        ("VOID", _run([], found=False), 90, 20, "no artifact"),
-    ]
-    bad = 0
-    for want, run, bar, min_n, what in cases:
-        got = evaluate(run, bar, min_n)
-        ok = got["verdict"] == want and (want != "VOID" or got["n"] == 0)
-        bad += not ok
-        print("  %s %s selftest: want %-9s got %-9s %s" % ("ok  " if ok else "FAIL", LANE, want, got["verdict"], what))
-    padded_n = evaluate(_run(padded), 90, 1)["n"]
-    if padded_n != 5:
-        bad += 1
-        print("  FAIL %s selftest: padding counted %d units, expected 5" % (LANE, padded_n))
-    for problem in selfcheck():
-        bad += 1
-        print("  FAIL " + problem)
-    return 1 if bad else 0
+    return R.selftest(LANE, drive, [("restart_forever", "G5-RESTART"), ("restart_after_stop", "G5-STOP-IS-STOP"), ("awake_always", "G5-AWAKE"), ("report_off_by_one", "G5-REPORT"), ("no_watch_event", "G5-WATCHED")])
 
 
 if __name__ == "__main__":

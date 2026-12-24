@@ -868,7 +868,9 @@ class World:
 
     def hold(self, project, profile, timeout=30, **kw):
         x = self.ask(project, profile, **kw)
-        return self.wait_lease(x["id"], "active", timeout=timeout)
+        x = self.wait_lease(x["id"], "active", timeout=timeout)
+        wait(lambda: (lambda s: s["server"]["phase"] == "running" and s["profile"]["active"] and any(m["status"] == "loaded" for m in s["models"]))(self.state()), 5, "/api/state shows the active lease's server and model")
+        return x
 
 
 def _raise(what, expected, seen):
