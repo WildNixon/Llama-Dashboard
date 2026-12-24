@@ -224,6 +224,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "dash-setup"
+version = "0.9.0"
+dependencies = [
+ "anyhow",
+ "dash-platform",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "windows",
+]
+
+[[package]]
 name = "dash-test"
 version = "0.9.0"
 dependencies = [

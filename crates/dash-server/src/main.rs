@@ -1,17 +1,19 @@
 use dash_core::{App, Options, config::Config, projects::Registry, util};
 use std::{path::PathBuf, process::ExitCode, time::Duration};
 
-const HELP: &str = "llama-dash [--dir DIR] [--open]
+const HELP: &str = "llama-dash [--dir DIR] [--open | --app]
 llama-dash --version
 llama-dash import [--dir DIR]
 
   --dir DIR   the folder with config.json, models.ini and logs (default: the folder of this program)
   --open      open the dashboard in the browser
+  --app       open it in a window of its own, as the shortcut does
   import      copy the profiles in profiles.json to projects/imported.toml";
 
 struct Args {
     dir: PathBuf,
     open: bool,
+    app: bool,
     import: bool,
 }
 
@@ -23,6 +25,7 @@ fn args() -> Result<Args, ExitCode> {
     let mut out = Args {
         dir: own.unwrap_or_else(|| ".".into()),
         open: false,
+        app: false,
         import: false,
     };
     let mut left = std::env::args_os().skip(1);
@@ -37,6 +40,7 @@ fn args() -> Result<Args, ExitCode> {
                 return Err(ExitCode::SUCCESS);
             }
             Some("--open") => out.open = true,
+            Some("--app") => out.app = true,
             Some("import") => out.import = true,
             Some("--dir") => match left.next() {
                 Some(d) => out.dir = d.into(),
@@ -86,10 +90,15 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    let app = args.app;
     match runtime.block_on(run(args)) {
         Ok(code) => code,
         Err(e) => {
-            eprintln!("The dashboard could not start: {e:#}");
+            let why = format!("The dashboard could not start: {e:#}");
+            eprintln!("{why}");
+            if app {
+                dash_platform::native().show_error(&why);
+            }
             ExitCode::FAILURE
         }
     }
@@ -106,25 +115,35 @@ async fn run(args: Args) -> anyhow::Result<ExitCode> {
     let port = cfg.dashboard_port;
     let url = format!("http://127.0.0.1:{port}/");
     let sys = dash_platform::native();
+    let show = || match (args.app, args.open) {
+        (true, _) => sys.open_app(&url),
+        (_, true) => sys.open_browser(&url),
+        _ => {}
+    };
+    let refuse = |why: String| {
+        println!("{why}");
+        if args.app {
+            sys.show_error(&why);
+        }
+        Ok(ExitCode::from(2))
+    };
     // The port comes first: it is what keeps two dashboards from using one folder.
     let listener = match tokio::net::TcpListener::bind(("127.0.0.1", port)).await {
         Ok(l) => l,
         Err(e) if e.kind() == std::io::ErrorKind::AddrInUse => {
             if is_dashboard(&url).await {
                 println!("The dashboard is already running at {url}");
-                if args.open {
-                    sys.open_browser(&url);
-                }
+                show();
                 return Ok(ExitCode::SUCCESS);
             }
-            println!(
+            return refuse(format!(
                 "Port {port} is in use by another program. Change dashboard_port in config.json."
-            );
-            return Ok(ExitCode::from(2));
+            ));
         }
         Err(e) => {
-            println!("Port {port} cannot be used ({e}). Change dashboard_port in config.json.");
-            return Ok(ExitCode::from(2));
+            return refuse(format!(
+                "Port {port} cannot be used ({e}). Change dashboard_port in config.json."
+            ));
         }
     };
     let app = App::boot(Options::new(&args.dir), cfg, problems, sys.clone()).await?;
@@ -133,9 +152,7 @@ async fn run(args: Args) -> anyhow::Result<ExitCode> {
         env!("CARGO_PKG_VERSION"),
         args.dir.display()
     ));
-    if args.open {
-        sys.open_browser(&url);
-    }
+    show();
     tokio::select! {
         r = dash_server::serve(app.clone(), listener) => r?,
         // Models go on running without us; that is the point of the detached start.

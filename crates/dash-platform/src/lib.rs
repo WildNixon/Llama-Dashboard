@@ -108,6 +108,12 @@ pub trait Platform: Send + Sync + 'static {
     fn keep_awake(&self, on: bool);
     fn system_memory_mib(&self) -> Option<f64>;
     fn open_browser(&self, url: &str);
+    /// A window of its own, without the bars of the browser, where the system can do that.
+    fn open_app(&self, url: &str) {
+        self.open_browser(url);
+    }
+    /// For someone who does not see the console.
+    fn show_error(&self, _text: &str) {}
 }
 
 pub fn native() -> Arc<dyn Platform> {

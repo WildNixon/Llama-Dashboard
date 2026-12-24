@@ -34,7 +34,10 @@ use ::windows::{
                 WaitForSingleObject,
             },
         },
-        UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL},
+        UI::{
+            Shell::ShellExecuteW,
+            WindowsAndMessaging::{MB_ICONERROR, MessageBoxW, SW_SHOWNORMAL},
+        },
     },
     core::{HSTRING, PCWSTR, PWSTR, w},
 };
@@ -284,6 +287,29 @@ impl Platform for Windows {
             // SAFETY: the strings live through the call.
             unsafe { ShellExecuteW(None, w!("open"), &url, None, None, SW_SHOWNORMAL) };
         }
+    }
+
+    fn open_app(&self, url: &str) {
+        if !is_web_address(url) {
+            return;
+        }
+        let args = HSTRING::from(format!("--app={url}"));
+        // Windows knows where they are. Every Windows 10 and 11 has Edge.
+        let opened = [w!("msedge.exe"), w!("chrome.exe")].iter().any(|browser| {
+            // SAFETY: the strings live through the call.
+            let done =
+                unsafe { ShellExecuteW(None, w!("open"), *browser, &args, None, SW_SHOWNORMAL) };
+            done.0 as usize > 32
+        });
+        if !opened {
+            self.open_browser(url);
+        }
+    }
+
+    fn show_error(&self, text: &str) {
+        let text = HSTRING::from(text);
+        // SAFETY: the strings live through the call.
+        unsafe { MessageBoxW(None, &text, w!("Llama Dashboard"), MB_ICONERROR) };
     }
 }
 

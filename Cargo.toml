@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/dash-types", "crates/dash-engine", "crates/dash-platform", "crates/dash-data", "crates/dash-core", "crates/dash-server", "crates/dash-test", "crates/fake-llama"]
+members = ["crates/dash-types", "crates/dash-engine", "crates/dash-platform", "crates/dash-data", "crates/dash-core", "crates/dash-server", "crates/dash-setup", "crates/dash-test", "crates/fake-llama"]
 # Built on their own: dash-ui targets the browser, dash-lab pulls in Candle.
 exclude = ["crates/dash-ui", "crates/dash-lab"]
 
