@@ -2,6 +2,7 @@
 //! `dash_data::bench` says what to test and what the numbers mean.
 use crate::{
     app::{Act, App, Fail, No, lock},
+    leases::Confirm,
     live::Active,
     projects::Target,
     server::{CHANGE_LIMIT, StartSpec},
@@ -17,6 +18,7 @@ use std::{
 };
 use tokio_util::sync::CancellationToken;
 
+pub(crate) const TWICE: &str = "A speed test is already running. Cancel it first.";
 const NOTE: &str = "bench_restore";
 const COUNT: &str = "bench_count";
 const LAST: &str = "bench_last";
@@ -30,7 +32,7 @@ pub struct BenchAsk {
     pub prompt: Option<String>,
     pub n_predict: u32,
     pub repeats: u32,
-    pub confirm: bool,
+    pub confirm: Confirm,
 }
 
 struct How {
@@ -97,7 +99,6 @@ impl App {
             variants.push((Some(c), m));
         }
         self.blocked(&t).await?;
-        const TWICE: &str = "A speed test is already running. Cancel it first.";
         if self.live().benching() {
             return Err(TWICE.into());
         }
@@ -120,17 +121,8 @@ impl App {
             total: variants.len() as u32,
             ..Bench::default()
         };
-        self.take_for_bench(a.confirm)?;
         let cancel = CancellationToken::new();
-        {
-            // Two requests at once: the second finds the first here.
-            let mut l = self.live();
-            if l.benching() {
-                return Err(TWICE.into());
-            }
-            l.bench = Some(bench.clone());
-            *lock(&self.bench_token) = cancel.clone();
-        }
+        self.take_for_bench(&a.confirm, bench.clone(), cancel.clone())?;
         self.publish();
         let prompts = a.prompt.map_or_else(rules::prompts, |p| vec![p]);
         let how = How {

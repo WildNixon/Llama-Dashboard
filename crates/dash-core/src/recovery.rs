@@ -16,7 +16,7 @@ impl App {
             return;
         }
         if !target.is_ok_and(|t| t.auto_restart) {
-            self.end_lease(LeaseStatus::Failed, what);
+            self.end_this(&lease.id, LeaseStatus::Failed, what);
             return;
         }
         self.live().recovering = true;
@@ -115,12 +115,11 @@ impl App {
                 Err(f) => why = f.error,
             }
         }
-        if self.book().holder().is_none_or(|h| h.id != lease.id) {
-            return;
-        }
         let text = format!("Gave up after {tries} restarts. {why}");
         // Ended first, so the next project does not start on a server that is about to be stopped.
-        self.end_lease(LeaseStatus::Failed, text.trim());
+        if !self.end_this(&lease.id, LeaseStatus::Failed, text.trim()) {
+            return;
+        }
         let app = self.arc();
         let _ = self
             .act(CancellationToken::new(), async move {
