@@ -105,6 +105,8 @@ pub struct App {
     pub(crate) being_read: Mutex<std::collections::HashSet<String>>,
     /// Models that will be read again as soon as the reading under way is over.
     pub(crate) read_next: Mutex<std::collections::HashSet<String>>,
+    /// Held from before a server is started until its pid is recorded, or it is ended again because nobody wants it.
+    pub(crate) spawning: Mutex<()>,
     pub(crate) models_gate: tokio::sync::Mutex<()>,
     pub(crate) process_gate: tokio::sync::Mutex<()>,
     pub(crate) gateway: crate::gateway::Gateway,
@@ -166,6 +168,7 @@ impl App {
                 bench_token: Mutex::default(),
                 being_read: Mutex::default(),
                 read_next: Mutex::default(),
+                spawning: Mutex::default(),
                 models_gate: Default::default(),
                 process_gate: Default::default(),
                 gateway: Default::default(),
@@ -289,11 +292,13 @@ impl App {
             let mut l = self.live();
             l.step.clear();
             l.applying = None;
-            (l.phase, l.server())
+            let was = (l.phase, l.server());
+            // In the same step: a pid that is recorded in between would be forgotten, and its server live on.
+            if l.phase == Phase::Starting {
+                l.server_gone(Phase::Stopped, "");
+            }
+            was
         };
-        if phase == Phase::Starting {
-            self.live().server_gone(Phase::Stopped, "");
-        }
         // A stop that was cut short is carried through too; the process reader sees the end of it.
         if matches!(phase, Phase::Starting | Phase::Stopping)
             && let Some(id) = server
@@ -301,8 +306,17 @@ impl App {
             self.os(move |s| s.kill(id, true)).await;
         }
         if phase == Phase::Starting {
+            self.spawn_over().await;
             self.clear_pid();
         }
+    }
+
+    /// Waits until no server is just being started. One that is no longer wanted has been ended by then.
+    /// Not for long: a system that hangs must not hold up a Stop.
+    pub(crate) async fn spawn_over(&self) {
+        let app = self.arc();
+        let over = self.os(move |_| drop(lock(&app.spawning)));
+        let _ = tokio::time::timeout(Duration::from_secs(2), over).await;
     }
 
     pub(crate) fn ini_path(&self) -> PathBuf {
@@ -426,6 +440,7 @@ impl App {
 
     pub(crate) fn clear_pid(&self) {
         let _ = std::fs::remove_file(self.pid_path());
+        self.store(|s| s.set(crate::server::STARTING, None));
     }
 
     /// Every reader is a task of its own, so one that is slow or fails holds up nobody else.
