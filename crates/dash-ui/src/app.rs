@@ -163,6 +163,8 @@ pub struct App {
     /// Chart colour of each model, given at first sight and kept, so a filter never recolours a line.
     pub colours: RwSignal<Vec<String>>,
     pub forms: Forms,
+    /// A notice above the view is new and out of sight.
+    pub missed: RwSignal<bool>,
     serial: StoredValue<u64>,
 }
 
@@ -189,6 +191,7 @@ impl App {
             probe: RwSignal::new(None),
             colours: RwSignal::default(),
             forms: Forms::new(),
+            missed: RwSignal::new(false),
             serial: StoredValue::new(0),
         }
     }

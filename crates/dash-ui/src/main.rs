@@ -37,7 +37,7 @@ fn Page() -> impl IntoView {
     provide_context(app);
     app.follow();
     top::follow_title();
-    still::keep_still();
+    still::keep_still(app);
     let on_hash = window_event_listener(leptos::ev::hashchange, move |_| {
         let view = Screen::from_hash(&hash_now());
         if app.view.get_untracked() != view {

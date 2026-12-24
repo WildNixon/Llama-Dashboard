@@ -8,7 +8,7 @@ const state = async () => (await fetch(api.url + "/api/state")).json();
 const middle = async l => { const b = await l.boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2]; };
 const actions = async () => (await api.posts()).map(p => p.path).filter(p => p !== "/api/fit");
 
-for (const [first, id, wait] of [["start", null], ["unload", GRADER], ["load", SMALL]].flatMap(a => [100, 300, 500].map(w => [...a, w])))
+for (const [first, id, wait] of [["start", null], ["stop", null], ["unload", GRADER], ["load", SMALL]].flatMap(a => [100, 300, 500].map(w => [...a, w])))
   test(`a double click on ${first} does only that, ${wait} ms apart`, async () => {
     await api.set({ patch: { "lease.holder": null, ...(first === "start" ? { "server.phase": "stopped" } : {}) } });
     await open("models");
@@ -21,7 +21,7 @@ for (const [first, id, wait] of [["start", null], ["unload", GRADER], ["load", S
     assert.equal((await actions()).length, 1, String(await actions()));
     // A moment later the button does its new work.
     await page.waitForTimeout(700);
-    await page.mouse.click(...await middle(first === "start" ? act("stop") : act(first === "load" ? "unload" : "load", id)));
+    await page.mouse.click(...await middle(first === "start" ? act("stop") : first === "stop" ? act("start") : act(first === "load" ? "unload" : "load", id)));
     await until("the other way", async () => (await actions()).length === 2);
   });
 
@@ -176,5 +176,77 @@ test("the quiet moment belongs to one spot: the next row takes a press right awa
     }
     await until(`all three, ${wait} ms apart`, async () => (await actions()).length === 3);
     assert.deepEqual(await actions(), ["/api/models/unload", "/api/models/unload", "/api/models/load"]);
+  }
+});
+
+/** The page scrolled down or busy in some way, at the top or not, and then a notice comes. */
+const notice = async (view, before, from = 0, media = {}) => {
+  await api.set({ patch: { "lease.queue": [], "models.0.stats.waits.count": 0, "models.1.stats.waits.now": null } });
+  await open(view);
+  await page.emulateMedia(media);
+  await page.evaluate(y => scrollTo(0, y), from);
+  await page.mouse.move(400, 500);
+  await before();
+  const mark = page.locator("#h-models, #h-subject").first();
+  const y = () => mark.evaluate(e => e.getBoundingClientRect().y);
+  const was = await y();
+  await api.set({ patch: { "models.0.stats.waits.count": 3 } });
+  await page.locator("#advice").waitFor({ state: "attached" });
+  return { was, y };
+};
+const told = () => page.locator("[data-act=notice-show]").isVisible();
+
+for (const [name, view, before, from] of [
+  ["scrolled down", "models", async () => {}, 260],
+  ["a field in focus", "models", () => page.locator("[data-field=ctx]").focus({ preventScroll: true }), 0],
+  ["a field in focus", "tools", () => page.locator("[data-field=fit-ctx]").focus({ preventScroll: true }), 0],
+  ["text selected", "models", () => page.evaluate(() => getSelection().selectAllChildren(document.querySelector("#h-models"))), 0],
+  ["a question open", "models", async () => { await act("unload-all").focus(); await page.keyboard.press("Enter"); await page.locator("dialog[open]").waitFor(); }, 0],
+])
+  test(`nobody is moved with ${name} on ${view}, not even after a rest: the header tells of the notice`, async () => {
+    const { was, y } = await notice(view, before, from);
+    await page.waitForTimeout(5800);
+    assert.ok(Math.abs(await y() - was) < 2, `moved by ${await y() - was} px`);
+    assert.ok(await told());
+    const box = await page.locator("[data-act=notice-show]").boundingBox();
+    assert.ok(box.y >= 0 && box.y + box.height < 300, "in sight");
+    if (name === "a question open") { await page.keyboard.press("Escape"); await page.waitForTimeout(100); }
+    await act("notice-show").click();
+    assert.equal(await page.evaluate(() => scrollY), 0);
+    await until("seen", async () => !await told());
+    await page.locator("#advice").waitFor();
+  });
+
+test("the page goes back by itself only to where it was, and in one step for those who want no motion", async () => {
+  await notice("models", async () => {}, 0, { reducedMotion: "reduce" });
+  assert.ok(await told());
+  await page.waitForTimeout(150); // the shift that kept the view still is over
+  await page.evaluate(() => { window.steps = []; addEventListener("scroll", () => window.steps.push(Math.round(scrollY))); });
+  await until("back at the top", () => page.evaluate(() => scrollY === 0));
+  await page.waitForTimeout(300);
+  assert.deepEqual(await page.evaluate(() => window.steps), [0]);
+  assert.ok(!await told());
+  // Scrolled by hand in the meantime: it stays there.
+  await notice("models", async () => {});
+  await page.mouse.wheel(0, 150);
+  await page.waitForTimeout(200);
+  const at = await page.evaluate(() => scrollY);
+  await page.waitForTimeout(5500);
+  assert.equal(await page.evaluate(() => scrollY), at);
+});
+
+test("Allow and Deny are in sight at every size and every scroll position", async () => {
+  for (const [width, height] of [[1200, 844], [390, 844], [390, 520], [844, 390]]) {
+    await api.set({ scene: "rich" });
+    await open("models", width);
+    await page.setViewportSize({ width, height });
+    for (const y of [0, 300, 99999]) {
+      await page.evaluate(y => scrollTo(0, y), y);
+      await page.waitForTimeout(50);
+      for (const a of ["allow", "deny"]) {
+        const hit = await act(a).evaluate(b => { const r = b.getBoundingClientRect(); return b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); });
+        assert.ok(hit, `${a} at ${width} x ${height}, scrolled to ${y}`);
+      }
+    }
   }
 });

@@ -20,7 +20,7 @@ wasm-bindgen-futures = "0.4"
 web-sys = { version = "0.3", features = [
   "AbortSignal", "CssStyleDeclaration", "Document", "DomRect", "Element", "EventSource", "Headers", "HtmlDialogElement", "HtmlElement",
   "HtmlInputElement", "KeyboardEvent", "Location", "MessageEvent", "MouseEvent", "MutationObserver", "MutationObserverInit",
-  "NodeList", "Performance", "Request", "RequestCache", "RequestInit", "Response", "Window",
+  "NodeList", "Performance", "Request", "RequestCache", "RequestInit", "Response", "Selection", "Window",
 ] }
 
 [profile.release]

@@ -4,6 +4,7 @@ use dash_types::*;
 use leptos::prelude::*;
 use serde_json::json;
 use std::collections::HashMap;
+use wasm_bindgen::JsCast;
 
 #[component]
 pub fn Top() -> impl IntoView {
@@ -71,9 +72,23 @@ pub fn Top() -> impl IntoView {
                     <Banner />
                     <Notes place="start" />
                     <Notes place="stop" />
+                    // Laid over the view, so that it moves nothing.
+                    {move || app.missed.get().then(|| view! {
+                        <p class="told" role="status">
+                            <button type="button" class="sm" data-act="notice-show" on:click=move |_| show_notice()>"1 new notice"</button>
+                        </p>
+                    })}
                 </div>
             </div>
         </div>
+    }
+}
+
+fn show_notice() {
+    window().scroll_to_with_x_and_y(0.0, 0.0);
+    let button = document().query_selector("#advice button").ok().flatten();
+    if let Some(b) = button.and_then(|b| b.dyn_into::<web_sys::HtmlElement>().ok()) {
+        let _ = b.focus();
     }
 }
 
@@ -222,9 +237,9 @@ pub fn Advice() -> impl IntoView {
     let id = Memo::new(move |_| shown.get().map(|s| s.0));
     move || {
         id.get().map(|id| {
-            let model = StoredValue::new(id.clone());
+            let (model, name) = (StoredValue::new(id.clone()), id.clone());
             view! {
-                <div id="advice" class="note warn long" role="status">
+                <div id="advice" class="note warn long" role="status" data-id=name>
                     <div>
                         <p class="strong">{move || shown.get().map(|s| s.2)}</p>
                         <p class="small soft">{move || shown.get().map(|s| s.1)}</p>
