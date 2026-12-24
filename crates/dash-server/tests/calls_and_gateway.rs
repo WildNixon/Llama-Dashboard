@@ -175,7 +175,12 @@ async fn the_gateway_passes_bytes_and_marks_one_row() {
         })
         .collect()
     };
-    let before = d.calls().await.len();
+    // The setup made one call, and its row can come a moment after the lease.
+    d.until("the row of the test generation", 5, async || {
+        d.calls().await.len() == 1
+    })
+    .await;
+    let before = 1;
     let ours = gw(
         &d,
         "/gw/one/v1/chat/completions",
