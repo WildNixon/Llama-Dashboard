@@ -14,7 +14,9 @@ There is no released version yet. Until there is, GitHub builds the program each
 
 Setup asks for the folder. If it finds your old dashboard, for example in `D:\llama-dashboard`, it offers that one, and settings and history go on. Without one it offers a folder of its own for new apps. It needs no administrator.
 
-It then puts **Llama Dashboard** in the Start menu, on the desktop and in Windows' list of installed apps. The unpacked folder can go afterwards.
+It then puts **Llama Dashboard** in the Start menu, on the desktop and in Windows' list of installed apps. The unpacked folder can go afterwards, unless you installed there.
+
+Windows may ask about the unknown program once more when you first start Llama Dashboard, for the same reason.
 
 Setup never overwrites `config.json`, `models.ini`, `profiles.json` or the history. A project file that you have changed stays as it is; setup says so and puts the new one into `setup\projects`.
 
@@ -75,7 +77,9 @@ If the dashboard is already running, starting it again only opens the page.
 
 It says what it found and asks first. If the dashboard is running, setup closes it and starts it again afterwards; loaded models go on. If a project is using the card, setup asks once more, because its run would be cut short.
 
-**Go back:** start `llama-dash-setup.exe` in the dashboard's folder and choose **2**. It brings back the version before the last update. Doing it again returns to the newer one.
+Setup knows a zip only by its name and what it says about itself. Use only zips that you downloaded from the project's own page.
+
+**Go back:** start `llama-dash-setup.exe` in the dashboard's folder and choose **2**. It brings back the version before the last update. Doing it again returns to the newer one. If the older version cannot read the history as it is now, setup says so first.
 
 **Uninstall:** in Windows under **Installed apps**. The program goes; your settings, history, projects and models stay in their folders.
 

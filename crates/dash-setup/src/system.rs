@@ -238,11 +238,10 @@ mod on_windows {
     pub fn delete_later(file: &Path) -> Result<()> {
         use std::os::windows::process::CommandExt;
         const NO_WINDOW: u32 = 0x0800_0000;
-        let line = format!(
-            "/d /c \"ping -n 3 127.0.0.1 >nul & del \"{}\"\"",
-            file.display()
-        );
+        // The path comes in a variable, so that no character in it means anything to cmd.
+        let line = r#"/d /c "ping -n 3 127.0.0.1 >nul & del "%DASH_SETUP%"""#;
         let mut cmd = std::process::Command::new("cmd.exe");
+        cmd.env("DASH_SETUP", file);
         cmd.raw_arg(line).creation_flags(NO_WINDOW);
         // Not from inside the folder that may have to go.
         cmd.current_dir(std::env::temp_dir()).spawn()?;
