@@ -84,7 +84,8 @@ async fn a_night_on_a_real_server() {
     })
     .await;
 
-    let body = json!({"model": "writer", "messages": [{"role": "user", "content": "hello"}], "max_tokens": 25, "stream": true});
+    // Always the most likely word: b9524 breaks a stream off by itself when a random model's text is not valid.
+    let body = json!({"model": "writer", "temperature": 0, "messages": [{"role": "user", "content": "hello"}], "max_tokens": 25, "stream": true});
     let r = d
         .http
         .post(d.url("/gw/one/v1/chat/completions"))
@@ -104,7 +105,7 @@ async fn a_night_on_a_real_server() {
     .await;
 
     let n = d.calls().await.len();
-    let body = json!({"model": "writer", "prompt": "once", "max_tokens": 900, "stream": true, "ignore_eos": true});
+    let body = json!({"model": "writer", "prompt": "once", "max_tokens": 900, "temperature": 0, "stream": true, "ignore_eos": true});
     let mut stream = d
         .http
         .post(d.url("/gw/one/v1/completions"))
@@ -118,6 +119,21 @@ async fn a_night_on_a_real_server() {
         d.model(&a).await["stats"]["busy"] == 1
     })
     .await;
+    let m = d
+        .state_where("what the call in the slot asks for", 5, |s| {
+            let m = find(&s["models"], "id", &a);
+            let slots = m["stats"]["slots"].as_array().cloned();
+            slots
+                .unwrap_or_default()
+                .iter()
+                .any(|s| s["phase"] == "writing" && s["params"]["n_predict"] == 900)
+        })
+        .await;
+    let m = find(&m["models"], "id", &a);
+    assert!(m["stats"]["ctx_peak"].as_u64() > Some(20), "{m}");
+    assert!(m["stats"]["busy_per_decode"].as_f64() >= Some(1.0), "{m}");
+    // Only a router started with --models-memory-margin measures it.
+    assert!(m["memory"].is_null(), "{m}");
     drop(stream);
     d.until("cancelled, in one row", 10, async || {
         let calls = d.calls().await;
