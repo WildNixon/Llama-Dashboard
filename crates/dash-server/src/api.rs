@@ -3,9 +3,9 @@ use crate::{answer, gateway, guard, page};
 use axum::{
     Router,
     body::Bytes,
-    extract::{DefaultBodyLimit, Path, Query, State},
+    extract::{DefaultBodyLimit, Path, Query, Request, State},
     http::Uri,
-    middleware,
+    middleware::{self, Next},
     response::{
         IntoResponse, Response,
         sse::{Event, KeepAlive, Sse},
@@ -33,6 +33,26 @@ pub struct Shared {
 type Asked = Query<HashMap<String, String>>;
 
 pub fn router(s: Shared) -> Router {
+    // Whatever changes something. All of it goes on to its end when the client leaves.
+    let actions = Router::new()
+        .route("/api/projects/import", post(import))
+        .route("/api/server/start", post(start))
+        .route("/api/server/stop", post(stop))
+        .route("/api/models/load", post(load))
+        .route("/api/models/unload", post(unload))
+        .route("/api/models/unload-all", post(unload_all))
+        .route("/api/models/settings", post(settings))
+        .route("/api/models/rescan", post(rescan))
+        .route("/api/profile/apply", post(apply))
+        .route("/api/watched/stop", post(watched_stop))
+        .route("/api/lease", post(lease_ask))
+        .route("/api/lease/renew", post(lease_renew))
+        .route("/api/lease/release", post(lease_release))
+        .route("/api/lease/allow", post(lease_allow))
+        .route("/api/lease/deny", post(lease_deny))
+        .route("/api/bench/start", post(bench_start))
+        .route("/api/bench/cancel", post(bench_cancel))
+        .route_layer(middleware::from_fn(to_the_end));
     Router::new()
         .route("/", get(page::index))
         .route("/index.html", get(page::index))
@@ -44,21 +64,7 @@ pub fn router(s: Shared) -> Router {
         .route("/api/profile/ready", get(ready))
         .route("/api/calls", get(calls))
         .route("/api/projects", get(projects))
-        .route("/api/projects/import", post(import))
-        .route("/api/server/start", post(start))
-        .route("/api/server/stop", post(stop))
-        .route("/api/models/load", post(load))
-        .route("/api/models/unload", post(unload))
-        .route("/api/models/unload-all", post(unload_all))
-        .route("/api/models/settings", post(settings))
-        .route("/api/models/rescan", post(rescan))
-        .route("/api/profile/apply", post(apply))
-        .route("/api/watched/stop", post(watched_stop))
-        .route("/api/lease", get(lease_get).post(lease_ask))
-        .route("/api/lease/renew", post(lease_renew))
-        .route("/api/lease/release", post(lease_release))
-        .route("/api/lease/allow", post(lease_allow))
-        .route("/api/lease/deny", post(lease_deny))
+        .route("/api/lease", get(lease_get))
         .route("/api/runs", get(runs))
         .route("/api/runs/compare", get(compare))
         .route("/api/runs/{id}", get(run))
@@ -68,16 +74,27 @@ pub fn router(s: Shared) -> Router {
         .route("/api/fit", post(fit))
         .route("/api/probe", post(probe))
         .route("/api/bench", get(bench))
-        .route("/api/bench/start", post(bench_start))
-        .route("/api/bench/cancel", post(bench_cancel))
         .route(
             "/gw/{project}/v1/{*rest}",
             any(gateway::forward).layer(DefaultBodyLimit::disable()),
         )
+        .merge(actions)
         .fallback(other)
         .method_not_allowed_fallback(other)
         .layer(middleware::from_fn_with_state(s.clone(), guard::guard))
         .with_state(s)
+}
+
+/// The web server drops a request when its client goes away, at whatever point it is. An action cut short there would
+/// leave its end undone, for example a lease that nobody ends. So it runs on a task of its own, and the request only
+/// waits for it. A probe and an estimate change nothing, and rightly end with their request.
+async fn to_the_end(req: Request, next: Next) -> Response {
+    match tokio::spawn(next.run(req)).await {
+        Ok(r) => r,
+        // Answered where every fault in a request is.
+        Err(e) if e.is_panic() => std::panic::resume_unwind(e.into_panic()),
+        Err(_) => answer::error(503, "The dashboard is closing."),
+    }
 }
 
 async fn other(uri: Uri) -> Response {
