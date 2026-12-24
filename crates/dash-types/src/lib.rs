@@ -255,12 +255,15 @@ data! {
     }
     pub struct ProfileState {
         pub names: Vec<ProfileName>, pub active: Option<String>, pub applying: Option<String>,
+        /// Whose profile `active` and `applying` are: two projects may use one name.
+        pub active_project: Option<String>, pub applying_project: Option<String>,
         pub check: Option<Readiness>,                                      // all (old)
     }
     pub struct ProfileName { pub name: String, pub description: String, pub models: Vec<String>, pub project: String }
     /// GET /api/profile/ready (old), plus `test` in each model.
     pub struct Readiness {
-        pub profile: Option<String>, pub ready: bool, pub problems: Vec<String>, pub warnings: Vec<String>,
+        /// `project` is the project's id. None when no profile was found.
+        pub profile: Option<String>, pub project: Option<String>, pub ready: bool, pub problems: Vec<String>, pub warnings: Vec<String>,
         pub models: Vec<ReadyModel>, pub time: String, pub server: Option<ReadyServer>, pub gpu: Option<ReadyGpu>,
     }
     pub struct ReadyServer { pub url: String, pub pid: Option<u32>, pub phase: Phase, pub pid_is_listener: bool }
@@ -282,6 +285,8 @@ data! {
         pub blocked_by: Vec<String>, pub profiles: Vec<Profile>,
         /// Set when the file could not be used; the other fields are then best effort.
         pub error: Option<String>,
+        /// Keys in the file that mean nothing. The project works without them.
+        pub warnings: Vec<String>,
     }
     pub struct Profile {
         pub name: String, pub description: String, pub models: Vec<ProfileModel>, pub load_timeout_s: u64,
@@ -378,6 +383,8 @@ data! {
         pub step: String, pub done: u32, pub total: u32, pub results: Vec<BenchResult>,
         /// Plain-language advice. "Keep the current settings" is a normal answer.
         pub advice: String, pub recommended: Option<BenchChange>, pub error: Option<String>,
+        /// With `recommended`: the text to paste into the project's file, and where it goes.
+        pub keep: Option<String>, pub keep_where: Option<String>,
     }
     pub struct BenchChange { pub setting: String, pub value: String }
     pub struct BenchResult {
@@ -398,7 +405,10 @@ pub struct Reply {
     pub ok: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
-    /// Set with HTTP 409: the same request with `"confirm": true` will go ahead. `error` names who is disturbed.
+    /// Set with HTTP 409: the same request with `"confirm": "<holder>"` will go ahead. `error` names who is disturbed.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub needs_confirm: bool,
+    /// Set with `needs_confirm`: the id of the lease that `error` names.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub holder: Option<String>,
 }

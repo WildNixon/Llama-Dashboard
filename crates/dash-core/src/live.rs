@@ -72,7 +72,8 @@ pub struct Live {
     pub restarts: u32,
     pub cmd: Vec<String>,
     pub active: Option<Active>,
-    pub applying: Option<String>,
+    /// The project and the name of the profile being set up.
+    pub applying: Option<(String, String)>,
     pub last_check: Option<Readiness>,
     pub tests: BTreeMap<String, TestGen>,
     /// Unload accepted, not finished: model to the time after which we stop saying so.
@@ -357,7 +358,9 @@ impl Live {
             profile: ProfileState {
                 names: names.collect(),
                 active: self.active().map(|a| a.name.clone()),
-                applying: self.applying.clone(),
+                active_project: self.active().map(|a| a.project.clone()),
+                applying: self.applying.as_ref().map(|a| a.1.clone()),
+                applying_project: self.applying.as_ref().map(|a| a.0.clone()),
                 check: self.last_check.clone(),
             },
             calls: self

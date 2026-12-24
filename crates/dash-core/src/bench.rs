@@ -420,8 +420,12 @@ impl App {
     }
 
     async fn put_back(&self, b: &Before) -> Act {
-        // Cancelled before anything changed.
-        if b.running && b.pid.is_some() && self.live().pid == b.pid {
+        // Cancelled before anything changed. A server that is being stopped keeps its pid until it is gone.
+        let untouched = {
+            let l = self.live();
+            l.phase == Phase::Running && l.pid == b.pid
+        };
+        if b.running && b.pid.is_some() && untouched {
             return Ok(());
         }
         self.stop_server(CHANGE_LIMIT).await?;

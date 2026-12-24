@@ -93,7 +93,10 @@ impl App {
     /// Runs inside the supervisor's queue. Uses the running server as it is when nothing about it would change.
     pub(crate) async fn set_up(&self, plan: &Plan) -> Act<Done> {
         let begun = util::now();
-        let name = &plan.target.profile.name;
+        let whose = (
+            plan.target.project.clone(),
+            plan.target.profile.name.clone(),
+        );
         let ids: Vec<&str> = plan
             .target
             .profile
@@ -101,7 +104,7 @@ impl App {
             .iter()
             .map(|m| m.id.as_str())
             .collect();
-        self.live().applying = Some(name.clone());
+        self.live().applying = Some(whose);
         let r = self.set_up_inner(plan, &ids).await;
         self.live().applying = None;
         let (check, restarted) = r?;
@@ -335,6 +338,7 @@ impl App {
             }
         };
         r.profile = Some(t.profile.name.clone());
+        r.project = Some(t.project.clone());
         let plan = match self.plan(&t) {
             Ok(p) => p,
             Err(e) => {
