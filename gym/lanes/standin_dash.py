@@ -603,7 +603,7 @@ class Dash:
 
     def public(self, x):
         q = [y for y in self.leases if y["status"] in ("queued", "needs_allow")]
-        d = {k: v for k, v in x.items() if k not in ("allowed", "renewed", "name")}
+        d = {k: v for k, v in x.items() if k not in ("allowed", "renewed", "name", "held")}
         d["place"] = q.index(x) + 1 if x in q else None
         return d
 
@@ -612,6 +612,8 @@ class Dash:
         hit = self.resolve(str(name), pid)
         if isinstance(hit, str):
             return {"ok": False, "error": hit}
+        if (b.get("ttl_s") or 600) > 86400:
+            return {"ok": False, "error": "ttl_s is at most 86400."}
         with self.mu:
             for y in self.leases:
                 if y["status"] not in OVER and not y["implicit"] and (y["project"], y["profile"]) == (pid, name):
@@ -653,7 +655,7 @@ class Dash:
                 if isinstance(hit, str):
                     self.end_lease(x, "failed", hit)
                     continue
-                if not hit[0]["allow_unattended"] and not x["allowed"]:
+                if (not hit[0]["allow_unattended"] or x.get("held")) and not x["allowed"]:
                     x["status"] = "needs_allow"
                     if "allow_blocks" in BUGS:
                         break
@@ -1264,6 +1266,11 @@ def serve(D):
                 if c:
                     return c
                 h = D.holder()
+                if p == "/api/server/stop" and "stop_forgets" not in BUGS:
+                    with D.mu:
+                        for x in D.leases:
+                            if x["status"] == "queued" or (x["status"] == "needs_allow" and not x["allowed"]):
+                                x.update(held=True, status="needs_allow")
                 if h and p == "/api/server/stop":
                     D.take("The user pressed Stop.")
                     if "restart_after_stop" in BUGS:
@@ -1271,6 +1278,9 @@ def serve(D):
                 elif h and not h["implicit"] and p != "/api/models/settings":
                     D.take("The user changed the loaded models.")
             if p == "/api/server/start":
+                for x in D.leases:
+                    if x.pop("held", None) and x["status"] == "needs_allow":
+                        x["status"] = "queued"
                 return 200, D.start()
             if p == "/api/server/stop":
                 return 200, D.stop()

@@ -105,7 +105,8 @@ const VIEWS = ['overview', 'models', 'performance', 'projects', 'tools', 'log'];
     // Give the page a State of our own (and a live history), fresh at every read, in place of the program's.
     async plant(state, live) {
       await K.unplant();
-      const now = () => ({...state, time: Date.now() / 1000});
+      K.planted = state;  // change this to change what the page is told, without letting it reach the program in between
+      const now = () => ({...K.planted, time: Date.now() / 1000});
       await page.route('**/api/state*', r => r.fulfill({json: now()}));
       await page.route('**/api/events*', r => r.fulfill({contentType: 'text/event-stream', body: 'retry: 500\nevent: state\ndata: ' + JSON.stringify(now()) + '\n\n'}));
       if (live) await page.route('**/api/history*', r => r.request().url().includes('metric=') ? r.continue() : r.fulfill({json: {...live, now: Date.now() / 1000}}));

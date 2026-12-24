@@ -21,7 +21,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dash_rig as R  # noqa: E402
 from dash_rig import MIB, Miss, toml_project, wait, words  # noqa: E402
 
-LANE, TITLE, GRADER_VERSION = "G6", "The new page: every action, phone and keyboard, charts", "g6-v7"
+LANE, TITLE, GRADER_VERSION = "G6", "The new page: every action, phone and keyboard, charts", "g6-v8"
 LONG = "Qwen2.5-VL-3B-Instruct-with-a-rather-long-name-Q4_K_M"
 VIEWS = ("overview", "models", "performance", "projects", "tools", "log")
 m = lambda i, ctx=1024, slots=1, **k: dict({"id": i, "ctx": ctx, "slots": slots}, **k)  # noqa: E731
@@ -493,10 +493,14 @@ def design(run):
         b.field("model-search", "find|search", "")
     with run.unit("G6-FIT-PANEL"):
         before = w.read("models.ini")
+        # Say which of the 1000 MiB in use are our models', or nobody could tell what the others take.
+        gpu["memory"] = {str(w.model(i)["port"]): [mib, 0.0] for i, mib in (("alpha", 528.0), ("gamma-vl", 228.0))}
+        w.set_gpu(gpu)
+        wait(lambda: w.model("alpha")["vram_dedicated_mib"] == 528.0, 8, "the model's own card memory is read")
         b.click("settings-open", "alpha")
         says = lambda ctx, slots: (b.field("ctx", "context|ctx", ctx), b.field("slots", "slot|parallel", slots))  # noqa: E731
         no, yes = r"(does not|doesn.t|will not|won.t) fit|too (big|large)|spill|short", r"\bfits?\b"
-        # 300 MiB of file + context / 32 + 100, on a card with 9240 MiB free
+        # 300 MiB of file + context / 32 + 100, on a card of 10240 MiB with about 9500 for this model
         for ctx, slots, good in ((4096, 1, True), (65536, 8, False), (65536, 1, True), (131072, 4, False), (8192, 2, True)):
             says(ctx, slots)
             need = 300 + ctx * slots / 32 + 100
@@ -553,9 +557,7 @@ def design(run):
         b.field("log-search", "find|search", "")
         s["log"] = ["planted line %d" % i for i in range(118)]
         grow = lambda n: b.js("more lines", """
-            await page.unroute('**/api/state*'); await page.unroute('**/api/events*'); const now = () => ({...arg, time: Date.now() / 1000});
-            await page.route('**/api/state*', r => r.fulfill({json: now()}));
-            await page.route('**/api/events*', r => r.fulfill({contentType: 'text/event-stream', body: 'retry: 500\\nevent: state\\ndata: ' + JSON.stringify(now()) + '\\n\\n'})); await page.waitForTimeout(4500);
+            K.planted = arg; await page.waitForTimeout(4500);
             return page.evaluate(() => { const last = [...document.querySelectorAll('*')].filter(e => e.scrollHeight > e.clientHeight + 40 && e.clientHeight > 60 && /auto|scroll/.test(getComputedStyle(e).overflowY) && /planted line/.test(e.textContent)).pop();
                 return last ? Math.round(last.scrollHeight - last.scrollTop - last.clientHeight) : 'no scrolling box with the log'; })""", dict(s, log=s["log"][n:] + ["planted line %d" % (118 + i) for i in range(n)]))  # noqa: E731
         run.check("Follow is on: pixels left under the newest line", "le", 40, grow(3))
