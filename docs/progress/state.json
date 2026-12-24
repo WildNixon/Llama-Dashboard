@@ -1,5 +1,5 @@
 {
- "updated": "2026-12-24T03:36:58+00:00",
+ "updated": "2026-12-24T04:04:49+00:00",
  "now": {
   "headline": "Llama Dashboard: no shift planned yet.",
   "position": "The state was just started; the manager writes the first shift plan.",
@@ -180,7 +180,21 @@
   "days": []
  },
  "checkpoints": [],
- "failures": [],
+ "failures": [
+  {
+   "id": "F001",
+   "at": "2026-12-24",
+   "lane": "G8",
+   "run_id": null,
+   "verdict": null,
+   "what": "dash-lab refuses 4 of 7 compressed models against a default-settings CPU llama-server (differences up to 0.12, limit 0.05)",
+   "plan": "the lab starts its own reference server with full-precision settings; the limit stays",
+   "owner": "TMP-05",
+   "status": "planned",
+   "from": "R28",
+   "shift": "start"
+  }
+ ],
  "notes": [],
  "research_review": [],
  "usage": {

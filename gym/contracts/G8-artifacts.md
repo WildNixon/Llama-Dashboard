@@ -19,3 +19,7 @@ leaves `target/release/llama-dash` and `target/release/fake-llama-server`. The l
 ## A unit
 
 One behaviour named above, driven once with inputs the grader chose. The grader decides the inputs; the builder does not see them before the counted run.
+
+## Amendment 1, 2026-12-24 (no counted data exists)
+
+llama.cpp on a processor rounds compressed models' working values to 8 bits, so its own answers move with small changes of settings. A reference for a compressed (quantized) model comes from a llama-server started with `-ctk f32 -ctv f32 -fa off`. An uncompressed model needs no flags. The tolerance is 0.05 in log-probability for both. `dash-lab reference --engine EXE --model FILE --tokens ... --out REF.json` starts such a server itself and stops it afterwards.
