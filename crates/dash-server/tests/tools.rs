@@ -16,7 +16,9 @@ async fn estimates_do_not_pile_up() {
     };
     let begun = Instant::now();
     let asked = (1..=12u64).map(|i| async move {
-        tokio::time::sleep(Duration::from_millis(i * 15)).await;
+        // The last one comes clearly last: a timer on Windows ticks only every 15 ms or so.
+        let at = if i == 12 { 300 } else { i * 15 };
+        tokio::time::sleep(Duration::from_millis(at)).await;
         ask(A, i * 1024).await.1
     });
     let answers = join_all(asked).await;
