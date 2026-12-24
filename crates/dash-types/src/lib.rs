@@ -24,6 +24,8 @@ words! {
         /// The process is alive but did not answer the last reading. Never shown as idle.
         NotAnswering,
     }
+    /// What a slot is doing.
+    pub enum SlotPhase { #[default] Idle, Reading, Writing }
     pub enum CallStatus {
         #[default] Ok,
         /// Refused before any work, for example a prompt larger than the context.
@@ -77,6 +79,8 @@ pub struct Call {
     /// Why it was not `ok`, in plain words plus the server's own text.
     pub reason: Option<String>,
     pub reused_tokens: u64,
+    /// `reused_tokens`, or null where that is not known. Filled in by `with_cached`.
+    pub cached_tokens: Option<u64>,
     pub n_ctx: Option<u64>,
     /// First-token time in ms. Exact through the gateway; otherwise prompt time, without waiting time.
     pub ttft_ms: Option<f64>,
@@ -112,6 +116,7 @@ impl Default for Call {
             status: CallStatus::default(),
             reason: None,
             reused_tokens: 0,
+            cached_tokens: None,
             n_ctx: None,
             ttft_ms: None,
             ttft_exact: false,
@@ -121,6 +126,15 @@ impl Default for Call {
             caught_up: false,
             tokens_known: true,
         }
+    }
+}
+
+impl Call {
+    /// Sets `cached_tokens`. The server's counters do not tell what each call reused.
+    pub fn with_cached(mut self) -> Self {
+        let known = self.tokens_known && self.source != CallSource::Counter;
+        self.cached_tokens = known.then_some(self.reused_tokens);
+        self
     }
 }
 
@@ -147,6 +161,8 @@ data! {
         /// False when the log reader is behind or its format is unknown, so calls come from counters.
         pub calls_exact: bool,
         pub notices: Vec<String>,
+        /// The last 60 things the dashboard did, oldest first: local "HH:MM:SS", and what.
+        pub events: Vec<(String, String)>,
     }
     pub struct Server {
         pub phase: Phase, pub pid: Option<u32>, pub port: u16, pub responsive: Option<bool>,
@@ -169,6 +185,19 @@ data! {
         pub pid: Option<u32>,
         pub vram_dedicated_mib: Option<f64>, pub vram_shared_mib: Option<f64>,
         pub speed: Option<SpeedLimit>,
+        /// What the router measured. Only on builds that do, and only when started with `--models-memory-margin`.
+        pub memory: Option<ModelMemory>,
+    }
+    /// Graphics memory by the router's own measurement.
+    pub struct ModelMemory {
+        /// The router's word, for example `measured`.
+        pub status: String,
+        /// What the loaded model takes on the card.
+        pub loaded_mib: Option<f64>,
+        /// Model and working memory, whatever the context.
+        pub fixed_mib: Option<f64>,
+        /// What each token of context adds.
+        pub mib_per_token: Option<f64>,
     }
     pub struct Stats {
         pub slots: Vec<Slot>, pub slots_ok: bool, pub tps_live: f64, pub busy: u32,
@@ -177,6 +206,21 @@ data! {
         pub prompt_tps_avg: f64, pub tokens_out: u64, pub tokens_in: u64, pub deferred: u32,
         /// Unix seconds of the last successful reading. Values are kept, not zeroed, when a reading fails.
         pub read_at: f64,
+        pub waits: Waits,
+        /// Most tokens one slot has held since the model was loaded.
+        pub ctx_peak: u64,
+        /// Slots at work in each decode, on average.
+        pub busy_per_decode: f64,
+        /// Since the model was loaded. From the calls seen, on builds that do not count these.
+        pub drafted: u64, pub draft_accepted: u64,
+    }
+    /// Queueing for a slot in the last 5 minutes, in seconds.
+    pub struct Waits {
+        /// Queues that are over.
+        pub count: u32,
+        pub longest: f64,
+        /// How long there has been a queue now, else null.
+        pub now: Option<f64>,
     }
     pub struct Slot {
         pub id: i64, pub busy: bool, pub task: Option<i64>, pub n_ctx: u64, pub ctx_used: u64,
@@ -185,6 +229,16 @@ data! {
         pub prompt_total: u64, pub prompt_done: u64,
         /// 0 to 1 while reading, when known.
         pub prompt_progress: Option<f64>,
+        pub phase: SlotPhase,
+        /// Prompt tokens that the call in the slot reused.
+        pub cached: u64,
+        /// Null when idle.
+        pub params: Option<SlotParams>,
+    }
+    /// The call's own settings, as far as the server tells them.
+    pub struct SlotParams {
+        pub temperature: Option<f64>, pub top_k: Option<i64>, pub top_p: Option<f64>, pub min_p: Option<f64>,
+        pub repeat_penalty: Option<f64>, pub n_predict: Option<i64>,
     }
     /// Measured speed against the most the card's memory could allow.
     pub struct SpeedLimit { pub limit_tps: f64, pub last_tps: f64, pub percent: f64 }
@@ -284,7 +338,15 @@ data! {
     /// One chart line. `t` is unix seconds; a null `v` is a gap and must be drawn as one.
     pub struct Series { pub name: String, pub model: Option<String>, pub unit: String, pub points: Vec<Point> }
     pub struct Point { pub t: f64, pub v: Option<f64> }
-    /// GET /api/history
+    /// GET /api/history without `metric`: the last `seconds` of each loaded model.
+    pub struct LiveHistory { pub ok: bool, pub now: f64, pub seconds: u32, pub models: BTreeMap<String, LiveModel> }
+    /// One entry for each reading in every list, oldest first.
+    pub struct LiveModel {
+        pub t: Vec<f64>, pub tps: Vec<f64>, pub queued: Vec<u32>,
+        /// One list for each slot: 0 idle, 1 reading, 2 writing.
+        pub slots: Vec<Vec<u8>>,
+    }
+    /// GET /api/history with `metric`
     pub struct History { pub ok: bool, pub from: f64, pub to: f64, pub bucket_s: f64, pub series: Vec<Series> }
     /// GET /api/runs/compare
     pub struct Compare { pub ok: bool, pub a: Run, pub b: Run, pub rows: Vec<CompareRow>, pub notes: Vec<String> }

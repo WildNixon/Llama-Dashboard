@@ -475,7 +475,7 @@ async fn compare(State(s): State<Shared>, q: Asked) -> Response {
 
 async fn history(State(s): State<Shared>, q: Asked) -> Response {
     let Some(metric) = asked_text(&q, "metric") else {
-        return answer::error(400, "metric is required");
+        return answer::json(&s.app.live_history());
     };
     let to = read!(asked(&q, "to", util::now()));
     let h = HistoryQuery {
