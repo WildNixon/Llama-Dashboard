@@ -12,7 +12,7 @@
  "unit_of_inference": "one named behaviour, driven with inputs the grader chose; it holds when every one of its checks holds. Checks are never averaged",
  "statistic": "units that hold; the headline (percent of units that hold) is only for the chart",
  "min_n": {
-  "units": 13
+  "units": 14
  },
  "bars": [
   {
@@ -23,6 +23,12 @@
   }
  ],
  "units": [
+  {
+   "id": "G6-POLICY",
+   "req": "PAGE-01",
+   "what": "the page is served under the Content-Security-Policy of docs/API.md, and nothing on it is blocked or fails in any view",
+   "p": "P0"
+  },
   {
    "id": "G6-SERVER",
    "req": "PAGE-01",
@@ -150,12 +156,22 @@
  ],
  "contract": {
   "path": "gym/contracts/G6-artifacts.md",
-  "sha256": "8aeace92e509ed3c8cebd77db505a69e27188edc5cf104520e73e5431360ef54"
+  "sha256": "7dffae167b2da07aae1508af8053ff9fde283c415fe16c51c9ed8d3a10844269"
  },
  "constants_pinned_in_code": [
   "PHONE = 390 px",
   "contrast 4.5 to 1, 0.05 let through for rounding",
   "speed limit within 8 percent (GB or GiB)"
  ],
- "amendments": []
+ "amendments": [
+  {
+   "id": "A1",
+   "at": "2026-12-24T04:32:19+00:00",
+   "by": "independent grader session",
+   "before_data": "gym/series/G6.json held no point: no counted data existed",
+   "reason": "the contract's amendment 1, and the Content-Security-Policy in docs/API.md",
+   "what": "contract pinned again; unit G6-POLICY added; a profile's data-id is project/profile and nothing else; min_n is 14; grader g6-v2. No bar moved",
+   "contract_sha256_before": "8aeace92e509ed3c8cebd77db505a69e27188edc5cf104520e73e5431360ef54"
+  }
+ ]
 }

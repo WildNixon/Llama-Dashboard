@@ -16,7 +16,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 BUGS = set(x for x in os.environ.get("STANDIN_BUG", "").split(",") if x)
 DEFAULTS = {"build": "b9524", "load_ms": 200, "prompt_tps": 5000, "gen_tps": 200, "fail_load": [], "hang_load": [], "die_load": [],
-            "no_output": [], "slow_start_ms": 0, "slots_block": None, "crash_after_calls": 0}
+            "no_output": [], "slow_start_ms": 0, "slots_block": None, "crash_after_calls": 0, "draft_accept": 0}
 
 
 def conf():
@@ -46,11 +46,13 @@ class H(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
 
-    def send(self, code, obj, task=None, ctype="application/json"):
+    def send(self, code, obj, task=None, ctype="application/json", extra=None):
         b = obj if isinstance(obj, bytes) else json.dumps(obj).encode()
         self.send_response(code)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(b)))
+        for k, v in (extra or {}).items():
+            self.send_header(k, v)
         if task is not None:
             self.send_header("X-Fake-Task", str(task))
         self.end_headers()
@@ -119,7 +121,8 @@ def single(argv):
     ready = [False]
 
     def note(task, status, prompt, reused, out, t0):
-        row = {"model": mid, "task": task, "status": status, "prompt": prompt, "reused": reused, "out": out, "started": t0, "ended": time.time()}
+        share = conf()["draft_accept"]
+        row = {"draft": out if share else 0, "draft_accepted": int(out * share) if share else 0, "model": mid, "task": task, "status": status, "prompt": prompt, "reused": reused, "out": out, "started": t0, "ended": time.time()}
         with open(os.environ["FAKE_LLAMA_LEDGER"], "a") as fh:
             fh.write(json.dumps(row) + "\n")
 

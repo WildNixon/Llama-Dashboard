@@ -12,7 +12,7 @@
  "unit_of_inference": "one named behaviour, driven with inputs the grader chose; it holds when every one of its checks holds. Checks are never averaged",
  "statistic": "units that hold; the headline (percent of units that hold) is only for the chart",
  "min_n": {
-  "units": 20
+  "units": 21
  },
  "bars": [
   {
@@ -20,6 +20,11 @@
    "what": "every registered P0 unit holds",
    "kind": "ship",
    "threshold": 100
+  },
+  {
+   "id": "b2",
+   "what": "every registered P1 unit holds",
+   "kind": "MARGINAL when only this one is missed"
   }
  ],
  "units": [
@@ -84,6 +89,12 @@
    "p": "P0"
   },
   {
+   "id": "G7-DRAFT",
+   "req": "DIAG-06",
+   "what": "drafted and accepted tokens of each call equal the ledger's on both builds, and are null without drafting",
+   "p": "P1"
+  },
+  {
    "id": "G7-BENCH-KEEP",
    "req": "DIAG-03",
    "what": "default tests where nothing is better: each change alone, no recommendation, advice to keep the settings; the setup is back and no file changed",
@@ -146,9 +157,15 @@
  ],
  "live_controls": [
   "entropy-in-nats",
-  "one-byte-more"
+  "one-byte-more",
+  "accepted-for-drafted"
  ],
  "controls": [
+  {
+   "name": "accepted-for-drafted",
+   "expect": "drafted and accepted tokens exchanged must not match the ledger",
+   "void_if": "it holds, or did not run though no unit failed"
+  },
   {
    "name": "entropy-in-nats",
    "expect": "the same entropy in nats must not pass for bits",
@@ -180,17 +197,27 @@
   "SATURATED": "never used: a yes-or-no behaviour has no scale to be pinned on"
  },
  "not_covered": [
-  "DIAG-06 (P1), draft acceptance: docs/FAKE_LLAMA.md gives the fake no way to draft, so nothing can drive it. See GRADER-QUESTIONS.md.",
+  "A recommendation because a change removes a spill.",
   "Gateway bytes are compared with ids and numbers masked, because times differ between two calls; the text is compared unmasked.",
   "Whether advice is wise on a real card (M9, PC-06)."
  ],
  "contract": {
   "path": "gym/contracts/G7-artifacts.md",
-  "sha256": "0bf1dd2c959d4a27f3401b26d46261f99dfebd76e37c297a41e04505b8052677"
+  "sha256": "d02c0c2cace01d6f7432ae458462b2cf758a2741ec456323c106c1326463b253"
  },
  "constants_pinned_in_code": [
   "entropy within 0.01 bit",
   "first-token time within 250 ms"
  ],
- "amendments": []
+ "amendments": [
+  {
+   "id": "A1",
+   "at": "2026-12-24T04:32:19+00:00",
+   "by": "independent grader session",
+   "before_data": "gym/series/G7.json held no point: no counted data existed",
+   "reason": "the contract's amendment 1: draft_accept makes DIAG-06 testable",
+   "what": "contract pinned again; P1 unit G7-DRAFT and its control added; min_n is 21; the crash inside a speed test is a SIGKILL of the router; grader g7-v2. No bar moved",
+   "contract_sha256_before": "0bf1dd2c959d4a27f3401b26d46261f99dfebd76e37c297a41e04505b8052677"
+  }
+ ]
 }

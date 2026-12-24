@@ -188,8 +188,18 @@
  ],
  "contract": {
   "path": "gym/contracts/G1-artifacts.md",
-  "sha256": "9b5bc21bf85efa9a0d49a7794c0deb159e19a36aa697294c53a3012eaaecb2c0"
+  "sha256": "60e77edcdfd811e1779cf5b8a4a25a749fa6c6707ce6a5537e541ad448242b2e"
  },
  "constants_pinned_in_code": [],
- "amendments": []
+ "amendments": [
+  {
+   "id": "A1",
+   "at": "2026-12-24T04:32:19+00:00",
+   "by": "independent grader session",
+   "before_data": "gym/series/G1.json held no point: no counted data existed",
+   "reason": "the contract's amendment 1 and ANSWERS.md, 5: the page is built first; the ledger's prompt is the new tokens",
+   "what": "contract pinned again; the build runs crates/dash-ui/build.sh first; the ledger's prompt must be the new tokens; draft lines are among the log shapes; crash_after_calls is tried on a fresh router; b9524's own 'default' entry is let through; grader g1-v3. No bar moved",
+   "contract_sha256_before": "9b5bc21bf85efa9a0d49a7794c0deb159e19a36aa697294c53a3012eaaecb2c0"
+  }
+ ]
 }

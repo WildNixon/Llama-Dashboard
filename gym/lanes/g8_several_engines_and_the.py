@@ -19,7 +19,7 @@ import g3_true_numbers as G3  # noqa: E402
 import tiny_gguf as T  # noqa: E402
 from dash_rig import Miss, toml_project, wait, words  # noqa: E402
 
-LANE, TITLE, GRADER_VERSION = "G8", "Several engines side by side, and the lab", "g8-v2"
+LANE, TITLE, GRADER_VERSION = "G8", "Several engines side by side, and the lab", "g8-v3"
 PAIR = [{"id": "alpha", "role": "one", "ctx": G3.CTX, "slots": 1}, {"id": "beta", "role": "many", "ctx": G3.CTX, "slots": 4}]
 
 
@@ -122,7 +122,7 @@ def real(build):
             run.need("a prompt over the context", "eq", 400, g.status)
             want.append([0, 0, 0, "rejected"])
             rows = G3.rows_settle(w, len(want), 10)
-            got = [[0 if r["status"] == "rejected" else r["prompt_tokens"], r["reused_tokens"], r["out_tokens"], r["status"]] for r in rows]
+            got = [[r["prompt_tokens"], r["reused_tokens"], r["out_tokens"], r["status"]] for r in rows]
             run.check("new, reused, output and status of each call, against the server's own timings", "eq", want, got)
             run.check("reuse was exercised", "ge", 20, max(x[1] for x in want))
     return go

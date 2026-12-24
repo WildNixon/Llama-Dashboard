@@ -605,19 +605,32 @@ def newest_source(root):
     return newest
 
 
+PAGE_BUILD = "crates/dash-ui/build.sh"
+
+
+def full_build(tree, log_dir, name="build", tool=None):
+    """The page first, since the program embeds it, then the workspace. Returns (exit code, output).
+    tool: a wasm-bindgen that is already there; build.sh takes it only if it is the right version."""
+    if os.path.isfile(os.path.join(tree, PAGE_BUILD)):
+        rc, out = run_command(["bash", PAGE_BUILD], tree, os.path.join(log_dir, name + "-page.log"), 1800, dict(os.environ, WASM_BINDGEN=tool) if tool and os.path.isfile(tool) else None)
+        if rc != 0:
+            return rc, "bash %s: %s" % (PAGE_BUILD, out)
+    return run_command(["cargo", "build", "--release", "--workspace"], tree, os.path.join(log_dir, name + ".log"), 1800)
+
+
 def build(root, run_dir):
-    """The contract's command, unless both programs are newer than every source. Returns (Bins or None, facts)."""
+    """The contract's commands, unless both programs are newer than every source. Returns (Bins or None, facts)."""
     rel = os.path.join(root, "target", "release")
     dash, fake = os.path.join(rel, "llama-dash"), os.path.join(rel, "fake-llama-server")
-    facts = {"stand_in": False, "command": "cargo build --release --workspace"}
+    facts = {"stand_in": False, "command": "bash %s; cargo build --release --workspace" % PAGE_BUILD}
     if all(os.path.isfile(p) for p in (dash, fake)) and min(os.path.getmtime(dash), os.path.getmtime(fake)) > newest_source(root):
         facts["build"] = "used the programs that were there: they are newer than every source"
     else:
-        rc, out = run_command(["cargo", "build", "--release", "--workspace"], root, os.path.join(run_dir, "build.log"), 1800)
+        rc, out = full_build(root, run_dir)
         facts["build"] = "exit %s" % rc
         missing = [p for p in (dash, fake) if not os.path.isfile(p)]
         if rc != 0 or missing:
-            facts["build_error"] = "the contract's command gave exit %s%s: %s" % (rc, ", and no " + " or ".join(missing) if missing else "", out[-600:])
+            facts["build_error"] = "the contract's build gave exit %s%s: %s" % (rc, ", and no " + " or ".join(missing) if missing else "", out[-600:])
             return None, facts
     for name, p in (("dash_sha256", dash), ("fake_sha256", fake)):
         with open(p, "rb") as fh:

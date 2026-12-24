@@ -62,6 +62,7 @@ const VIEWS = ['now', 'projects', 'calls', 'history', 'tools'];
   const net = [], errors = [];
   page.on('dialog', d => d.accept());
   page.on('pageerror', e => errors.push(String(e).slice(0, 300)));
+  page.on('console', m => { if (m.type() === 'error') errors.push(m.text().slice(0, 300)); });
   page.on('response', async r => { const u = r.url(); if (u.includes('/api/') && !u.includes('/api/events') && !u.includes('/api/state')) { let body = ''; try { body = (await r.text()).slice(0, 20000); } catch (e) { /* gone */ } net.push({method: r.request().method(), url: u.replace(/^https?:\/\/[^/]+/, ''), status: r.status(), body, sent: r.request().postData()}); } });
   await page.addInitScript(inPage);
   const K = {net, errors, page, context, view: null,
@@ -99,7 +100,7 @@ const VIEWS = ['now', 'projects', 'calls', 'history', 'tools'];
       } else await e.fill(String(value));
       return true;
     },
-    async tabTo(test, arg, max = 200) { for (let i = 0; i < max; i++) { await page.keyboard.press('Tab'); if (await page.evaluate(([t, a]) => { const e = document.activeElement; return e && new Function('e', 'a', 'return ' + t)(e, a); }, [test, arg])) return true; } return false; }};
+    async tabTo(test, arg, max = 200) { for (let i = 0; i < max; i++) { await page.keyboard.press('Tab'); if (await page.evaluate(`((e, a) => !!e && !!(${test}))(document.activeElement, ${JSON.stringify(arg === undefined ? null : arg)})`)) return true; } return false; }};
   console.log(JSON.stringify({value: 'ready'}));
   let queue = Promise.resolve();
   require('readline').createInterface({input: process.stdin}).on('line', line => {

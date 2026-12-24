@@ -17,7 +17,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dash_rig as R  # noqa: E402
 from dash_rig import MIB, together, toml_project, wait  # noqa: E402
 
-LANE, TITLE, GRADER_VERSION = "G4", "Projects, leases and fit", "g4-v1"
+LANE, TITLE, GRADER_VERSION = "G4", "Projects, leases and fit", "g4-v2"
 OVER = ("released", "expired", "failed", "refused")
 m = lambda i, ctx=1024, slots=1, **k: dict({"id": i, "ctx": ctx, "slots": slots}, **k)  # noqa: E731
 FREE = {"allow_unattended": True}
@@ -62,6 +62,8 @@ def projects(run):
         wait(lambda: {"aaa", "bbb"} <= set(listed()), 5, "both projects are listed")
         r = w.api("/api/profile/apply", {"name": "shared"})
         run.check("a bare name in two projects is refused, and lists both", "eq", [False, True, True], [r["ok"], "aaa/shared" in r["error"], "bbb/shared" in r["error"]])
+        o = w.fetch("/api/profile/ready?name=shared")
+        run.check("so does /api/profile/ready", "eq", [False, True, True], [o["ready"], any("aaa/shared" in p for p in o["problems"]), any("bbb/shared" in p for p in o["problems"])])
         r = w.api("/api/profile/apply", {"name": "bbb/shared"})
         run.check("project/profile picks one", "eq", [True, [1333]], [r["ok"], w.slots("alpha")])
         r = w.api("/api/profile/apply", {"name": "solo", "confirm": True})
@@ -248,6 +250,11 @@ def allow(run):
         run.check("Deny gives refused", "eq", "refused", w.lease(x["id"])["status"])
         time.sleep(1)
         run.check("and beta was not loaded", "ne", "loaded", w.model("beta")["status"])
+        h = w.hold("free", "main")
+        q = w.ask("asks2", "main")
+        run.check("behind a holder it is queued", "eq", "queued", w.lease(q["id"])["status"])
+        w.ok("/api/lease/deny", {"id": q["id"]})
+        run.check("Deny works on a queued lease too, and leaves the holder", "eq", ["refused", "active", False], [w.lease(q["id"])["status"], w.lease(h["id"])["status"], q["id"] in [x["id"] for x in w.state()["lease"]["queue"]]])
 
 
 def confirm(run):

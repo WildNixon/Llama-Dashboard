@@ -145,6 +145,14 @@
    "at": "2026-12-24T04:17:32+00:00",
    "by": "independent grader session",
    "before_data": "gym/series/G5.json held no point: no counted data existed"
+  },
+  {
+   "id": "A2",
+   "at": "2026-12-24T04:32:19+00:00",
+   "by": "independent grader session",
+   "before_data": "gym/series/G5.json held no point: no counted data existed",
+   "reason": "docs/API.md, Runs: the list is newest first",
+   "what": "checked in G5-RUN-LIVES-ON; grader g5-v3. No bar moved"
   }
  ]
 }

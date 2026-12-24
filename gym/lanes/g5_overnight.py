@@ -18,7 +18,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dash_rig as R  # noqa: E402
 from dash_rig import Miss, toml_project, wait, words  # noqa: E402
 
-LANE, TITLE, GRADER_VERSION = "G5", "Overnight: recovery, awake, warnings, a true report", "g5-v2"
+LANE, TITLE, GRADER_VERSION = "G5", "Overnight: recovery, awake, warnings, a true report", "g5-v3"
 MODELS = [{"id": "alpha", "role": "writer", "ctx": 1024, "slots": 1}, {"id": "beta", "role": "grader", "ctx": 2048, "slots": 1}]
 pro = lambda models=MODELS, **k: toml_project({"main": (models, {})}, **dict({"allow_unattended": True}, **k))  # noqa: E731
 
@@ -267,6 +267,7 @@ def report(run):
         wait(lambda: sum(o == 7 for o in out()) >= 6, 6, "the run holds all six calls, also the two made while the dashboard was away")
         run.check("calls of the run that follow the set-up", "eq", [7] * 6, out()[-(len(w.ledger()) - n0):])
         run.check("runs of the project", "eq", [x["run_id"]], [r["id"] for r in w.fetch("/api/runs?project=day&n=10")["runs"]])
+        run.check("all runs, newest first", "eq", ["day", "night"], [r["project"] for r in w.fetch("/api/runs?n=10")["runs"]])
 
 
 def drive(run):

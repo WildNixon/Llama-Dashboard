@@ -20,7 +20,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dash_rig as R  # noqa: E402
 from dash_rig import MIB, Miss, toml_project, wait, words  # noqa: E402
 
-LANE, TITLE, GRADER_VERSION = "G6", "The new page: every action, phone and keyboard, charts", "g6-v1"
+LANE, TITLE, GRADER_VERSION = "G6", "The new page: every action, phone and keyboard, charts", "g6-v2"
 LONG = "Qwen2.5-VL-3B-Instruct-with-a-rather-long-name-Q4_K_M"
 VIEWS = ("now", "projects", "calls", "history", "tools")
 m = lambda i, ctx=1024, slots=1, **k: dict({"id": i, "ctx": ctx, "slots": slots}, **k)  # noqa: E731
@@ -95,6 +95,14 @@ def buttons(run):
     w = run.world("buttons", projects=pr, watch=(fleet,))
     b = Browser(w)
     st = lambda i: w.model(i)["status"]  # noqa: E731
+    with run.unit("G6-POLICY"):
+        csp = {k: v for k, _, v in (x.strip().partition(" ") for x in w.get("/").headers.get("content-security-policy", "").split(";")) if k}
+        want = {"default-src": "'none'", "script-src": "'self' 'wasm-unsafe-eval'", "style-src": "'self'", "img-src": "'self'", "connect-src": "'self'"}
+        run.check("the page's Content-Security-Policy", "eq", want, {k: csp.get(k) for k in want})
+        for v in VIEWS:
+            b.view(v)
+        errs = b.js("console", "return K.errors")
+        run.check("nothing of the page is blocked by it, and no script fails", "eq", [], errs[:5])
     with run.unit("G6-SERVER"):
         b.do("start")
         wait(lambda: w.state()["server"]["phase"] == "running" and len(w.pids()) == 1, 10, "Start starts one server")
@@ -125,10 +133,10 @@ def buttons(run):
         wait(lambda: w.slots("alpha") == [2048, 2048], 12, "Save gives alpha 2 slots of 2048")
         run.check("models.ini has it", "eq", True, bool(re.search(r"\[alpha\][^\[]*c = 4096[^\[]*parallel = 2|\[alpha\][^\[]*parallel = 2[^\[]*c = 4096", w.read("models.ini"))))
     with run.unit("G6-PROFILES"):
-        b.do("profile-apply", "p/main", "main")
+        b.do("profile-apply", "p/main")
         wait(lambda: w.state()["profile"]["active"] == "main" and w.slots("alpha") == [1536], 20, "Set up brings the profile up")
         n = b.sent()
-        b.click("profile-check", "p/main", "main")
+        b.click("profile-check", "p/main")
         r, o = b.request("GET", "/api/profile/ready", n)
         run.check("Check asks for readiness", "eq", [200, True], [r["status"], o["ready"]])
         b.shows(r"\bready\b")
@@ -346,10 +354,10 @@ def drive(run):
     probe = subprocess.run(["node", "-e", "require('playwright')"], capture_output=True, text=True) if shutil.which("node") else None
     if probe is None or probe.returncode:
         def none(run):
-            for x in u("SERVER SETTINGS PROFILES LEASES COMPARE SPEED-LIMIT TOOLS PHONE CONTRAST FOCUS KEYBOARD HISTORY GAPS"):
+            for x in u("POLICY SERVER SETTINGS PROFILES LEASES COMPARE SPEED-LIMIT TOOLS PHONE CONTRAST FOCUS KEYBOARD HISTORY GAPS"):
                 run.blocked(x, "this machine has no Node with Playwright")
         return [(none, u("SERVER"))]
-    return [(buttons, u("SERVER SETTINGS PROFILES LEASES")), (tools, u("COMPARE SPEED-LIMIT TOOLS")), (looks, u("PHONE CONTRAST FOCUS KEYBOARD")), (charts, u("HISTORY GAPS"))]
+    return [(buttons, u("POLICY SERVER SETTINGS PROFILES LEASES")), (tools, u("COMPARE SPEED-LIMIT TOOLS")), (looks, u("PHONE CONTRAST FOCUS KEYBOARD")), (charts, u("HISTORY GAPS"))]
 
 
 def collect(run_dir, root, mode):

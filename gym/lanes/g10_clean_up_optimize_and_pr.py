@@ -340,7 +340,7 @@ def heavy(run):
     else:
         tree = os.path.join(run.dir, "base")
         unpack(root, base, tree)
-        rc, out = R.run_command(["cargo", "build", "--release", "--workspace"], tree, os.path.join(run.dir, "base-build.log"), 1800)
+        rc, out = R.full_build(tree, run.dir, "base-build", os.path.join(root, "crates", "dash-ui", "target", "tools", "bin", "wasm-bindgen"))
         exe = os.path.join(tree, "target", "release", "llama-dash")
         if rc != 0 or not os.path.isfile(exe):
             for u in ("IDLE", "SIZE", "START", "HISTORY", "GAINS"):

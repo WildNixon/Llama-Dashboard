@@ -53,4 +53,7 @@ def page(bugs):
     if "no_focus" in bugs:
         css = "button:focus-visible{outline:none}"
     out = PAGE.replace("/*BUGCSS*/", css).replace("GAPBUG", "true" if "line_over_gap" in bugs else "false").replace("DEADBUG", "'unload'" if "dead_button" in bugs else "''")
-    return out
+    a, b = out.index("<style>"), out.index("</style>")
+    c, d = out.index("<script>"), out.index("</script>")
+    head = out[:a] + '<link rel="stylesheet" href="/page.css"><link rel="icon" href="data:,">' + out[b + 8:c] + '<script src="/page.js"></script>' + out[d + 9:]
+    return head.replace('<link rel="icon" href="data:,">', "").replace(' style="white-space:pre-wrap"', ""), out[c + 8:d], out[a + 7:b] + "pre{white-space:pre-wrap}"

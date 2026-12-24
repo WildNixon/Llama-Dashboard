@@ -18,7 +18,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dash_rig as R  # noqa: E402
 from dash_rig import MIB, call, generate, toml_project, wait, words  # noqa: E402
 
-LANE, TITLE, GRADER_VERSION = "G7", "Diagnosis and speed: findings, probe, speed test, reuse, gateway", "g7-v1"
+LANE, TITLE, GRADER_VERSION = "G7", "Diagnosis and speed: findings, probe, speed test, reuse, gateway", "g7-v2"
 m = lambda i, ctx=1024, slots=1, **k: dict({"id": i, "ctx": ctx, "slots": slots}, **k)  # noqa: E731
 
 
@@ -149,6 +149,29 @@ def probe(run):
         run.check("the text is what the model writes for this prompt", "eq", w.gen("alpha", text, 9, temperature=0).text.split(), r["text"].split())
         run.check("a model that is not loaded", "eq", False, w.api("/api/probe", {"model": "beta", "prompt": "a", "n_predict": 2})["ok"])
         run.check("is not loaded by a probe", "eq", "unloaded", w.model("beta")["status"])
+
+
+def draft(run):
+    both = []
+    for build in R.BUILDS:
+        w = run.world("draft-" + build, build=build, fake={"draft_accept": 0})
+        w.up("alpha", "beta")
+        both.append((build, w))
+    with run.unit("G7-DRAFT"):
+        for build, w in both:
+            plain = [w.gen("alpha", words("plain%d" % i, 9), 20).task for i in range(2)]
+            w.set_fake(draft_accept=0.6)
+            for i in range(6):
+                w.gen("alpha" if i % 2 else "beta", words("draft%d" % i, 9), 25 + 9 * i, stream=i % 3 == 0)
+            led = {(r["model"], r["task"]): r for r in w.ledger()}
+            wait(lambda w=w, led=led: len(w.calls()) >= len(led), 5, "every call has a row")
+            want = {k: [r["draft"], r["draft_accepted"]] if r["draft"] else [None, None] for k, r in led.items()}
+            got = {(c["model"], c["task"]): [c["draft_tokens"], c["draft_accepted"]] for c in w.calls()}
+            drafted = [v for v in want.values() if v[0]]
+            run.need("%s: the fake drafted in the 6 later calls, and not all was accepted" % build, "eq", [6, True], [len(drafted), all(0 < a < d for d, a in drafted)])
+            run.check("%s: drafted and accepted tokens of each call, null without drafting" % build, "eq", {"%s %s" % k: v for k, v in want.items()}, {"%s %s" % k: v for k, v in got.items()})
+            run.check("%s: the calls without drafting" % build, "eq", [[None, None]] * 2, [got.get(("alpha", t)) for t in plain])
+        run.control("accepted-for-drafted", "eq", drafted, [[a, d] for d, a in drafted])
 
 
 def bench(kind):
@@ -318,7 +341,7 @@ def gateway(run):
 
 def drive(run):
     u = lambda s: ["G7-" + x for x in s.split()]  # noqa: E731
-    return [(healthy, u("HEALTHY")), (state_causes, u("SPILL LOW-VRAM SHARING NOT-ANSWERING")), (call_causes, u("CONTEXT")), (speed_causes, u("SLOW")), (memory_causes, u("CACHE-RAM LOW-REUSE")), (probe, u("PROBE")),
+    return [(healthy, u("HEALTHY")), (state_causes, u("SPILL LOW-VRAM SHARING NOT-ANSWERING")), (call_causes, u("CONTEXT")), (speed_causes, u("SLOW")), (memory_causes, u("CACHE-RAM LOW-REUSE")), (probe, u("PROBE")), (draft, u("DRAFT")),
             (bench("same"), u("BENCH-KEEP")), (bench("better"), u("BENCH-BETTER")), (bench("cancel"), u("BENCH-CANCEL")), (bench("fail"), u("BENCH-FAIL")),
             (gateway, u("GW-RULES GW-BYTES GW-ROWS GW-LEAVES REUSE GW-502"))]
 
@@ -336,7 +359,7 @@ def honest_grade(result, run_dir):
 
 
 def selftest():
-    return R.selftest(LANE, drive, [("always_finding", "G7-HEALTHY"), ("bench_recommends", "G7-BENCH-KEEP"), ("bench_leaves_setting", "G7-BENCH-CANCEL"), ("gw_double", "G7-GW-ROWS"), ("gw_alters", "G7-GW-BYTES"), ("entropy_nats", "G7-PROBE")])
+    return R.selftest(LANE, drive, [("always_finding", "G7-HEALTHY"), ("bench_recommends", "G7-BENCH-KEEP"), ("bench_leaves_setting", "G7-BENCH-CANCEL"), ("gw_double", "G7-GW-ROWS"), ("gw_alters", "G7-GW-BYTES"), ("entropy_nats", "G7-PROBE")], p1_bugs=[("draft_zero", "G7-DRAFT")])
 
 
 if __name__ == "__main__":
