@@ -140,26 +140,32 @@ async fn a_client_that_leaves_ends_the_work() {
             .iter()
             .all(|s| s["is_processing"] == false)
     );
-    assert_eq!(fake.log().matches("cancel task, id_task").count(), 3);
+    fake.until("three lines about it", async || {
+        fake.log().matches("cancel task, id_task").count() == 3
+    })
+    .await;
 }
 
 #[tokio::test]
 async fn a_queue_forms_and_shows_in_metrics() {
     let fake = Fake::router(json!({"build": "b13681", "gen_tps": 30})).await;
     fake.load("a").await;
-    let calls: Vec<_> = (0..4)
-        .map(|i| {
-            let body = json!({"model": "a", "prompt": format!("{i} x"), "n_predict": 30});
-            tokio::spawn(fake.http.post(fake.url("/completion")).json(&body).send())
+    // One after another: calls sent at the same moment may join the queue in any order.
+    let mut calls = vec![];
+    for i in 0..4 {
+        let body = json!({"model": "a", "prompt": format!("{i} x"), "n_predict": 30});
+        calls.push(tokio::spawn(
+            fake.http.post(fake.url("/completion")).json(&body).send(),
+        ));
+        let (busy, waiting) = (2.min(i + 1), (i - 1).max(0));
+        fake.until("the call has its place", async || {
+            let (_, text) = fake.get("/metrics?model=a").await;
+            let text = text.as_str().unwrap();
+            text.contains(&format!("llamacpp:requests_processing {busy}\n"))
+                && text.contains(&format!("llamacpp:requests_deferred {waiting}\n"))
         })
-        .collect();
-    fake.until("two calls wait", async || {
-        let (_, text) = fake.get("/metrics?model=a").await;
-        text.as_str()
-            .unwrap()
-            .contains("llamacpp:requests_deferred 2\n")
-    })
-    .await;
+        .await;
+    }
     for call in calls {
         assert_eq!(call.await.unwrap().unwrap().status(), 200);
     }
@@ -351,7 +357,10 @@ async fn a_batch_and_copies_are_tasks_of_their_own() {
         .await;
     assert_eq!(copies["choices"].as_array().unwrap().len(), 2);
     assert_eq!(fake.ledger().await.len(), 4);
-    assert_eq!(fake.log().matches("is_child = 1").count(), 1);
+    fake.until("the line about the child call", async || {
+        fake.log().matches("is_child = 1").count() == 1
+    })
+    .await;
 }
 
 #[tokio::test]

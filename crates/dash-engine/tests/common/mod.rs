@@ -160,6 +160,14 @@ pub async fn until(what: &str, mut check: impl AsyncFnMut() -> bool) {
     }
 }
 
+/// Gives something up to 5 s to come true, and leaves it to the caller to say what is wrong if it does not.
+pub async fn settled(mut check: impl AsyncFnMut() -> bool) {
+    let start = Instant::now();
+    while !check().await && start.elapsed() < Duration::from_secs(5) {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
 /// Unix time of the start line in a log.
 pub fn log_start(log: &[u8]) -> f64 {
     match dash_engine::log::LogParser::new(0).push(log).first() {
