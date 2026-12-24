@@ -16,7 +16,10 @@ STORED = '''<div class="card"><label>Time range <select data-field="range"><opti
 SCRIPT = r'''
 new MutationObserver(ms=>{for(const m of ms)for(const e of m.addedNodes)if(e.querySelectorAll)for(const x of [e,...e.querySelectorAll('[data-style]')])if(x.dataset&&x.dataset.style)x.style.cssText=x.dataset.style}).observe(document.body,{childList:true,subtree:true});
 for(const x of document.querySelectorAll('[data-style]'))x.style.cssText=x.dataset.style;
-let xagain=null;const xlast={};
+let xagain=null;const xlast={},xplace={};
+setInterval(()=>{for(const b of document.querySelectorAll('[data-act][data-id]')){const k=b.dataset.act+b.dataset.id,r=b.getBoundingClientRect(),y=Math.round(r.top+scrollY);if(!r.width)continue;const p=xplace[k];if(!p||p.y!==y)xplace[k]={y,t:p?Date.now():0}}},20);
+if(!SLIDEBUG)document.addEventListener('click',e=>{const b=e.target.closest('[data-act][data-id]');if(!b)return;const p=xplace[b.dataset.act+b.dataset.id],y=Math.round(b.getBoundingClientRect().top+scrollY);if(p&&(p.y!==y||Date.now()-p.t<400)){e.stopImmediatePropagation();e.preventDefault()}},true);
+
 if(!DOUBLEBUG)document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b||!['start','stop','load','unload'].includes(b.dataset.act))return;const t=Date.now(),k=b.dataset.id||'server';if(t-(xlast[k]||0)<900){e.stopImmediatePropagation();e.preventDefault()}else xlast[k]=t},true);
 const xq=s=>document.querySelector(s);
 const xpost=post;post=async function(path,body){const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json','X-Llama-Dash':'1'},body:JSON.stringify(body||{})}),j=await r.json();
@@ -90,7 +93,7 @@ def page(bugs):
         t = t.replace('  if(selected !== "*" && !state.models.some(m => m.id === selected)){', """  if(selected && selected !== "*" && !state.models.some(m => m.id === selected)){
     setText($("ed-name"), selected + " is missing from the list right now"); $("ed-save").disabled = true; return; }
   if(selected !== "*" && !state.models.some(m => m.id === selected)){""", 1)
-    t = t.replace("DOUBLEBUG", "true" if "double_click" in bugs else "false").replace("CHOICEBUG", "true" if "choice_moves" in bugs else "false")
+    t = t.replace("SLIDEBUG", "true" if "slippery" in bugs else "false").replace("DOUBLEBUG", "true" if "double_click" in bugs else "false").replace("CHOICEBUG", "true" if "choice_moves" in bugs else "false")
     t = t.replace("GAPBUG", "true" if "line_over_gap" in bugs else "false").replace("DEADBUG", "'release'" if "dead_button" in bugs else "''")
     a, b, c, d = t.index("<style>"), t.index("</style>"), t.index("<script>"), t.index("</script>")
     css = t[a + 7:b] + "pre{white-space:pre-wrap}#log{white-space:pre-wrap}select,input,textarea{max-width:100%}.scroll{max-width:100%}button{max-width:100%;white-space:normal!important;overflow-wrap:anywhere;height:auto!important;min-height:34px}"
