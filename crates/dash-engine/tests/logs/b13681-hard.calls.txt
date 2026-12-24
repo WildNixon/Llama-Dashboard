@@ -1,0 +1,44 @@
+server start
+spawn tiny-a 60847 at 116.9
+call tiny-a 60847 task 2 slot Some(0) at 132.4 Ok new 30 in 2786.54 ms, reused 0, out 4 in 7033.89 ms, draft None/None, -
+call tiny-a 60847 task 8 slot Some(1) at 135.9 Ok new 4 in 2323.92 ms, reused 0, out 2 in 1235.81 ms, draft None/None, -
+call tiny-a 60847 task 11 slot Some(0) at 139.6 Ok new 1 in 1231.56 ms, reused 29, out 3 in 2480 ms, draft None/None, -
+call tiny-a 60847 task 15 slot Some(1) at 142.2 Ok new 1 in 1243.22 ms, reused 2, out 3 in 1272 ms, draft None/None, -
+call tiny-a 60847 task 19 slot Some(1) at 143.5 Ok new 1 in 49.06 ms, reused 2, out 3 in 1321.77 ms, draft None/None, -
+call tiny-a 60847 task 23 slot Some(0) at 143.7 Ok new 30 in 104.29 ms, reused 0, out 3 in 58.02 ms, draft None/None, -
+call tiny-a 60847 task 27 slot Some(0) at 143.7 Ok new 1 in 17.21 ms, reused 29, out 3 in 22.8 ms, draft None/None, -
+call tiny-a 60847 task 31 slot Some(1) at 143.8 Rejected new 0 in 0 ms, reused 0, out 0 in 0 ms, draft None/None, request (3000 tokens) exceeds the available context size (2048 tokens), try increasing it
+call tiny-a 60847 task 34 slot Some(0) at 143.8 Rejected new 0 in 0 ms, reused 0, out 0 in 0 ms, draft None/None, request (3000 tokens) exceeds the available context size (2048 tokens), try increasing it
+call tiny-a 60847 task 37 slot Some(1) at 147.8 Truncated new 2000 in 3078.58 ms, reused 0, out 48 in 914.71 ms, draft None/None, the context was full
+call tiny-a 60847 task 86 slot Some(0) at 151.4 Ok new 1 in 13.93 ms, reused 0, out 300 in 3555.33 ms, draft None/None, -
+call tiny-a 60847 task 387 slot None at 151.4 Rejected new 0 in 0 ms, reused 0, out 0 in 0 ms, draft None/None, Prompt contains invalid tokens
+call tiny-a 60847 task 389 slot None at 151.4 Rejected new 0 in 0 ms, reused 0, out 0 in 0 ms, draft None/None, Failed to initialize samplers: failed to parse grammar
+call tiny-a 60847 task 391 slot Some(1) at 151.4 Ok new 20 in 32.11 ms, reused 0, out 1 in 0 ms, draft None/None, -
+call tiny-a 60847 task 393 slot Some(0) at 151.6 Ok new 19 in 66.99 ms, reused 1, out 4 in 87.8 ms, draft None/None, -
+call tiny-a 60847 task 394 slot Some(1) at 151.6 Ok new 25 in 67.05 ms, reused 0, out 4 in 88.03 ms, draft None/None, -
+call tiny-a 60847 task 395 slot Some(0) at 151.7 Ok new 30 in 72.61 ms, reused 0, out 4 in 32.39 ms, draft None/None, -
+server start
+spawn tiny-a 47365 at 30.8
+call tiny-a 47365 task 2 slot Some(0) at 32.0 Rejected new 0 in 0 ms, reused 0, out 0 in 0 ms, draft None/None, request (600 tokens) exceeds the available context size (512 tokens), try increasing it
+call tiny-a 47365 task 5 slot Some(1) at 32.0 Rejected new 0 in 0 ms, reused 0, out 0 in 0 ms, draft None/None, request (600 tokens) exceeds the available context size (512 tokens), try increasing it
+call tiny-a 47365 task 8 slot Some(0) at 33.1 Truncated new 480 in 612.87 ms, reused 0, out 32 in 441.93 ms, draft None/None, the context was full
+call tiny-a 47365 task 41 slot Some(1) at 37.8 Ok new 1 in 13.38 ms, reused 0, out 300 in 4651.25 ms, draft None/None, -
+call tiny-a 47365 task 342 slot None at 37.8 Rejected new 0 in 0 ms, reused 0, out 0 in 0 ms, draft None/None, Prompt contains invalid tokens
+call tiny-a 47365 task 344 slot None at 37.8 Rejected new 0 in 0 ms, reused 0, out 0 in 0 ms, draft None/None, Failed to initialize samplers: failed to parse grammar
+call tiny-a 47365 task 346 slot Some(0) at 37.8 Ok new 20 in 32.07 ms, reused 0, out 1 in 0 ms, draft None/None, -
+call tiny-a 47365 task 349 slot Some(0) at 38.0 Ok new 25 in 78.96 ms, reused 0, out 4 in 52.28 ms, draft None/None, -
+call tiny-a 47365 task 348 slot Some(1) at 38.0 Ok new 19 in 79.22 ms, reused 1, out 4 in 52.35 ms, draft None/None, -
+call tiny-a 47365 task 350 slot Some(0) at 38.1 Ok new 30 in 48.72 ms, reused 0, out 4 in 46.79 ms, draft None/None, -
+call tiny-a 47365 task 359 slot Some(1) at 38.2 Ok new 40 in 52.76 ms, reused 0, out 5 in 97.08 ms, draft None/None, -
+call tiny-a 47365 task 360 slot Some(0) at 38.2 Ok new 40 in 52.9 ms, reused 0, out 5 in 97.35 ms, draft None/None, -
+call tiny-a 47365 task 367 slot Some(0) at 39.3 Cancelled new 0 in 0 ms, reused 0, out 0 in 0 ms, draft None/None, the client went away
+call tiny-a 47365 task 462 slot None at 42.2 Cancelled new 0 in 0 ms, reused 0, out 0 in 0 ms, draft None/None, the client went away while the call waited
+call tiny-a 47365 task 431 slot Some(1) at 43.7 Cancelled new 0 in 0 ms, reused 0, out 0 in 0 ms, draft None/None, the client went away
+call tiny-a 47365 task 432 slot Some(0) at 43.7 Cancelled new 0 in 0 ms, reused 0, out 0 in 0 ms, draft None/None, the client went away
+call tiny-a 47365 task 624 slot Some(1) at 45.5 Truncated new 500 in 614.37 ms, reused 0, out 12 in 144.72 ms, draft None/None, the context was full
+call tiny-a 47365 task 637 slot Some(0) at 49.8 Error new 0 in 0 ms, reused 0, out 0 in 0 ms, draft None/None, the model was unloaded while this call was running
+spawn tiny-b 59221 at 186.9
+spawn tiny-b 42951 at 196.9
+spawn tiny-b 33571 at 221.1
+call tiny-b 33571 task 0 slot Some(0) at 308.6 Ok new 100 in 1694.98 ms, reused 0, out 2 in 1363.92 ms, draft None/None, -
+call tiny-b 33571 task 4 slot Some(1) at 318.9 Ok new 1000 in 5294.15 ms, reused 0, out 5 in 4975.96 ms, draft None/None, -

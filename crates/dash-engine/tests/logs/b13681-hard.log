@@ -1,0 +1,468 @@
+
+===== dashboard start 2026-12-24 03:30:44 =====
+0.00.005.433 I srv  llama_server: initializing ...
+0.00.040.948 I cmn  common_param: common_params_print_info: verbosity = 3 (adjust with the `-lv N` CLI arg)
+0.00.040.990 I srv  server_run_r: starting server in router mode. models will be automatically loaded on-demand
+0.00.058.817 I srv    operator(): Available models (2):
+0.00.058.832 I srv    operator():   [    preset] tiny-a
+0.00.058.833 I srv    operator():   [    preset] tiny-b
+0.00.058.951 W srv  server_setup: security: no API key is set and CORS allows all origins (see https://github.com/ggml-org/llama.cpp/pull/25655)
+0.00.058.983 W srv  server_setup: security: router mode enabled - do not expose to untrusted environments
+0.00.060.463 I srv  server_on_li: listening on http://localhost:18681
+1.56.944.722 I srv          load: spawning server instance with name=tiny-a on port 60847
+1.56.944.789 I srv          load: spawning server instance with args:
+1.56.944.793 I srv          load:   /tmp/claude-0/s/124942726382/scratchpad/bin/new/llama-b13681/llama-server
+1.56.944.793 I srv          load:   --host
+1.56.944.793 I srv          load:   127.0.0.1
+1.56.944.794 I srv          load:   --log-colors
+1.56.944.794 I srv          load:   off
+1.56.944.794 I srv          load:   --metrics
+1.56.944.795 I srv          load:   --port
+1.56.944.795 I srv          load:   60847
+1.56.944.795 I srv          load:   --alias
+1.56.944.796 I srv          load:   tiny-a
+1.56.944.796 I srv          load:   --ctx-size
+1.56.944.796 I srv          load:   4096
+1.56.944.797 I srv          load:   --model
+1.56.944.797 I srv          load:   /tmp/claude-0/s/124942726382/scratchpad/exp/models/tiny-a.gguf
+1.56.944.797 I srv          load:   --n-gpu-layers
+1.56.944.797 I srv          load:   0
+1.56.944.797 I srv          load:   --parallel
+1.56.944.798 I srv          load:   2
+1.56.956.497 E srv    operator(): http client error: Could not establish connection
+[60847] 0.00.053.259 I srv  llama_server: initializing ...
+[60847] 0.00.053.305 I cmn  common_param: common_params_print_info: verbosity = 3 (adjust with the `-lv N` CLI arg)
+[60847] 0.00.063.647 W srv  server_setup: security: no API key is set and CORS allows all origins (see https://github.com/ggml-org/llama.cpp/pull/25655)
+[60847] 0.00.068.820 I srv    load_model: loading model '/tmp/claude-0/s/124942726382/scratchpad/exp/models/tiny-a.gguf'
+[60847] 0.00.218.728 I cmn          init: llama threadpool init, n_threads = 4
+[60847] 0.04.477.479 I srv    load_model: initializing, n_slots = 2, n_ctx_slot = 2048, kv_unified = 'false'
+[60847] 0.04.477.595 I srv    load_model: prompt sharing between slots is disabled: it needs --kv-unified
+[60847] 0.04.486.276 I srv  server_run_i: model loaded
+[60847] 0.04.486.458 I srv  server_on_li: listening on http://localhost:60847
+[60847] 0.04.488.481 I srv    operator(): child server monitoring thread started, waiting for EOF on stdin...
+2.02.538.929 I srv    operator(): Available models (2):
+2.02.538.974 I srv    operator():   [    preset] tiny-a
+2.02.538.980 I srv    operator():   [    preset] tiny-b
+[60847] 0.05.588.010 I slot       select: id  0 | task -1 | selected slot by LRU, n_tokens = 0, t_last = -1
+[60847] 0.05.588.161 I slot launch_slot_: id  0 | task 2 | processing task, is_child = 0
+[60847] 0.15.408.673 I slot print_timing: id  0 | task 2 | prompt eval time =    2786.54 ms /    30 tokens (   92.88 ms per token,    10.77 tokens per second)
+[60847] 0.15.408.678 I slot print_timing: id  0 | task 2 |        eval time =    7033.89 ms /     4 tokens ( 2344.63 ms per token,     0.43 tokens per second)
+[60847] 0.15.408.679 I slot print_timing: id  0 | task 2 |       total time =    9820.43 ms /    34 tokens
+[60847] 0.15.408.685 I slot print_timing: id  0 | task 2 |    graphs reused =          3
+[60847] 0.15.408.686 I slot print_timing: id  0 | task 2 |   graph reallocs =          0    /     0        (same size) / (changed size)
+[60847] 0.15.408.722 I slot      release: id  0 | task 2 | stop processing: n_tokens = 33, truncated = 0
+[60847] 0.15.416.231 I slot       select: id  1 | task -1 | selected slot by LRU, n_tokens = 0, t_last = -1
+[60847] 0.15.416.283 I slot launch_slot_: id  1 | task 8 | processing task, is_child = 0
+[60847] 0.18.976.874 I slot print_timing: id  1 | task 8 | prompt eval time =    2323.92 ms /     4 tokens (  580.98 ms per token,     1.72 tokens per second)
+[60847] 0.18.980.428 I slot print_timing: id  1 | task 8 |        eval time =    1235.81 ms /     2 tokens ( 1235.81 ms per token,     0.81 tokens per second)
+[60847] 0.18.980.429 I slot print_timing: id  1 | task 8 |       total time =    3559.74 ms /     6 tokens
+[60847] 0.18.980.430 I slot print_timing: id  1 | task 8 |    graphs reused =          3
+[60847] 0.18.980.430 I slot print_timing: id  1 | task 8 |   graph reallocs =          0    /     0        (same size) / (changed size)
+[60847] 0.18.980.449 I slot      release: id  1 | task 8 | stop processing: n_tokens = 5, truncated = 0
+[60847] 0.18.984.975 I slot       select: id  0 | task -1 | selected slot by LCP similarity, f_sim_best = 1.000 (> 0.100 thold), f_keep = 0.909
+[60847] 0.18.985.050 I slot launch_slot_: id  0 | task 11 | processing task, is_child = 0
+[60847] 0.18.985.136 W slot   operator(): id  0 | task 11 | need to evaluate at least 1 token for each active slot (n_past = 30, task.n_tokens() = 30)
+[60847] 0.18.985.136 W slot   operator(): id  0 | task 11 | n_past was set to 29
+[60847] 0.22.696.887 I slot print_timing: id  0 | task 11 | prompt eval time =    1231.56 ms /     1 tokens ( 1231.56 ms per token,     0.81 tokens per second)
+[60847] 0.22.696.892 I slot print_timing: id  0 | task 11 |        eval time =    2480.00 ms /     3 tokens ( 1240.00 ms per token,     0.81 tokens per second)
+[60847] 0.22.696.893 I slot print_timing: id  0 | task 11 |       total time =    3711.56 ms /     4 tokens
+[60847] 0.22.696.894 I slot print_timing: id  0 | task 11 |    graphs reused =          5
+[60847] 0.22.696.894 I slot print_timing: id  0 | task 11 |   graph reallocs =          0    /     0        (same size) / (changed size)
+[60847] 0.22.697.063 I slot      release: id  0 | task 11 | stop processing: n_tokens = 32, truncated = 0
+[60847] 0.22.700.790 I slot       select: id  1 | task -1 | selected slot by LCP similarity, f_sim_best = 1.000 (> 0.100 thold), f_keep = 0.600
+[60847] 0.22.700.928 I slot launch_slot_: id  1 | task 15 | processing task, is_child = 0
+[60847] 0.22.701.479 W slot   operator(): id  1 | task 15 | need to evaluate at least 1 token for each active slot (n_past = 3, task.n_tokens() = 3)
+[60847] 0.22.701.571 W slot   operator(): id  1 | task 15 | n_past was set to 2
+[60847] 0.25.216.733 I slot print_timing: id  1 | task 15 | prompt eval time =    1243.22 ms /     1 tokens ( 1243.22 ms per token,     0.80 tokens per second)
+[60847] 0.25.216.772 I slot print_timing: id  1 | task 15 |        eval time =    1272.00 ms /     3 tokens (  636.00 ms per token,     1.57 tokens per second)
+[60847] 0.25.216.779 I slot print_timing: id  1 | task 15 |       total time =    2515.23 ms /     4 tokens
+[60847] 0.25.216.785 I slot print_timing: id  1 | task 15 |    graphs reused =          7
+[60847] 0.25.216.790 I slot print_timing: id  1 | task 15 |   graph reallocs =          0    /     0        (same size) / (changed size)
+[60847] 0.25.217.017 I slot      release: id  1 | task 15 | stop processing: n_tokens = 5, truncated = 0
+[60847] 0.25.218.600 I slot       select: id  1 | task -1 | selected slot by LCP similarity, f_sim_best = 1.000 (> 0.100 thold), f_keep = 0.600
+[60847] 0.25.218.748 I slot launch_slot_: id  1 | task 19 | processing task, is_child = 0
+[60847] 0.25.218.817 W slot   operator(): id  1 | task 19 | need to evaluate at least 1 token for each active slot (n_past = 3, task.n_tokens() = 3)
+[60847] 0.25.218.841 W slot   operator(): id  1 | task 19 | n_past was set to 2
+[60847] 0.26.589.977 I slot print_timing: id  1 | task 19 | prompt eval time =      49.06 ms /     1 tokens (   49.06 ms per token,    20.38 tokens per second)
+[60847] 0.26.590.068 I slot print_timing: id  1 | task 19 |        eval time =    1321.77 ms /     3 tokens (  660.89 ms per token,     1.51 tokens per second)
+[60847] 0.26.590.099 I slot print_timing: id  1 | task 19 |       total time =    1370.83 ms /     4 tokens
+[60847] 0.26.590.120 I slot print_timing: id  1 | task 19 |    graphs reused =         10
+[60847] 0.26.590.139 I slot print_timing: id  1 | task 19 |   graph reallocs =          0    /     0        (same size) / (changed size)
+[60847] 0.26.591.082 I slot      release: id  1 | task 19 | stop processing: n_tokens = 5, truncated = 0
+[60847] 0.26.593.187 W common_chat_input_tokenize: token pieces do not match the text, parsing without token ids
+[60847] 0.26.593.560 I slot       select: id  0 | task -1 | selected slot by LRU, n_tokens = 32, t_last = 2380460658
+[60847] 0.26.593.654 I slot launch_slot_: id  0 | task 23 | processing task, is_child = 0
+[60847] 0.26.756.303 I slot print_timing: id  0 | task 23 | prompt eval time =     104.29 ms /    30 tokens (    3.48 ms per token,   287.66 tokens per second)
+[60847] 0.26.756.307 I slot print_timing: id  0 | task 23 |        eval time =      58.02 ms /     3 tokens (   29.01 ms per token,    34.47 tokens per second)
+[60847] 0.26.756.308 I slot print_timing: id  0 | task 23 |       total time =     162.30 ms /    33 tokens
+[60847] 0.26.756.309 I slot print_timing: id  0 | task 23 |    graphs reused =         11
+[60847] 0.26.756.310 I slot print_timing: id  0 | task 23 |   graph reallocs =          0    /     0        (same size) / (changed size)
+[60847] 0.26.756.350 I slot      release: id  0 | task 23 | stop processing: n_tokens = 32, truncated = 0
+[60847] 0.26.760.959 W common_chat_input_tokenize: token pieces do not match the text, parsing without token ids
+[60847] 0.26.761.445 I slot       select: id  0 | task -1 | selected slot by LCP similarity, f_sim_best = 1.000 (> 0.100 thold), f_keep = 0.938
+[60847] 0.26.761.692 I slot launch_slot_: id  0 | task 27 | processing task, is_child = 0
+[60847] 0.26.761.736 W slot   operator(): id  0 | task 27 | need to evaluate at least 1 token for each active slot (n_past = 30, task.n_tokens() = 30)
+[60847] 0.26.761.746 W slot   operator(): id  0 | task 27 | n_past was set to 29
+[60847] 0.26.801.784 I slot print_timing: id  0 | task 27 | prompt eval time =      17.21 ms /     1 tokens (   17.21 ms per token,    58.12 tokens per second)
+[60847] 0.26.801.790 I slot print_timing: id  0 | task 27 |        eval time =      22.80 ms /     3 tokens (   11.40 ms per token,    87.72 tokens per second)
+[60847] 0.26.801.791 I slot print_timing: id  0 | task 27 |       total time =      40.01 ms /     4 tokens
+[60847] 0.26.801.792 I slot print_timing: id  0 | task 27 |    graphs reused =         14
+[60847] 0.26.801.792 I slot print_timing: id  0 | task 27 |   graph reallocs =          0    /     0        (same size) / (changed size)
+[60847] 0.26.801.808 I slot      release: id  0 | task 27 | stop processing: n_tokens = 32, truncated = 0
+[60847] 0.26.804.763 I slot       select: id  1 | task -1 | selected slot by LRU, n_tokens = 5, t_last = 2384354722
+[60847] 0.26.804.877 I slot launch_slot_: id  1 | task 31 | processing task, is_child = 0
+[60847] 0.26.805.438 E srv    send_error: task id = 31, error: request (3000 tokens) exceeds the available context size (2048 tokens), try increasing it
+[60847] 0.26.805.598 W srv          stop: cancel task, id_task = 31
+[60847] 0.26.805.821 I slot      release: id  1 | task 31 | stop processing: n_tokens = 5, truncated = 0
+[60847] 0.26.808.629 I slot       select: id  0 | task -1 | selected slot by LRU, n_tokens = 32, t_last = 2384565404
+[60847] 0.26.808.800 I slot launch_slot_: id  0 | task 34 | processing task, is_child = 0
+[60847] 0.26.808.847 E srv    send_error: task id = 34, error: request (3000 tokens) exceeds the available context size (2048 tokens), try increasing it
+[60847] 0.26.808.886 I slot      release: id  0 | task 34 | stop processing: n_tokens = 32, truncated = 0
+[60847] 0.26.808.930 W srv          stop: cancel task, id_task = 34
+[60847] 0.26.812.504 I slot       select: id  1 | task -1 | selected slot by LRU, n_tokens = 5, t_last = 2384569441
+[60847] 0.26.812.592 I slot launch_slot_: id  1 | task 37 | processing task, is_child = 0
+[60847] 0.30.805.938 I slot print_timing: id  1 | task 37 | prompt eval time =    3078.58 ms /  2000 tokens (    1.54 ms per token,   649.65 tokens per second)
+[60847] 0.30.805.945 I slot print_timing: id  1 | task 37 |        eval time =     914.71 ms /    48 tokens (   19.46 ms per token,    51.38 tokens per second)
+[60847] 0.30.805.946 I slot print_timing: id  1 | task 37 |       total time =    3993.30 ms /  2048 tokens
+[60847] 0.30.805.948 I slot print_timing: id  1 | task 37 |    graphs reused =         60
+[60847] 0.30.805.948 I slot print_timing: id  1 | task 37 |   graph reallocs =          0    /     0        (same size) / (changed size)
+[60847] 0.30.806.006 I slot      release: id  1 | task 37 | stop processing: n_tokens = 2047, truncated = 1
+[60847] 0.30.811.086 I slot       select: id  0 | task -1 | selected slot by LCP similarity, f_sim_best = 1.000 (> 0.100 thold), f_keep = 0.031
+[60847] 0.30.811.209 I slot launch_slot_: id  0 | task 86 | processing task, is_child = 0
+[60847] 0.33.857.994 I slot print_timing: id  0 | task 86 | n_gen =    257, tg =  85.17 t/s, tg_3s =  85.50 t/s
+[60847] 0.34.407.548 I slot print_timing: id  0 | task 86 | prompt eval time =      13.93 ms /     1 tokens (   13.93 ms per token,    71.81 tokens per second)
+[60847] 0.34.407.554 I slot print_timing: id  0 | task 86 |        eval time =    3555.33 ms /   300 tokens (   11.89 ms per token,    84.10 tokens per second)
+[60847] 0.34.407.555 I slot print_timing: id  0 | task 86 |       total time =    3569.26 ms /   301 tokens
+[60847] 0.34.407.556 I slot print_timing: id  0 | task 86 |    graphs reused =        358
+[60847] 0.34.407.557 I slot print_timing: id  0 | task 86 |   graph reallocs =          0    /     0        (same size) / (changed size)
+[60847] 0.34.407.602 I slot      release: id  0 | task 86 | stop processing: n_tokens = 300, truncated = 0
+[60847] 0.34.416.998 I slot       select: id  1 | task -1 | selected slot by LRU, n_tokens = 2047, t_last = 2388569602
+[60847] 0.34.417.160 E srv    send_error: task id = 387, error: Prompt contains invalid tokens
+[60847] 0.34.417.182 E srv  process_sing: failed to launch slot with task, id_task = 387
+[60847] 0.34.417.219 W srv          stop: cancel task, id_task = 387
+[60847] 0.34.418.628 I slot       select: id  0 | task -1 | selected slot by LCP similarity, f_sim_best = 0.500 (> 0.100 thold), f_keep = 0.003
+[60847] parse: error parsing grammar: expecting ')' at 
+[60847] 
+[60847] root ::= (
+[60847] 0.34.426.470 E failed to parse grammar
+[60847] 0.34.427.375 E srv    send_error: task id = 389, error: Failed to initialize samplers: failed to parse grammar
+[60847] 0.34.427.392 E srv  process_sing: failed to launch slot with task, id_task = 389
+[60847] 0.34.427.430 W srv          stop: cancel task, id_task = 389
+[60847] 0.34.428.787 I slot       select: id  1 | task -1 | selected slot by LRU, n_tokens = 2047, t_last = 2388569602
+[60847] 0.34.428.947 I slot launch_slot_: id  1 | task 391 | processing task, is_child = 0
+[60847] 0.34.461.117 I slot print_timing: id  1 | task 391 | prompt eval time =      32.11 ms /    20 tokens (    1.61 ms per token,   622.94 tokens per second)
+[60847] 0.34.461.125 I slot print_timing: id  1 | task 391 |        eval time =       0.00 ms /     1 tokens (    0.00 ms per token,     0.00 tokens per second)
+[60847] 0.34.461.126 I slot print_timing: id  1 | task 391 |       total time =      32.11 ms /    21 tokens
+[60847] 0.34.461.127 I slot print_timing: id  1 | task 391 |    graphs reused =        358
+[60847] 0.34.461.128 I slot print_timing: id  1 | task 391 |   graph reallocs =          0    /     0        (same size) / (changed size)
+[60847] 0.34.461.147 I slot      release: id  1 | task 391 | stop processing: n_tokens = 20, truncated = 0
+[60847] 0.34.465.094 I slot       select: id  0 | task -1 | selected slot by LRU, n_tokens = 300, t_last = 2392171198
+[60847] 0.34.465.211 I slot launch_slot_: id  0 | task 393 | processing task, is_child = 0
+[60847] 0.34.465.722 I slot       select: id  1 | task -1 | selected slot by LRU, n_tokens = 20, t_last = 2392224742
+[60847] 0.34.465.813 I slot launch_slot_: id  1 | task 394 | processing task, is_child = 0
+[60847] 0.34.620.670 I slot print_timing: id  0 | task 393 | prompt eval time =      66.99 ms /    19 tokens (    3.53 ms per token,   283.61 tokens per second)
+[60847] 0.34.620.762 I slot print_timing: id  0 | task 393 |        eval time =      87.80 ms /     4 tokens (   29.27 ms per token,    34.17 tokens per second)
+[60847] 0.34.620.779 I slot print_timing: id  0 | task 393 |       total time =     154.79 ms /    23 tokens
+[60847] 0.34.620.801 I slot print_timing: id  0 | task 393 |    graphs reused =        360
+[60847] 0.34.620.821 I slot print_timing: id  0 | task 393 |   graph reallocs =          0    /     0        (same size) / (changed size)
+[60847] 0.34.620.860 I slot      release: id  0 | task 393 | stop processing: n_tokens = 23, truncated = 0
+[60847] 0.34.621.012 I slot print_timing: id  1 | task 394 | prompt eval time =      67.05 ms /    25 tokens (    2.68 ms per token,   372.87 tokens per second)
+[60847] 0.34.621.013 I slot print_timing: id  1 | task 394 |        eval time =      88.03 ms /     4 tokens (   29.34 ms per token,    34.08 tokens per second)
+[60847] 0.34.621.014 I slot print_timing: id  1 | task 394 |       total time =     155.08 ms /    29 tokens
+[60847] 0.34.621.014 I slot print_timing: id  1 | task 394 |    graphs reused =        360
+[60847] 0.34.621.015 I slot print_timing: id  1 | task 394 |   graph reallocs =          0    /     0        (same size) / (changed size)
+[60847] 0.34.621.019 I slot      release: id  1 | task 394 | stop processing: n_tokens = 28, truncated = 0
+[60847] 0.34.621.037 I slot       select: id  0 | task -1 | selected slot by LRU, n_tokens = 23, t_last = 2392384455
+[60847] 0.34.621.623 I slot launch_slot_: id  0 | task 395 | processing task, is_child = 0
+[60847] 0.34.727.199 I slot print_timing: id  0 | task 395 | prompt eval time =      72.61 ms /    30 tokens (    2.42 ms per token,   413.14 tokens per second)
+[60847] 0.34.727.314 I slot print_timing: id  0 | task 395 |        eval time =      32.39 ms /     4 tokens (   10.80 ms per token,    92.63 tokens per second)
+[60847] 0.34.727.331 I slot print_timing: id  0 | task 395 |       total time =     105.00 ms /    34 tokens
+[60847] 0.34.727.345 I slot print_timing: id  0 | task 395 |    graphs reused =        362
+[60847] 0.34.727.366 I slot print_timing: id  0 | task 395 |   graph reallocs =          0    /     0        (same size) / (changed size)
+[60847] 0.34.727.817 I slot      release: id  0 | task 395 | stop processing: n_tokens = 33, truncated = 0
+2.31.687.512 I srv    operator(): operator(): cleaning up before exit...
+2.31.687.759 I srv    unload_all: stopping model instance name=tiny-a
+[60847] 0.34.732.249 I srv    operator(): exit command received, exiting...
+[60847] 0.34.732.377 I srv    operator(): operator(): cleaning up before exit...
+2.31.711.289 I srv           run: instance name=tiny-a exited with status 0
+
+===== dashboard start 2026-12-24 03:33:17 =====
+0.00.001.422 I srv  llama_server: initializing ...
+0.00.019.805 I cmn  common_param: common_params_print_info: verbosity = 3 (adjust with the `-lv N` CLI arg)
+0.00.019.839 I srv  server_run_r: starting server in router mode. models will be automatically loaded on-demand
+0.00.032.749 I srv    operator(): Available models (2):
+0.00.032.765 I srv    operator():   [    preset] tiny-a
+0.00.032.766 I srv    operator():   [    preset] tiny-b
+0.00.032.886 W srv  server_setup: security: no API key is set and CORS allows all origins (see https://github.com/ggml-org/llama.cpp/pull/25655)
+0.00.032.913 W srv  server_setup: security: router mode enabled - do not expose to untrusted environments
+0.00.034.406 I srv  server_on_li: listening on http://localhost:18681
+0.30.821.545 I srv          load: spawning server instance with name=tiny-a on port 47365
+0.30.821.669 I srv          load: spawning server instance with args:
+0.30.821.683 I srv          load:   /tmp/claude-0/s/124942726382/scratchpad/bin/new/llama-b13681/llama-server
+0.30.821.684 I srv          load:   --host
+0.30.821.684 I srv          load:   127.0.0.1
+0.30.821.684 I srv          load:   --log-colors
+0.30.821.684 I srv          load:   off
+0.30.821.685 I srv          load:   --metrics
+0.30.821.685 I srv          load:   --port
+0.30.821.685 I srv          load:   47365
+0.30.821.685 I srv          load:   --alias
+0.30.821.686 I srv          load:   tiny-a
+0.30.821.686 I srv          load:   --ctx-size
+0.30.821.686 I srv          load:   1024
+0.30.821.686 I srv          load:   --model
+0.30.821.686 I srv          load:   /tmp/claude-0/s/124942726382/scratchpad/exp/models/tiny-a.gguf
+0.30.821.687 I srv          load:   --n-gpu-layers
+0.30.821.687 I srv          load:   0
+0.30.821.687 I srv          load:   --parallel
+0.30.821.687 I srv          load:   2
+0.30.824.048 E srv    operator(): http client error: Could not establish connection
+[47365] 0.00.034.142 I srv  llama_server: initializing ...
+[47365] 0.00.034.188 I cmn  common_param: common_params_print_info: verbosity = 3 (adjust with the `-lv N` CLI arg)
+[47365] 0.00.040.909 W srv  server_setup: security: no API key is set and CORS allows all origins (see https://github.com/ggml-org/llama.cpp/pull/25655)
+[47365] 0.00.042.806 I srv    load_model: loading model '/tmp/claude-0/s/124942726382/scratchpad/exp/models/tiny-a.gguf'
+[47365] 0.00.129.551 I cmn          init: llama threadpool init, n_threads = 4
+[47365] 0.00.173.684 I srv    load_model: initializing, n_slots = 2, n_ctx_slot = 512, kv_unified = 'false'
+[47365] 0.00.173.788 I srv    load_model: prompt sharing between slots is disabled: it needs --kv-unified
+[47365] 0.00.176.556 I srv  server_run_i: model loaded
+[47365] 0.00.176.849 I srv  server_on_li: listening on http://localhost:47365
+[47365] 0.00.176.929 I srv    operator(): child server monitoring thread started, waiting for EOF on stdin...
+0.32.044.880 I srv    operator(): Available models (2):
+0.32.044.917 I srv    operator():   [    preset] tiny-a
+0.32.044.918 I srv    operator():   [    preset] tiny-b
+[47365] 0.01.216.983 I slot       select: id  0 | task -1 | selected slot by LRU, n_tokens = 0, t_last = -1
+[47365] 0.01.217.125 I slot launch_slot_: id  0 | task 2 | processing task, is_child = 0
+[47365] 0.01.217.156 E srv    send_error: task id = 2, error: request (600 tokens) exceeds the available context size (512 tokens), try increasing it
+[47365] 0.01.217.180 I slot      release: id  0 | task 2 | stop processing: n_tokens = 0, truncated = 0
+[47365] 0.01.217.232 W srv          stop: cancel task, id_task = 2
+[47365] 0.01.219.444 I slot       select: id  1 | task -1 | selected slot by LRU, n_tokens = 0, t_last = -1
+[47365] 0.01.219.534 I slot launch_slot_: id  1 | task 5 | processing task, is_child = 0
+[47365] 0.01.219.552 E srv    send_error: task id = 5, error: request (600 tokens) exceeds the available context size (512 tokens), try increasing it
+[47365] 0.01.219.565 I slot      release: id  1 | task 5 | stop processing: n_tokens = 0, truncated = 0
+[47365] 0.01.219.629 W srv          stop: cancel task, id_task = 5
+[47365] 0.01.222.085 I slot       select: id  0 | task -1 | selected slot by LRU, n_tokens = 0, t_last = 2425526255
+[47365] 0.01.222.176 I slot launch_slot_: id  0 | task 8 | processing task, is_child = 0
+[47365] 0.02.277.070 I slot print_timing: id  0 | task 8 | prompt eval time =     612.87 ms /   480 tokens (    1.28 ms per token,   783.20 tokens per second)
+[47365] 0.02.277.078 I slot print_timing: id  0 | task 8 |        eval time =     441.93 ms /    32 tokens (   14.26 ms per token,    70.15 tokens per second)
+[47365] 0.02.277.079 I slot print_timing: id  0 | task 8 |       total time =    1054.80 ms /   512 tokens
+[47365] 0.02.277.086 I slot print_timing: id  0 | task 8 |    graphs reused =         31
+[47365] 0.02.277.086 I slot print_timing: id  0 | task 8 |   graph reallocs =          0    /     0        (same size) / (changed size)
+[47365] 0.02.277.145 I slot      release: id  0 | task 8 | stop processing: n_tokens = 511, truncated = 1
+[47365] 0.02.280.167 I slot       select: id  1 | task -1 | selected slot by LRU, n_tokens = 0, t_last = 2425528629
+[47365] 0.02.280.253 I slot launch_slot_: id  1 | task 41 | processing task, is_child = 0
+[47365] 0.05.312.683 I slot print_timing: id  1 | task 41 | n_gen =    204, tg =  67.40 t/s, tg_3s =  67.73 t/s
+[47365] 0.06.951.885 I slot print_timing: id  1 | task 41 | prompt eval time =      13.38 ms /     1 tokens (   13.38 ms per token,    74.72 tokens per second)
+[47365] 0.06.951.922 I slot print_timing: id  1 | task 41 |        eval time =    4651.25 ms /   300 tokens (   15.56 ms per token,    64.28 tokens per second)
+[47365] 0.06.951.923 I slot print_timing: id  1 | task 41 |       total time =    4664.63 ms /   301 tokens
+[47365] 0.06.951.925 I slot print_timing: id  1 | task 41 |    graphs reused =        329
+[47365] 0.06.951.926 I slot print_timing: id  1 | task 41 |   graph reallocs =          0    /     0        (same size) / (changed size)
+[47365] 0.06.952.957 I slot      release: id  1 | task 41 | stop processing: n_tokens = 300, truncated = 0
+[47365] 0.06.958.982 I slot       select: id  0 | task -1 | selected slot by LRU, n_tokens = 511, t_last = 2426586208
+[47365] 0.06.959.060 E srv    send_error: task id = 342, error: Prompt contains invalid tokens
+[47365] 0.06.959.079 E srv  process_sing: failed to launch slot with task, id_task = 342
+[47365] 0.06.959.172 W srv          stop: cancel task, id_task = 342
+[47365] 0.06.960.709 I slot       select: id  1 | task -1 | selected slot by LCP similarity, f_sim_best = 0.500 (> 0.100 thold), f_keep = 0.003
+[47365] parse: error parsing grammar: expecting ')' at 
+[47365] 
+[47365] root ::= (
+[47365] 0.06.966.008 E failed to parse grammar
+[47365] 0.06.966.078 E srv    send_error: task id = 344, error: Failed to initialize samplers: failed to parse grammar
+[47365] 0.06.966.097 E srv  process_sing: failed to launch slot with task, id_task = 344
+[47365] 0.06.966.234 W srv          stop: cancel task, id_task = 344
+[47365] 0.06.967.983 I slot       select: id  0 | task -1 | selected slot by LRU, n_tokens = 511, t_last = 2426586208
+[47365] 0.06.968.130 I slot launch_slot_: id  0 | task 346 | processing task, is_child = 0
+[47365] 0.07.000.268 I slot print_timing: id  0 | task 346 | prompt eval time =      32.07 ms /    20 tokens (    1.60 ms per token,   623.60 tokens per second)
+[47365] 0.07.000.274 I slot print_timing: id  0 | task 346 |        eval time =       0.00 ms /     1 tokens (    0.00 ms per token,     0.00 tokens per second)
+[47365] 0.07.000.275 I slot print_timing: id  0 | task 346 |       total time =      32.07 ms /    21 tokens
+[47365] 0.07.000.276 I slot print_timing: id  0 | task 346 |    graphs reused =        329
+[47365] 0.07.000.277 I slot print_timing: id  0 | task 346 |   graph reallocs =          0    /     0        (same size) / (changed size)
+[47365] 0.07.000.299 I slot      release: id  0 | task 346 | stop processing: n_tokens = 20, truncated = 0
+[47365] 0.07.006.990 I slot       select: id  1 | task -1 | selected slot by LRU, n_tokens = 300, t_last = 2431262038
+[47365] 0.07.007.124 I slot launch_slot_: id  1 | task 348 | processing task, is_child = 0
+[47365] 0.07.007.499 I slot       select: id  0 | task -1 | selected slot by LRU, n_tokens = 20, t_last = 2431309363
+[47365] 0.07.007.581 I slot launch_slot_: id  0 | task 349 | processing task, is_child = 0
+[47365] 0.07.138.873 I slot print_timing: id  0 | task 349 | prompt eval time =      78.96 ms /    25 tokens (    3.16 ms per token,   316.61 tokens per second)
+[47365] 0.07.138.904 I slot print_timing: id  0 | task 349 |        eval time =      52.28 ms /     4 tokens (   17.43 ms per token,    57.38 tokens per second)
+[47365] 0.07.138.905 I slot print_timing: id  0 | task 349 |       total time =     131.25 ms /    29 tokens
+[47365] 0.07.138.906 I slot print_timing: id  0 | task 349 |    graphs reused =        331
+[47365] 0.07.138.907 I slot print_timing: id  0 | task 349 |   graph reallocs =          0    /     0        (same size) / (changed size)
+[47365] 0.07.139.037 I slot      release: id  0 | task 349 | stop processing: n_tokens = 28, truncated = 0
+[47365] 0.07.139.221 I slot print_timing: id  1 | task 348 | prompt eval time =      79.22 ms /    19 tokens (    4.17 ms per token,   239.85 tokens per second)
+[47365] 0.07.139.222 I slot print_timing: id  1 | task 348 |        eval time =      52.35 ms /     4 tokens (   17.45 ms per token,    57.31 tokens per second)
+[47365] 0.07.139.223 I slot print_timing: id  1 | task 348 |       total time =     131.57 ms /    23 tokens
+[47365] 0.07.139.225 I slot print_timing: id  1 | task 348 |    graphs reused =        331
+[47365] 0.07.139.225 I slot print_timing: id  1 | task 348 |   graph reallocs =          0    /     0        (same size) / (changed size)
+[47365] 0.07.139.236 I slot      release: id  1 | task 348 | stop processing: n_tokens = 23, truncated = 0
+[47365] 0.07.139.261 I slot       select: id  0 | task -1 | selected slot by LRU, n_tokens = 28, t_last = 2431448103
+[47365] 0.07.139.911 I slot launch_slot_: id  0 | task 350 | processing task, is_child = 0
+[47365] 0.07.235.960 I slot print_timing: id  0 | task 350 | prompt eval time =      48.72 ms /    30 tokens (    1.62 ms per token,   615.80 tokens per second)
+[47365] 0.07.235.989 I slot print_timing: id  0 | task 350 |        eval time =      46.79 ms /     4 tokens (   15.60 ms per token,    64.11 tokens per second)
+[47365] 0.07.235.990 I slot print_timing: id  0 | task 350 |       total time =      95.51 ms /    34 tokens
+[47365] 0.07.235.991 I slot print_timing: id  0 | task 350 |    graphs reused =        333
+[47365] 0.07.235.992 I slot print_timing: id  0 | task 350 |   graph reallocs =          0    /     0        (same size) / (changed size)
+[47365] 0.07.236.013 I slot      release: id  0 | task 350 | stop processing: n_tokens = 33, truncated = 0
+[47365] 0.07.241.897 I slot       select: id  1 | task -1 | selected slot by LRU, n_tokens = 23, t_last = 2431448300
+[47365] 0.07.242.849 I slot launch_slot_: id  0 | task 360 | processing task, is_child = 1
+[47365] 0.07.242.902 I slot launch_slot_: id  1 | task 359 | processing task, is_child = 0
+[47365] 0.07.392.782 I slot print_timing: id  1 | task 359 | prompt eval time =      52.76 ms /    40 tokens (    1.32 ms per token,   758.16 tokens per second)
+[47365] 0.07.392.787 I slot print_timing: id  1 | task 359 |        eval time =      97.08 ms /     5 tokens (   24.27 ms per token,    41.20 tokens per second)
+[47365] 0.07.392.788 I slot print_timing: id  1 | task 359 |       total time =     149.84 ms /    45 tokens
+[47365] 0.07.392.789 I slot print_timing: id  1 | task 359 |    graphs reused =        333
+[47365] 0.07.392.789 I slot print_timing: id  1 | task 359 |   graph reallocs =          0    /     0        (same size) / (changed size)
+[47365] 0.07.392.939 I slot      release: id  1 | task 359 | stop processing: n_tokens = 44, truncated = 0
+[47365] 0.07.393.184 I slot print_timing: id  0 | task 360 | prompt eval time =      52.90 ms /    40 tokens (    1.32 ms per token,   756.17 tokens per second)
+[47365] 0.07.393.185 I slot print_timing: id  0 | task 360 |        eval time =      97.35 ms /     5 tokens (   24.34 ms per token,    41.09 tokens per second)
+[47365] 0.07.393.186 I slot print_timing: id  0 | task 360 |       total time =     150.25 ms /    45 tokens
+[47365] 0.07.393.187 I slot print_timing: id  0 | task 360 |    graphs reused =        333
+[47365] 0.07.393.188 I slot print_timing: id  0 | task 360 |   graph reallocs =          0    /     0        (same size) / (changed size)
+[47365] 0.07.393.446 I slot      release: id  0 | task 360 | stop processing: n_tokens = 44, truncated = 0
+[47365] 0.07.402.462 I slot       select: id  0 | task -1 | selected slot by LRU, n_tokens = 0, t_last = 2431702509
+[47365] 0.07.402.561 I slot launch_slot_: id  0 | task 367 | processing task, is_child = 0
+0.39.240.844 E srv    operator(): http client error: Failed to read connection
+[47365] 0.08.425.482 W srv          stop: cancel task, id_task = 367
+[47365] 0.08.441.216 I slot      release: id  0 | task 367 | stop processing: n_tokens = 111, truncated = 0
+[47365] 0.09.904.751 I slot       select: id  1 | task -1 | selected slot by LRU, n_tokens = 44, t_last = 2431702005
+[47365] 0.09.905.169 I slot launch_slot_: id  1 | task 431 | processing task, is_child = 0
+[47365] 0.09.906.926 I slot       select: id  0 | task -1 | selected slot by LCP similarity, f_sim_best = 1.000 (> 0.100 thold), f_keep = 0.450
+[47365] 0.09.907.154 I slot launch_slot_: id  0 | task 432 | processing task, is_child = 0
+[47365] 0.09.907.178 W slot   operator(): id  0 | task 432 | need to evaluate at least 1 token for each active slot (n_past = 50, task.n_tokens() = 50)
+[47365] 0.09.907.193 W slot   operator(): id  0 | task 432 | n_past was set to 49
+0.42.241.483 E srv    operator(): http client error: Failed to read connection
+[47365] 0.11.419.431 W srv          stop: cancel task, id_task = 462
+0.43.238.668 E srv    operator(): http client error: Failed to read connection
+0.43.238.693 E srv    operator(): http client error: Failed to read connection
+[47365] 0.12.905.068 W srv          stop: cancel task, id_task = 431
+[47365] 0.12.905.580 I slot      release: id  1 | task 431 | stop processing: n_tokens = 233, truncated = 0
+[47365] 0.12.906.987 W srv          stop: cancel task, id_task = 432
+[47365] 0.12.919.361 I slot      release: id  0 | task 432 | stop processing: n_tokens = 234, truncated = 0
+[47365] 0.13.909.643 I slot       select: id  1 | task -1 | selected slot by LRU, n_tokens = 233, t_last = 2437214688
+[47365] 0.13.913.472 I slot launch_slot_: id  1 | task 624 | processing task, is_child = 0
+0.45.240.717 E srv    operator(): http client error: Failed to read connection
+[47365] 0.14.676.263 I slot print_timing: id  1 | task 624 | prompt eval time =     614.37 ms /   500 tokens (    1.23 ms per token,   813.84 tokens per second)
+[47365] 0.14.676.270 I slot print_timing: id  1 | task 624 |        eval time =     144.72 ms /    12 tokens (   13.16 ms per token,    76.01 tokens per second)
+[47365] 0.14.676.271 I slot print_timing: id  1 | task 624 |       total time =     759.09 ms /   512 tokens
+[47365] 0.14.676.273 I slot print_timing: id  1 | task 624 |    graphs reused =        585
+[47365] 0.14.676.273 I slot print_timing: id  1 | task 624 |   graph reallocs =          0    /     0        (same size) / (changed size)
+[47365] 0.14.676.306 I slot      release: id  1 | task 624 | stop processing: n_tokens = 511, truncated = 1
+[47365] 0.18.214.453 I slot       select: id  0 | task -1 | selected slot by LCP similarity, f_sim_best = 1.000 (> 0.100 thold), f_keep = 0.214
+[47365] 0.18.214.616 I slot launch_slot_: id  0 | task 637 | processing task, is_child = 0
+[47365] 0.18.222.803 W slot   operator(): id  0 | task 637 | need to evaluate at least 1 token for each active slot (n_past = 50, task.n_tokens() = 50)
+[47365] 0.18.222.847 W slot   operator(): id  0 | task 637 | n_past was set to 49
+0.49.753.760 I srv        unload: stopping model instance name=tiny-a
+[47365] 0.18.927.091 I srv    operator(): exit command received, exiting...
+[47365] 0.18.931.005 W srv          stop: cancel task, id_task = 637
+[47365] 0.18.940.402 I srv    operator(): operator(): cleaning up before exit...
+0.49.794.244 I srv           run: instance name=tiny-a exited with status 0
+3.06.902.394 I srv          load: spawning server instance with name=tiny-b on port 59221
+3.06.902.476 I srv          load: spawning server instance with args:
+3.06.902.477 I srv          load:   /tmp/claude-0/s/124942726382/scratchpad/bin/new/llama-b13681/llama-server
+3.06.902.478 I srv          load:   --host
+3.06.902.479 I srv          load:   127.0.0.1
+3.06.902.481 I srv          load:   --log-colors
+3.06.902.481 I srv          load:   off
+3.06.902.481 I srv          load:   --metrics
+3.06.902.481 I srv          load:   --port
+3.06.902.482 I srv          load:   59221
+3.06.902.482 I srv          load:   --alias
+3.06.902.482 I srv          load:   tiny-b
+3.06.902.535 I srv          load:   --ctx-size
+3.06.902.536 I srv          load:   1024
+3.06.902.537 I srv          load:   --model
+3.06.902.537 I srv          load:   /tmp/claude-0/s/124942726382/scratchpad/exp/models/tiny-b.gguf
+3.06.902.537 I srv          load:   --n-gpu-layers
+3.06.902.538 I srv          load:   0
+[59221] 0.00.028.366 I srv  llama_server: initializing ...
+[59221] 0.00.028.432 I cmn  common_param: common_params_print_info: verbosity = 3 (adjust with the `-lv N` CLI arg)
+[59221] 0.00.034.143 W srv  server_setup: security: no API key is set and CORS allows all origins (see https://github.com/ggml-org/llama.cpp/pull/25655)
+[59221] 0.00.036.375 I srv    load_model: loading model '/tmp/claude-0/s/124942726382/scratchpad/exp/models/tiny-b.gguf'
+[59221] 0.00.506.162 I cmn          init: llama threadpool init, n_threads = 4
+[59221] 0.03.239.380 I srv    load_model: initializing, n_slots = 4, n_ctx_slot = 1024, kv_unified = 'true'
+[59221] 0.03.239.552 I srv    load_model: prompt sharing between slots is enabled
+[59221] 0.03.242.189 I srv  server_run_i: model loaded
+[59221] 0.03.242.434 I srv  server_on_li: listening on http://localhost:59221
+[59221] 0.03.246.445 I srv    operator(): child server monitoring thread started, waiting for EOF on stdin...
+3.15.435.369 I srv        unload: stopping model instance name=tiny-b
+[59221] 0.08.524.537 I srv    operator(): exit command received, exiting...
+[59221] 0.08.524.720 I srv    operator(): operator(): cleaning up before exit...
+3.15.449.133 I srv           run: instance name=tiny-b exited with status 0
+3.16.944.883 I srv          load: spawning server instance with name=tiny-b on port 42951
+3.16.944.956 I srv          load: spawning server instance with args:
+3.16.944.957 I srv          load:   /tmp/claude-0/s/124942726382/scratchpad/bin/new/llama-b13681/llama-server
+3.16.944.957 I srv          load:   --host
+3.16.944.957 I srv          load:   127.0.0.1
+3.16.944.957 I srv          load:   --log-colors
+3.16.944.958 I srv          load:   off
+3.16.944.958 I srv          load:   --metrics
+3.16.944.958 I srv          load:   --port
+3.16.944.958 I srv          load:   42951
+3.16.944.958 I srv          load:   --alias
+3.16.944.958 I srv          load:   tiny-b
+3.16.944.959 I srv          load:   --ctx-size
+3.16.944.959 I srv          load:   1024
+3.16.944.959 I srv          load:   --model
+3.16.944.960 I srv          load:   /tmp/claude-0/s/124942726382/scratchpad/exp/models/tiny-b.gguf
+3.16.944.960 I srv          load:   --n-gpu-layers
+3.16.944.960 I srv          load:   0
+[42951] 0.00.026.836 I srv  llama_server: initializing ...
+[42951] 0.00.026.874 I cmn  common_param: common_params_print_info: verbosity = 3 (adjust with the `-lv N` CLI arg)
+[42951] 0.00.033.556 W srv  server_setup: security: no API key is set and CORS allows all origins (see https://github.com/ggml-org/llama.cpp/pull/25655)
+[42951] 0.00.035.913 I srv    load_model: loading model '/tmp/claude-0/s/124942726382/scratchpad/exp/models/tiny-b.gguf'
+[42951] 0.00.141.724 I cmn          init: llama threadpool init, n_threads = 4
+[42951] 0.04.422.089 I srv    load_model: initializing, n_slots = 4, n_ctx_slot = 1024, kv_unified = 'true'
+[42951] 0.04.422.271 I srv    load_model: prompt sharing between slots is enabled
+[42951] 0.04.425.253 I srv  server_run_i: model loaded
+[42951] 0.04.425.515 I srv  server_on_li: listening on http://localhost:42951
+[42951] 0.04.426.017 I srv    operator(): child server monitoring thread started, waiting for EOF on stdin...
+3.39.621.779 I srv        unload: stopping model instance name=tiny-b
+[42951] 0.22.664.698 I srv    operator(): exit command received, exiting...
+[42951] 0.22.665.101 I srv    operator(): operator(): cleaning up before exit...
+3.39.696.697 I srv           run: instance name=tiny-b exited with status 0
+3.41.131.028 I srv          load: spawning server instance with name=tiny-b on port 33571
+3.41.131.082 I srv          load: spawning server instance with args:
+3.41.131.083 I srv          load:   /tmp/claude-0/s/124942726382/scratchpad/bin/new/llama-b13681/llama-server
+3.41.131.083 I srv          load:   --host
+3.41.131.083 I srv          load:   127.0.0.1
+3.41.131.083 I srv          load:   --log-colors
+3.41.131.084 I srv          load:   off
+3.41.131.084 I srv          load:   --metrics
+3.41.131.084 I srv          load:   --port
+3.41.131.084 I srv          load:   33571
+3.41.131.085 I srv          load:   --alias
+3.41.131.085 I srv          load:   tiny-b
+3.41.131.085 I srv          load:   --ctx-size
+3.41.131.123 I srv          load:   1024
+3.41.131.124 I srv          load:   --model
+3.41.131.124 I srv          load:   /tmp/claude-0/s/124942726382/scratchpad/exp/models/tiny-b.gguf
+3.41.131.125 I srv          load:   --n-gpu-layers
+3.41.131.125 I srv          load:   0
+[33571] 0.00.083.907 I srv  llama_server: initializing ...
+[33571] 0.00.083.967 I cmn  common_param: common_params_print_info: verbosity = 3 (adjust with the `-lv N` CLI arg)
+[33571] 0.00.107.582 W srv  server_setup: security: no API key is set and CORS allows all origins (see https://github.com/ggml-org/llama.cpp/pull/25655)
+[33571] 0.00.117.475 I srv    load_model: loading model '/tmp/claude-0/s/124942726382/scratchpad/exp/models/tiny-b.gguf'
+[33571] 0.00.329.336 I cmn          init: llama threadpool init, n_threads = 4
+[33571] 0.06.493.034 I srv    load_model: initializing, n_slots = 4, n_ctx_slot = 1024, kv_unified = 'true'
+[33571] 0.06.493.090 I srv    load_model: prompt sharing between slots is enabled
+[33571] 0.06.495.312 I srv  server_run_i: model loaded
+[33571] 0.06.495.483 I srv  server_on_li: listening on http://localhost:33571
+[33571] 0.06.496.173 I srv    operator(): child server monitoring thread started, waiting for EOF on stdin...
+[33571] 1.24.436.996 I slot       select: id  0 | task -1 | selected slot by LRU, n_tokens = 0, t_last = -1
+[33571] 1.24.437.339 I slot launch_slot_: id  0 | task 0 | processing task, is_child = 0
+[33571] 1.27.496.343 I slot print_timing: id  0 | task 0 | prompt eval time =    1694.98 ms /   100 tokens (   16.95 ms per token,    59.00 tokens per second)
+[33571] 1.27.496.350 I slot print_timing: id  0 | task 0 |        eval time =    1363.92 ms /     2 tokens ( 1363.92 ms per token,     0.73 tokens per second)
+[33571] 1.27.496.351 I slot print_timing: id  0 | task 0 |       total time =    3058.90 ms /   102 tokens
+[33571] 1.27.496.358 I slot print_timing: id  0 | task 0 |    graphs reused =          1
+[33571] 1.27.496.359 I slot print_timing: id  0 | task 0 |   graph reallocs =          0    /     0        (same size) / (changed size)
+[33571] 1.27.496.411 I slot      release: id  0 | task 0 | stop processing: n_tokens = 101, truncated = 0
+[33571] 1.27.500.766 I slot       select: id  1 | task -1 | selected slot by LRU, n_tokens = 0, t_last = -1
+[33571] 1.27.500.899 I slot launch_slot_: id  1 | task 4 | processing task, is_child = 0
+[33571] 1.37.772.438 I slot print_timing: id  1 | task 4 | prompt eval time =    5294.15 ms /  1000 tokens (    5.29 ms per token,   188.89 tokens per second)
+[33571] 1.37.772.443 I slot print_timing: id  1 | task 4 |        eval time =    4975.96 ms /     5 tokens ( 1243.99 ms per token,     0.80 tokens per second)
+[33571] 1.37.772.444 I slot print_timing: id  1 | task 4 |       total time =   10270.11 ms /  1005 tokens
+[33571] 1.37.772.445 I slot print_timing: id  1 | task 4 |    graphs reused =          4
+[33571] 1.37.772.446 I slot print_timing: id  1 | task 4 |   graph reallocs =          0    /     0        (same size) / (changed size)
+[33571] 1.37.772.777 I slot      release: id  1 | task 4 | stop processing: n_tokens = 1004, truncated = 0
+5.24.060.124 I srv    operator(): operator(): cleaning up before exit...
+5.24.060.284 I srv    unload_all: stopping model instance name=tiny-b
+[33571] 1.42.910.944 I srv    operator(): exit command received, exiting...
+[33571] 1.42.911.673 I srv    operator(): operator(): cleaning up before exit...
+5.24.080.188 I srv           run: instance name=tiny-b exited with status 0

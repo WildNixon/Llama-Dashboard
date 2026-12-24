@@ -1,0 +1,12 @@
+server start
+spawn tiny-a 35865 at 0.2
+call tiny-a 35865 task 4 slot Some(3) at 2.8 Ok new 30 in 50 ms, reused 0, out 4 in 40.02 ms, draft None/None, -
+call tiny-a 35865 task 9 slot Some(2) at 2.9 Ok new 31 in 42.2 ms, reused 0, out 5 in 45.73 ms, draft None/None, -
+call tiny-a 35865 task 15 slot Some(1) at 3.0 Ok new 32 in 52.4 ms, reused 0, out 6 in 81.66 ms, draft None/None, -
+call tiny-a 35865 task 24 slot Some(0) at 3.2 Ok new 33 in 46.81 ms, reused 0, out 7 in 66.13 ms, draft None/None, -
+call tiny-a 35865 task 32 slot Some(3) at 3.3 Ok new 34 in 44.38 ms, reused 0, out 8 in 73.2 ms, draft None/None, -
+call tiny-a 35865 task 41 slot Some(2) at 3.4 Ok new 35 in 47.6 ms, reused 0, out 9 in 87.09 ms, draft None/None, -
+call tiny-a 35865 task 53 slot Some(0) at 4.4 Ok new 40 in 161.72 ms, reused 0, out 50 in 852.27 ms, draft None/None, -
+call tiny-a 35865 task 51 slot Some(1) at 4.4 Ok new 40 in 161.83 ms, reused 0, out 50 in 852.76 ms, draft None/None, -
+call tiny-a 35865 task 52 slot Some(3) at 4.4 Ok new 40 in 162.28 ms, reused 0, out 50 in 852.46 ms, draft None/None, -
+call tiny-a 35865 task 108 slot Some(2) at 4.5 Rejected new 0 in 0 ms, reused 0, out 0 in 0 ms, draft None/None, request (9000 tokens) exceeds the available context size (8192 tokens), try increasing it

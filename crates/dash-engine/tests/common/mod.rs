@@ -70,7 +70,15 @@ impl Server {
             .local_addr()
             .unwrap()
             .port();
-        let log = std::fs::File::create(dir.join("log")).unwrap();
+        std::fs::write(
+            dir.join("log"),
+            "===== dashboard start 2026-06-15 12:00:00 =====\n",
+        )
+        .unwrap();
+        let log = std::fs::OpenOptions::new()
+            .append(true)
+            .open(dir.join("log"))
+            .unwrap();
         let mut command = Command::new(exe);
         command
             .args([
@@ -144,5 +152,13 @@ pub async fn until(what: &str, mut check: impl AsyncFnMut() -> bool) {
             "never happened: {what}"
         );
         tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+/// Unix time of the start line in a log.
+pub fn log_start(log: &[u8]) -> f64 {
+    match dash_engine::log::LogParser::new(0).push(log).first() {
+        Some(dash_engine::log::LogEvent::ServerStart { at }) => *at,
+        other => panic!("no start line but {other:?}"),
     }
 }
