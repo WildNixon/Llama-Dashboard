@@ -1,44 +1,196 @@
 {
-  "status": "TEMPLATE: not registered. The grader fills every <...> and every null below, sets this to \"registered\", and commits the file before any counted data exists. gym/run.py refuses a counted run until then.",
-  "prereg_id": "G7-v1-<the question in 3-5 words>",
-  "lane": "G7",
-  "title": "Diagnosis and speed",
-  "written_at": "<ISO-8601 time with UTC offset>",
-  "written_by": "<the grader's badge id: never the builder's, never the manager who directed the build>",
-  "written_before": "<proof that no counted data existed, e.g. 'gym/series/G7.json held no point'>",
-  "supersedes": null,
-  "question": "<Does the thing under test do the task, as it ships?>",
-  "null": "the mean of each unit's values: the strongest answer that knows nothing the thing under test is meant to know",
-  "unit_of_inference": "one distinct list of values; a list seen twice counts once",
-  "statistic": "headline = percent of units answered right; delta = answers minus the null, in points, paired by unit",
-  "estimator": "paired bootstrap resampling distinct units, B = 2000, seed 0 (gym_kit.paired_bootstrap)",
-  "min_n": {"units": null, "comment": "the grader sets this before any counted data: the fewest units a verdict may rest on"},
-  "bars": [
-    {"id": "b1", "what": "headline >= threshold, in percent", "kind": "guard", "threshold": null,
-     "comment": "the grader sets the threshold before any counted data; it never moves after"},
-    {"id": "b2", "what": "the CI lower bound of the delta is above 0: the answers beat the null", "kind": "ship"}
-  ],
-  "vetoes": [
-    {"name": "padding", "what": "a repeated list counts once; a list of fewer than 3 values is skipped and counted"}
-  ],
-  "controls": [
-    {"name": "rotated_key", "expect": "the answers score at most 20 percent against the truth rotated by one unit", "void_if": "above 20"},
-    {"name": "grader_selfcheck", "expect": "the true key scores 100 and an all-wrong key 0, every run", "void_if": "either is graded wrong"},
-    {"name": "stand_in", "expect": "the artifacts come from the contract's command", "void_if": "a counted run graded the lane's stand-in"},
-    {"name": "blast_radius", "expect": "git status is clean after the run", "void_if": "the run changed the checkout"}
-  ],
-  "decision_rule": {
-    "VOID": "any control fails, or the artifact is missing (report n = 0)",
-    "MEASURING": "units < min_n.units",
-    "FAIL": "b1 fails, or the CI of the delta lies below 0",
-    "PASS": "b1 holds and the CI of the delta lies above 0",
-    "MARGINAL": "b1 holds and the CI of the delta straddles 0"
+ "status": "registered",
+ "prereg_id": "G7-v1-findings-bench-gateway",
+ "lane": "G7",
+ "title": "Diagnosis and speed: findings, probe, speed test, reuse, gateway",
+ "written_at": "2026-12-24T03:57:11+00:00",
+ "written_by": "independent grader session (no badge: this container has no crew office); not the builder, not the manager who directed the build",
+ "written_before": "gym/series/G7.json held no point, and the grader had seen no program and no builder code, only the contract, docs/API.md, docs/FAKE_LLAMA.md, dash-types and launcher.py",
+ "supersedes": null,
+ "question": "Does each planted cause give its finding and a healthy server none, are probe, reuse and speed test numbers right, does a speed test leave everything as it was, and is the gateway invisible to the client and exact in the records?",
+ "null": "none is scored: a unit is a yes-or-no behaviour. The dumb winner, a program that answers ok to everything, is caught because effects are read from the fake server, the process table and files, not from the answer",
+ "unit_of_inference": "one named behaviour, driven with inputs the grader chose; it holds when every one of its checks holds. Checks are never averaged",
+ "statistic": "units that hold; the headline (percent of units that hold) is only for the chart",
+ "min_n": {
+  "units": 20
+ },
+ "bars": [
+  {
+   "id": "b1",
+   "what": "every registered P0 unit holds",
+   "kind": "ship",
+   "threshold": 100
+  }
+ ],
+ "units": [
+  {
+   "id": "G7-HEALTHY",
+   "req": "DIAG-01",
+   "what": "24 good calls on two models: no finding at all",
+   "p": "P0"
   },
-  "contract": {
-    "path": "",
-    "sha256": "",
-    "comment": "Once the builder's contract exists, the grader reads it and pins it here: path = \"gym/contracts/G7-artifacts.md\" (from the checkout's top), sha256 = the sha256 of that file as read. A later change to the contract is pinned by a dated amendment, never by editing this block."
+  {
+   "id": "G7-SPILL",
+   "req": "DIAG-01",
+   "what": "spill, from the card file; gone when the cause is",
+   "p": "P0"
   },
-  "constants_pinned_in_code": ["MIN_VALUES = 3", "CONTROL_MAX = 20.0", "TOLERANCE = 1e-9"],
-  "amendments": []
+  {
+   "id": "G7-LOW-VRAM",
+   "req": "DIAG-01",
+   "what": "low_vram; gone when the cause is",
+   "p": "P0"
+  },
+  {
+   "id": "G7-SHARING",
+   "req": "DIAG-01",
+   "what": "watched_sharing",
+   "p": "P0"
+  },
+  {
+   "id": "G7-NOT-ANSWERING",
+   "req": "DIAG-01",
+   "what": "not_answering, from a frozen model process",
+   "p": "P0"
+  },
+  {
+   "id": "G7-CONTEXT",
+   "req": "DIAG-01",
+   "what": "near_context, rejected_calls and truncated, each on its own model",
+   "p": "P0"
+  },
+  {
+   "id": "G7-SLOW",
+   "req": "DIAG-01",
+   "what": "slow_output, slow_prompt and speed_limit_drop after 14 calls at the usual speed and 6 at a sixth or less",
+   "p": "P0"
+  },
+  {
+   "id": "G7-CACHE-RAM",
+   "req": "DIAG-01",
+   "what": "cache_ram, with a prompt cache of three quarters of this machine's memory",
+   "p": "P0"
+  },
+  {
+   "id": "G7-LOW-REUSE",
+   "req": "DIAG-01",
+   "what": "low_reuse, after 16 long prompts that share nothing",
+   "p": "P0"
+  },
+  {
+   "id": "G7-PROBE",
+   "req": "DIAG-02",
+   "what": "tokens, candidates and text; entropy in bits equals the grader's own sum; never loads a model",
+   "p": "P0"
+  },
+  {
+   "id": "G7-BENCH-KEEP",
+   "req": "DIAG-03",
+   "what": "default tests where nothing is better: each change alone, no recommendation, advice to keep the settings; the setup is back and no file changed",
+   "p": "P0"
+  },
+  {
+   "id": "G7-BENCH-BETTER",
+   "req": "DIAG-03",
+   "what": "one change made four times as fast is recommended; the setup is back",
+   "p": "P0"
+  },
+  {
+   "id": "G7-BENCH-CANCEL",
+   "req": "DIAG-03",
+   "what": "the setup is back after a cancel",
+   "p": "P0"
+  },
+  {
+   "id": "G7-BENCH-FAIL",
+   "req": "DIAG-03",
+   "what": "the setup is back after the server crashed inside the test, and the failure is told",
+   "p": "P0"
+  },
+  {
+   "id": "G7-REUSE",
+   "req": "DIAG-04",
+   "what": "/api/reuse equals the ledger, by project and model",
+   "p": "P0"
+  },
+  {
+   "id": "G7-GW-RULES",
+   "req": "DIAG-05",
+   "what": "409, 404 and 403 as written; refused requests reach no model",
+   "p": "P0"
+  },
+  {
+   "id": "G7-GW-BYTES",
+   "req": "DIAG-05",
+   "what": "answers equal llama-server's own, streamed or not, refusals too",
+   "p": "P0"
+  },
+  {
+   "id": "G7-GW-ROWS",
+   "req": "DIAG-05",
+   "what": "one row per call with the project, the role's model and the client's true first-token time; output streams through",
+   "p": "P0"
+  },
+  {
+   "id": "G7-GW-LEAVES",
+   "req": "DIAG-05",
+   "what": "a client that leaves cancels the call; an error is passed on and never tried again",
+   "p": "P0"
+  },
+  {
+   "id": "G7-GW-502",
+   "req": "DIAG-05",
+   "what": "502 when llama-server is gone",
+   "p": "P0"
+  }
+ ],
+ "live_controls": [
+  "entropy-in-nats",
+  "one-byte-more"
+ ],
+ "controls": [
+  {
+   "name": "entropy-in-nats",
+   "expect": "the same entropy in nats must not pass for bits",
+   "void_if": "it holds"
+  },
+  {
+   "name": "one-byte-more",
+   "expect": "the server's own bytes with one space more must not pass for equal",
+   "void_if": "it holds"
+  },
+  {
+   "name": "grader_selfcheck",
+   "expect": "every operator accepts a true value and rejects a false one, and no check of the run would hold against a wrong expected value",
+   "void_if": "any is judged wrong"
+  },
+  {
+   "name": "stand_in",
+   "expect": "the programs come from the contract's command",
+   "void_if": "a counted run drove the lane's Python stand-in"
+  }
+ ],
+ "decision_rule": {
+  "VOID": "a control holds or did not run, the self-check fails, the lane's own code breaks, or checks come for a unit not registered here (n = 0)",
+  "FAIL": "a P0 unit was driven and does not hold, however many others do",
+  "STARVED": "no P0 unit fails, but one could not be driven because this machine lacks something, or the build gave no programs; the rows say what",
+  "MEASURING": "no P0 unit fails, and some were not driven (GYM_ONLY picked a part)",
+  "MARGINAL": "every P0 unit holds and a P1 unit does not",
+  "PASS": "every registered unit holds, optional ones aside",
+  "SATURATED": "never used: a yes-or-no behaviour has no scale to be pinned on"
+ },
+ "not_covered": [
+  "DIAG-06 (P1), draft acceptance: docs/FAKE_LLAMA.md gives the fake no way to draft, so nothing can drive it. See GRADER-QUESTIONS.md.",
+  "Gateway bytes are compared with ids and numbers masked, because times differ between two calls; the text is compared unmasked.",
+  "Whether advice is wise on a real card (M9, PC-06)."
+ ],
+ "contract": {
+  "path": "gym/contracts/G7-artifacts.md",
+  "sha256": "0bf1dd2c959d4a27f3401b26d46261f99dfebd76e37c297a41e04505b8052677"
+ },
+ "constants_pinned_in_code": [
+  "entropy within 0.01 bit",
+  "first-token time within 250 ms"
+ ],
+ "amendments": []
 }
