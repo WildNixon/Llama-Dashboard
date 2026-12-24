@@ -168,9 +168,8 @@ async fn the_last_minutes_of_a_model() {
         for list in [&mine["tps"], &mine["queued"], &mine["slots"][0]] {
             assert_eq!(len(list), len(&mine["t"]), "{h}");
         }
-        let has = |list: &serde_json::Value, v: serde_json::Value| {
-            list.as_array().unwrap().iter().any(|x| *x == v)
-        };
+        let has =
+            |list: &serde_json::Value, v: serde_json::Value| list.as_array().unwrap().contains(&v);
         assert!(
             has(&mine["queued"], json!(1)) && has(&mine["slots"][0], json!(2)),
             "{h}"
