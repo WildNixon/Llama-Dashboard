@@ -937,9 +937,9 @@ def live(lane, drive, bug="", only=None, root=None):
             shutil.rmtree(tmp, ignore_errors=True)
 
 
-def selftest(lane, drive, bugs, contract_only=()):
+def selftest(lane, drive, bugs, contract_only=(), p1_bugs=()):
     """Every word a lane can say, on planted records; then the whole lane on the honest stand-in (must PASS) and on
-    stand-ins with one planted bug each (the named unit must fail). bugs: [(bug, unit that must fail)]."""
+    stand-ins with one planted bug each (the named unit must fail). bugs: [(bug, unit that must fail)]; p1_bugs: the same for P1 units."""
     pre, bad = load_prereg(lane), [0]
     units = [u for u in pre.get("units") or [] if not u.get("optional")]
     p1 = [u["id"] for u in units if u.get("p") == "P1"]
@@ -979,11 +979,11 @@ def selftest(lane, drive, bugs, contract_only=()):
     except OSError as e:
         say(False, "the pinned contract: %s" % e)
 
-    res = together(lambda: live(lane, drive), *[lambda b=b, u=u: live(lane, drive, b, [u]) for b, u in bugs])
+    res = together(lambda: live(lane, drive), *[lambda b=b, u=u: live(lane, drive, b, [u]) for b, u in list(bugs) + list(p1_bugs)])
     got, facts = res[0]
     odd = [u for u, s in got["units"].items() if s in ("not driven", "fails") and not next(x for x in pre["units"] if x["id"] == u).get("optional")]
     fine = got["verdict"] == "PASS" or (got["verdict"] == "STARVED" and set(u for u, s in got["units"].items() if s == "blocked") <= set(contract_only))
     say(fine and not odd, "the honest stand-in: %s in %s s, %d units. %s" % (got["verdict"], facts.get("seconds"), got["n"], "" if fine else short(got["why"], 1500)))
-    for (b, u), (g, _) in zip(bugs, res[1:]):
-        say(g["verdict"] == "FAIL" and g["units"].get(u) == "fails", "planted bug %-18s want FAIL at %-16s got %s %s" % (b, u, g["verdict"], short((g["misses"].get(u) or [g["why"]])[0], 160)))
+    for (b, u), (g, _) in zip(list(bugs) + list(p1_bugs), res[1:]):
+        say(g["verdict"] == ("FAIL" if (b, u) not in p1_bugs else "MEASURING") and g["units"].get(u) == "fails", "planted bug %-18s want it to fail at %-16s got %s %s" % (b, u, g["verdict"], short((g["misses"].get(u) or [g["why"]])[0], 160)))
     return 1 if bad[0] else 0
