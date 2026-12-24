@@ -1,12 +1,13 @@
 //! Runs the real `llama-dash` in a folder of its own, against real fake-llama-server processes.
 #![allow(dead_code)]
+use dash_platform::Platform;
 use serde_json::{Value, json};
 use std::{
     collections::HashSet,
     net::{TcpListener, TcpStream},
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
-    sync::{Mutex, OnceLock},
+    sync::{Arc, Mutex, OnceLock},
     time::{Duration, Instant},
 };
 
@@ -14,20 +15,39 @@ pub const A: &str = "model-a";
 pub const B: &str = "model-b";
 pub const C: &str = "model-c";
 
-/// The fake server, built once if this test run has not built it.
+/// The fake server, built if it is missing or old. Cargo says where it put it.
 pub fn fake() -> &'static Path {
     static PATH: OnceLock<PathBuf> = OnceLock::new();
     PATH.get_or_init(|| {
         let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
         let built = Command::new(cargo)
-            .args(["build", "-q", "-p", "fake-llama"])
-            .status();
-        assert!(
-            built.is_ok_and(|s| s.success()),
-            "fake-llama could not be built"
-        );
-        Path::new(env!("CARGO_BIN_EXE_llama-dash")).with_file_name("fake-llama-server")
+            .args(["build", "-q", "-p", "fake-llama", "--message-format=json"])
+            .current_dir(env!("CARGO_MANIFEST_DIR"))
+            .stderr(Stdio::inherit())
+            .output()
+            .unwrap();
+        assert!(built.status.success(), "fake-llama could not be built");
+        let said = String::from_utf8_lossy(&built.stdout).into_owned();
+        let messages = said
+            .lines()
+            .filter_map(|l| serde_json::from_str::<Value>(l).ok());
+        let mut programs = messages.filter_map(|m| m["executable"].as_str().map(PathBuf::from));
+        programs
+            .find(|p| p.file_stem().is_some_and(|n| n == "fake-llama-server"))
+            .expect("cargo names the fake server it built")
     })
+}
+
+/// A program in a test's `bin` folder.
+pub fn program(name: &str) -> String {
+    format!("bin/{name}{}", std::env::consts::EXE_SUFFIX)
+}
+
+/// A copy, not a link: Windows does not delete any name of a program that is running somewhere.
+fn put_program(at: &Path) {
+    if cfg!(windows) || std::fs::hard_link(fake(), at).is_err() {
+        std::fs::copy(fake(), at).unwrap();
+    }
 }
 
 pub fn free_port() -> u16 {
@@ -45,32 +65,22 @@ pub fn free_port() -> u16 {
 }
 
 pub fn port_open(port: u16) -> bool {
-    TcpStream::connect(("127.0.0.1", port)).is_ok()
+    // With a limit, because Windows tries a closed port for two seconds.
+    TcpStream::connect_timeout(&([127, 0, 0, 1], port).into(), Duration::from_millis(300)).is_ok()
+}
+
+fn system() -> &'static dyn Platform {
+    static SYSTEM: OnceLock<Arc<dyn Platform>> = OnceLock::new();
+    &**SYSTEM.get_or_init(dash_platform::native)
 }
 
 pub fn alive(pid: u64) -> bool {
-    // A zombie has ended; it only waits for its parent.
-    std::fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|s| !s.contains(") Z "))
+    system().processes().contains_key(&(pid as u32))
 }
 
+/// Ends one process at once, as a crash does.
 pub fn kill(pid: u64) {
-    let _ = Command::new("kill").args(["-9", &pid.to_string()]).status();
-}
-
-/// Processes whose command line names this folder: everything a test started, and nothing else.
-fn started_in(dir: &Path) -> Vec<u64> {
-    let dir = dir.display().to_string();
-    let mut out = vec![];
-    for e in std::fs::read_dir("/proc").unwrap().flatten() {
-        let Ok(pid) = e.file_name().to_string_lossy().parse::<u64>() else {
-            continue;
-        };
-        let line = std::fs::read(e.path().join("cmdline")).unwrap_or_default();
-        if String::from_utf8_lossy(&line).contains(&dir) {
-            out.push(pid);
-        }
-    }
-    out
+    system().kill(pid as u32, false);
 }
 
 pub struct Dash {
@@ -89,7 +99,11 @@ impl Drop for Dash {
             let _ = c.kill();
             let _ = c.wait();
         }
-        started_in(self.dir.path()).into_iter().for_each(kill);
+        // The dashboard keeps the pid of the server it left running here, and takes the file away when it stops one.
+        let left = std::fs::read_to_string(self.path("logs/router.pid"));
+        if let Some(pid) = left.ok().and_then(|t| t.trim().parse().ok()) {
+            system().kill(pid, true);
+        }
     }
 }
 
@@ -111,7 +125,7 @@ impl Dash {
             std::fs::create_dir(root.join(sub)).unwrap();
         }
         for name in ["fake-llama-server", "llama-fit-params"] {
-            std::os::unix::fs::symlink(fake(), root.join("bin").join(name)).unwrap();
+            put_program(&root.join(program(name)));
         }
         let mut ini = String::from(
             "version = 1\n\n; keep this comment\n[*]\nn-gpu-layers = 99\nc = 8192\n\n",
@@ -135,7 +149,7 @@ impl Dash {
         let (port, router) = (free_port(), free_port());
         let watched = [free_port(), free_port()];
         let mut cfg = json!({
-            "server_exe": root.join("bin/fake-llama-server"), "models_dir": root.join("models"),
+            "server_exe": root.join(program("fake-llama-server")), "models_dir": root.join("models"),
             "host": "127.0.0.1", "router_port": router, "dashboard_port": port, "models_max": 2,
             "default_ctx": 8192, "default_gpu_layers": 99, "extra_args": [], "watch_ports": watched,
             "watch_names": {watched[0].to_string(): "sim", watched[1].to_string(): "other"},
@@ -202,7 +216,12 @@ impl Dash {
     pub fn write(&self, name: &str, text: &str) {
         let tmp = self.path(&format!("{name}.new"));
         std::fs::write(&tmp, text).unwrap();
-        std::fs::rename(tmp, self.path(name)).unwrap();
+        // Windows refuses while someone is just reading the old one.
+        let begun = Instant::now();
+        while let Err(e) = std::fs::rename(&tmp, self.path(name)) {
+            assert!(begun.elapsed() < Duration::from_secs(3), "{name}: {e}");
+            std::thread::sleep(Duration::from_millis(20));
+        }
     }
 
     pub fn read(&self, name: &str) -> String {
@@ -259,7 +278,7 @@ impl Dash {
 
     /// A llama-server of another program, on a watched port.
     pub async fn other_server(&mut self, port: u16) -> u64 {
-        let c = Command::new(self.path("bin/fake-llama-server"))
+        let c = Command::new(self.path(&program("fake-llama-server")))
             .args([
                 "-m",
                 &self.path("models/model-b.gguf").display().to_string(),

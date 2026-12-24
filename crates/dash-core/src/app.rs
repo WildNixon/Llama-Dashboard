@@ -257,17 +257,22 @@ impl App {
 
     /// After an action was cut short: nothing may be left half started.
     async fn unwind(&self) {
-        let half_started = {
+        let (phase, pid) = {
             let mut l = self.live();
             l.step.clear();
             l.applying = None;
-            (l.phase == Phase::Starting).then_some(l.pid)
+            (l.phase, l.pid)
         };
-        if let Some(pid) = half_started {
+        if phase == Phase::Starting {
             self.live().server_gone(Phase::Stopped, "");
-            if let Some(pid) = pid {
-                self.os(move |s| s.kill(pid, true)).await;
-            }
+        }
+        // A stop that was cut short is carried through too; the process reader sees the end of it.
+        if matches!(phase, Phase::Starting | Phase::Stopping)
+            && let Some(pid) = pid
+        {
+            self.os(move |s| s.kill(pid, true)).await;
+        }
+        if phase == Phase::Starting {
             self.clear_pid();
         }
     }

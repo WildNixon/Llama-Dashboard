@@ -420,7 +420,7 @@ async fn t16_bad_exe_then_quick_cycles() {
     d.launch().await;
     d.fails("/api/server/start", json!({}), "not found").await;
     let mut cfg: Value = serde_json::from_str(&d.read("config.json")).unwrap();
-    cfg["server_exe"] = json!(d.path("bin/fake-llama-server"));
+    cfg["server_exe"] = json!(d.path(&program("fake-llama-server")));
     d.write("config.json", &cfg.to_string());
     d.relaunch().await;
     for _ in 0..3 {

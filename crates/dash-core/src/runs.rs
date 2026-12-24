@@ -299,16 +299,45 @@ pub(crate) fn run_end(s: LeaseStatus) -> RunStatus {
 
 fn sample(m: &Model) -> dash_data::store::ModelSample {
     let stats = m.stats.as_ref();
-    let generating = m.activity == Some(Activity::Generating);
     dash_data::store::ModelSample {
         model: m.id.clone(),
-        tps: stats
-            .filter(|s| generating && s.tps_live > 0.0)
-            .map(|s| s.tps_live),
+        // 0 says that it was not writing. Unknown is something else.
+        tps: match m.activity {
+            Some(Activity::Generating) => stats.map(|s| s.tps_live).filter(|v| *v > 0.0),
+            Some(Activity::Idle | Activity::Reading) => Some(0.0),
+            _ => None,
+        },
         ctx_used: stats.and_then(|s| s.slots.iter().map(|x| x.ctx_used).max()),
         n_ctx: stats.and_then(|s| s.slots.first()).map(|x| x.n_ctx),
         spill_mib: m.vram_shared_mib,
         vram_mib: m.vram_dedicated_mib,
         limit_pct: m.speed.as_ref().map(|s| s.percent),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_pause_is_not_an_unknown_speed() {
+        let tps = |activity, tps_live| {
+            let stats = Some(Stats {
+                tps_live,
+                ..Stats::default()
+            });
+            sample(&Model {
+                activity,
+                stats,
+                ..Model::default()
+            })
+            .tps
+        };
+        assert_eq!(tps(Some(Activity::Generating), 31.5), Some(31.5));
+        assert_eq!(tps(Some(Activity::Generating), 0.0), None);
+        assert_eq!(tps(Some(Activity::Idle), 0.0), Some(0.0));
+        assert_eq!(tps(Some(Activity::Reading), 0.0), Some(0.0));
+        assert_eq!(tps(Some(Activity::NotAnswering), 31.5), None);
+        assert_eq!(tps(None, 0.0), None);
     }
 }

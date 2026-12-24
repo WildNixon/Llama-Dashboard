@@ -31,7 +31,7 @@ fn main() -> io::Result<()> {
     println!("cargo:rerun-if-changed=build.rs");
     let mut files = String::new();
     if dist.is_dir() {
-        add(&dist.canonicalize()?, "", &mut files)?;
+        add(&std::path::absolute(&dist)?, "", &mut files)?;
     }
     let out = env::var("OUT_DIR").map_err(io::Error::other)?;
     fs::write(
