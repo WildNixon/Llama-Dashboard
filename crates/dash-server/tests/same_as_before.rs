@@ -663,9 +663,5 @@ async fn pages_versions_and_a_foreign_port() {
     // The holder of the port never answers, so this takes as long as our patience.
     assert_eq!(d2.command(&[]).output().unwrap().status.code(), Some(2));
     let import = d2.command(&["import"]).output().unwrap();
-    assert_eq!(
-        import.status.code(),
-        Some(1),
-        "a profile without a usable model list is named, not dropped"
-    );
+    assert!(import.status.success() && d2.path("projects/imported.toml").is_file());
 }

@@ -462,12 +462,12 @@ impl App {
                 return Ok(());
             }
             if failed || died {
-                let code = found
-                    .as_ref()
-                    .and_then(|m| m.exit_code)
-                    .map_or("?".to_string(), |c| c.to_string());
+                let how = match found.as_ref().and_then(|m| m.exit_code) {
+                    Some(code) => format!("failed to load (exit code {code})"),
+                    None => "stopped while loading".to_string(),
+                };
                 return Err(self.with_log(format!(
-                    "{id} failed to load (exit code {code}). It may not fit in memory: try a smaller context."
+                    "{id} {how}. It may not fit in memory: try a smaller context."
                 )));
             }
             if status == "loading" {

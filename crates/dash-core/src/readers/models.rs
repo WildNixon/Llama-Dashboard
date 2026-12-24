@@ -125,21 +125,13 @@ impl App {
         let now = util::now();
         let mut models: Vec<Model> = raw.iter().filter_map(entry).collect();
         self.reap_dead_loaders(&mut models, now).await;
-        let need_build = self.live().build.is_none();
-        let build = if need_build {
-            self.build_name().await
-        } else {
-            None
-        };
+        self.know_build().await;
         let reads: Vec<_> = {
             let mut l = self.live();
             if l.pid != pid || l.phase != Phase::Running {
                 return;
             }
             l.responsive = true;
-            if build.is_some() {
-                l.build = build;
-            }
             for m in &mut models {
                 let Some(until) = l.unloading.get(&m.id).copied() else {
                     continue;
@@ -193,12 +185,21 @@ impl App {
         }
     }
 
-    async fn build_name(&self) -> Option<String> {
-        let props = tokio::time::timeout(Duration::from_secs(1), self.router.props(None))
-            .await
-            .ok()?
-            .ok()?;
-        props.get("build_info")?.as_str().map(str::to_string)
+    /// Asks the server which build it is, once for each start.
+    pub(crate) async fn know_build(&self) {
+        let pid = {
+            let l = self.live();
+            if l.build.is_some() {
+                return;
+            }
+            l.pid
+        };
+        let props = tokio::time::timeout(Duration::from_secs(1), self.router.props(None)).await;
+        let Ok(Ok(props)) = props else { return };
+        let mut l = self.live();
+        if l.pid == pid {
+            l.build = props["build_info"].as_str().map(str::to_string);
+        }
     }
 
     /// b9524 can leave a model on `loading` for ever after its process died. A loading model whose own port stays

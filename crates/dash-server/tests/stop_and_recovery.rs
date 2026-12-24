@@ -161,7 +161,7 @@ async fn a_crash_overnight_is_repaired() {
     );
     assert_eq!(find(&s["models"], "id", A)["status"], "loaded");
     let run = d.ok(&format!("/api/runs/{}", s["run"]["id"])).await["run"].clone();
-    let kinds: Vec<&str> = run["events"]
+    let kinds: Vec<&str> = run["summary"]["warnings"]
         .as_array()
         .unwrap()
         .iter()
@@ -243,7 +243,7 @@ async fn three_failed_restarts_and_then_no_more() {
     })
     .await;
     let run = d.ok(&format!("/api/runs/{}", l["run_id"])).await["run"].clone();
-    let n = run["events"]
+    let n = run["summary"]["warnings"]
         .as_array()
         .unwrap()
         .iter()

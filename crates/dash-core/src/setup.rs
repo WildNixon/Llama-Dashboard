@@ -105,6 +105,9 @@ impl App {
         let r = self.set_up_inner(plan, &ids).await;
         self.live().applying = None;
         let (check, restarted) = r?;
+        // Whoever hears that it is ready must also see the models as loaded.
+        self.refresh().await;
+        self.know_build().await;
         let record = self.run_record(plan, &check, restarted, util::now() - begun);
         Ok(Done {
             check,

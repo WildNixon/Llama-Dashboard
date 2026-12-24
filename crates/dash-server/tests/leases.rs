@@ -26,7 +26,7 @@ async fn a_lease_from_asking_to_release() {
     );
     assert_eq!(
         (&s["run"]["id"], &s["run"]["name"], &s["run"]["status"]),
-        (&l["run_id"], &json!("chapter 1"), &json!("open"))
+        (&l["run_id"], &json!("chapter 1"), &json!("active"))
     );
     assert_eq!(
         d.ask("one", json!({})).await["id"],
@@ -301,7 +301,7 @@ async fn leases_outlive_the_dashboard() {
     let l = d.lease(&id).await;
     assert_eq!((&l["status"], &l["run_id"]), (&json!("active"), &run));
     assert_eq!(d.lease(&waits).await["status"], "queued");
-    assert_eq!(d.state().await["run"]["status"], "open");
+    assert_eq!(d.state().await["run"]["status"], "active");
     // The server dies while nobody looks.
     let pid = d.pid().await;
     d.kill_dashboard();

@@ -94,11 +94,14 @@ impl Book {
     /// Call `next` afterwards. The second value is an implicit lease this one replaced.
     pub fn ask(&mut self, a: &Ask, now: f64) -> (Lease, Option<Lease>) {
         let same = |e: &Entry| e.lease.project == a.project && e.lease.profile == a.profile;
+        let holds = self.holder.as_ref().is_some_and(same);
+        // Someone who does not want to wait is not given a place in the queue they took earlier.
+        let no_wait = !a.wait && !holds && self.taken_by(a.project).is_some();
         if let Some(e) = self
             .holder
             .as_mut()
             .filter(|e| same(e))
-            .or(self.queue.iter_mut().find(|e| same(e)))
+            .or(self.queue.iter_mut().find(|e| !no_wait && same(e)))
         {
             // Asked for in earnest now, so it is protected like any other lease.
             e.lease.implicit = false;
