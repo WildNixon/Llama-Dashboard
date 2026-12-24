@@ -31,7 +31,6 @@ pub struct Loaded {
 #[serde(default)]
 pub struct Target {
     pub project: String,
-    pub project_name: String,
     pub profile: Profile,
     pub engine: Option<String>,
     pub auto_restart: bool,
@@ -278,7 +277,6 @@ impl Loaded {
         blocked_by.extend(self.blocked_by.get(name).cloned().unwrap_or_default());
         Ok(Target {
             project: p.id.clone(),
-            project_name: p.name.clone(),
             profile: profile.clone(),
             engine: p.engine.clone(),
             auto_restart: p.auto_restart,

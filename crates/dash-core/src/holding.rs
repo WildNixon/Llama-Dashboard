@@ -135,7 +135,7 @@ impl App {
     }
 
     /// Follows up a lease that has just lost the card: its setup is withdrawn and its run closed.
-    pub(crate) fn lease_ended(&self, l: &Lease) {
+    fn lease_ended(&self, l: &Lease) {
         {
             let token = lock(&self.lease_token);
             if token.0 == l.id {

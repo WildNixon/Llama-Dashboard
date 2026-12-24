@@ -397,18 +397,3 @@ data! {
         pub error: Option<String>,
     }
 }
-
-/// Every POST answers with at least this; extra keys depend on the path.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct Reply {
-    pub ok: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub error: Option<String>,
-    /// Set with HTTP 409: the same request with `"confirm": "<holder>"` will go ahead. `error` names who is disturbed.
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub needs_confirm: bool,
-    /// Set with `needs_confirm`: the id of the lease that `error` names.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub holder: Option<String>,
-}

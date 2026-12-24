@@ -138,7 +138,7 @@ impl App {
         }
     }
 
-    pub(crate) fn run_event(&self, run: i64, severity: Severity, kind: &str, text: &str) {
+    fn run_event(&self, run: i64, severity: Severity, kind: &str, text: &str) {
         let e = RunEvent {
             ts: util::now(),
             severity,
@@ -211,7 +211,7 @@ impl App {
 
     /// Says so once when a model does not fit on the card any more, with or without a run. Each model is judged by
     /// itself, because every program has a little shared memory.
-    pub(crate) fn watch_spill(&self) {
+    fn watch_spill(&self) {
         let (worst, known) = {
             let l = self.live();
             let loaded = l.models.iter().filter(|m| m.status == "loaded");

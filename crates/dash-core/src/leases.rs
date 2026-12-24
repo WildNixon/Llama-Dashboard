@@ -94,10 +94,6 @@ impl Book {
         self.holder.as_ref().map(|e| &e.lease)
     }
 
-    pub fn holder_name(&self) -> &str {
-        self.holder.as_ref().map_or("", |e| &e.name)
-    }
-
     fn new_entry(&mut self, a: &Ask, now: f64) -> Entry {
         self.count += 1;
         let lease = Lease {

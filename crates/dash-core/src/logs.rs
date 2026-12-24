@@ -328,7 +328,7 @@ impl App {
     }
 
     /// Fills in when a call ended and whose it was then.
-    pub(crate) fn credit(&self, mut c: Call, ts: f64) -> Call {
+    fn credit(&self, mut c: Call, ts: f64) -> Call {
         let l = self.live();
         c.ts = util::round(ts, 3);
         c.time = util::stamp(ts);

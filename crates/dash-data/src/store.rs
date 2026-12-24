@@ -7,6 +7,7 @@ mod samples;
 mod schema;
 
 use anyhow::Context;
+pub use calls::fnv;
 use dash_types::*;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Serialize, de::DeserializeOwned};

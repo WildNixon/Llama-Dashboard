@@ -50,7 +50,7 @@ impl Store {
             let nth = seen.entry(line).or_default();
             let key = LogKey {
                 file: "calls.jsonl".into(),
-                offset: fnv(line, *nth),
+                offset: fnv(line.iter().chain(&nth.to_le_bytes())),
             };
             *nth += 1;
             added += u64::from(insert(&tx, &call, Some(&key))?.1);
@@ -373,11 +373,10 @@ fn old_call(line: &[u8]) -> Option<Call> {
     (call.ts > 0.0 && !call.model.is_empty()).then_some(call)
 }
 
-/// FNV-1a. Written out because the standard library's hash may change between Rust versions, and this one is stored.
-fn fnv(line: &[u8], nth: u64) -> u64 {
-    line.iter()
-        .chain(&nth.to_le_bytes())
-        .fold(0xcbf2_9ce4_8422_2325, |h, b| {
-            (h ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3)
-        })
+/// FNV-1a, 64 bits. Written out because the standard library's hash may change between Rust versions, and this one is
+/// stored.
+pub fn fnv<'a>(bytes: impl IntoIterator<Item = &'a u8>) -> u64 {
+    bytes.into_iter().fold(0xcbf2_9ce4_8422_2325, |h, b| {
+        (h ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3)
+    })
 }

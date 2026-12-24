@@ -615,7 +615,7 @@ impl App {
         }
     }
 
-    pub(crate) fn with_log(&self, error: String) -> Fail {
+    fn with_log(&self, error: String) -> Fail {
         Fail {
             error,
             log: self.log_end(),
