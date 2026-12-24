@@ -32,7 +32,7 @@ pub struct Active {
 pub struct Reading {
     pub stats: Stats,
     pub activity: Activity,
-    /// When readings began to fail.
+    /// When readings began to fail, by `util::steady`.
     pub failing_since: Option<f64>,
     pub port: Option<u16>,
     /// By slot and task: when, how many tokens, and the speed worked out then.
@@ -113,6 +113,9 @@ pub struct Live {
     pub notices: Vec<(String, String)>,
     pub recovering: bool,
 }
+
+/// A server that has given no answer for this long is stuck, not busy.
+pub const STUCK_S: f64 = 900.0;
 
 impl Live {
     /// The active profile, while the server it was set up on still runs.
@@ -211,10 +214,8 @@ impl Live {
             .find(|w| w.from <= ts && w.to.is_none_or(|t| ts <= t))
     }
 
-    /// Whether some call is in progress, as far as the readings tell.
+    /// Whether some call is in progress, as far as the readings tell. `now` is by `util::steady`.
     pub fn call_in_progress(&self, now: f64) -> bool {
-        // A server that has answered nothing for this long is stuck, not busy.
-        const STUCK_S: f64 = 900.0;
         self.models
             .iter()
             .filter(|m| m.status == "loaded")

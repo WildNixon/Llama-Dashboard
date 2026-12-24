@@ -69,7 +69,6 @@ impl App {
                 _ => {
                     let mut l = self.live();
                     l.responsive = false;
-                    let now = util::now();
                     let loaded: Vec<String> = l
                         .models
                         .iter()
@@ -77,7 +76,7 @@ impl App {
                         .map(|m| m.id.clone())
                         .collect();
                     for id in loaded {
-                        l.readings.entry(id).or_default().failed(now);
+                        l.readings.entry(id).or_default().failed(util::steady());
                     }
                     if l.models.is_empty() {
                         drop(l);
@@ -255,13 +254,13 @@ impl App {
             let answer = match tokio::time::timeout(PATIENCE, &mut read).await {
                 Ok(a) => a,
                 Err(_) => {
-                    self.reading(key, port, |r| r.failed(util::now()));
+                    self.reading(key, port, |r| r.failed(util::steady()));
                     self.publish();
                     read.await
                 }
             };
             let Ok(raw) = answer else {
-                self.reading(key, port, |r| r.failed(util::now()));
+                self.reading(key, port, |r| r.failed(util::steady()));
                 return;
             };
             // Work the first speed out before showing it, instead of showing 0 until the next reading.
@@ -275,7 +274,7 @@ impl App {
             for _ in 0..3 {
                 tokio::time::sleep(Duration::from_millis(300)).await;
                 let Ok(again) = client.slots(model, PATIENCE).await else {
-                    self.reading(key, port, |r| r.failed(util::now()));
+                    self.reading(key, port, |r| r.failed(util::steady()));
                     self.publish();
                     return;
                 };

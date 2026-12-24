@@ -10,7 +10,6 @@ use crate::{
 };
 use dash_types::*;
 use serde_json::{Value, json};
-use std::sync::atomic::Ordering::SeqCst;
 use tokio_util::sync::CancellationToken;
 
 const LEASES: &str = "leases";
@@ -100,10 +99,12 @@ impl App {
 
     /// Once a second: note calls in progress, end leases nobody uses, and pass the card on.
     pub(crate) fn keep_leases(&self, now: f64) {
+        let steady = util::steady();
+        let holder = self.book().holder().map(|h| h.id.clone());
         let busy = {
             let l = self.live();
-            l.call_in_progress(now) || l.recovering || self.in_gateway.load(SeqCst) > 0
-        };
+            l.call_in_progress(steady) || l.recovering
+        } || holder.is_some_and(|h| lock(&self.passes).under_way(&h, steady));
         let ended = {
             let mut book = self.book();
             if busy {

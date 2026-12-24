@@ -123,7 +123,7 @@ pub async fn forward(
         streamed,
         text: Vec::new(),
         record: is_call,
-        _pass: pass,
+        pass,
     };
     let mut out = Response::new(Body::from_stream(Through {
         inner: answer.bytes_stream().boxed(),
@@ -147,6 +147,7 @@ impl Stream for Through {
     fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context) -> Poll<Option<Self::Item>> {
         let next = self.inner.poll_next_unpin(cx);
         if let Poll::Ready(Some(Ok(bytes))) = &next {
+            self.watch.pass.heard();
             self.watch.look(bytes);
         }
         next
@@ -162,7 +163,7 @@ struct Watch {
     /// The line being received when streaming; the whole answer otherwise, up to a limit.
     text: Vec<u8>,
     record: bool,
-    _pass: Pass,
+    pass: Pass,
 }
 
 impl Watch {
