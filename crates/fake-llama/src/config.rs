@@ -30,6 +30,8 @@ pub struct Config {
     pub slow_start_ms: u64,
     /// Whether /slots waits while a prompt is being read.
     pub slots_block: bool,
+    /// Share of drafted tokens that is accepted. 0: no drafting.
+    pub draft_accept: f64,
     pub crash_after_calls: u64,
 }
 
@@ -102,6 +104,7 @@ impl Config {
                 Some("false" | "0") => false,
                 _ => build == Build::B9524,
             },
+            draft_accept: number("draft_accept", 0.0).min(1.0),
             crash_after_calls: number("crash_after_calls", 0.0) as u64,
         }
     }

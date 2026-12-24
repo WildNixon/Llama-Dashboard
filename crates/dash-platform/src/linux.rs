@@ -1,0 +1,263 @@
+//! Linux, for tests. The card and the "stay awake" switch are files, so that a test can set and read them.
+use crate::{Platform, Proc, Spawn, gpu, is_llama_name, is_web_address, tree};
+use anyhow::{Context, Result};
+use dash_types::Gpu;
+use serde_json::Value;
+use std::{
+    collections::HashMap,
+    fs,
+    io::Error,
+    os::unix::process::{CommandExt, ExitStatusExt},
+    process::{Child, Command, ExitStatus, Stdio},
+    sync::{Mutex, MutexGuard},
+    time::{Duration, Instant},
+};
+
+/// `{"gpus":[Gpu],"memory":{"<port>":[dedicated,shared]}}`
+const FAKE_GPU: &str = "LLAMA_DASH_FAKE_GPU";
+const AWAKE_FILE: &str = "LLAMA_DASH_AWAKE_FILE";
+const SIGKILL: i32 = 9;
+
+unsafe extern "C" {
+    fn setsid() -> i32;
+    fn kill(pid: i32, signal: i32) -> i32;
+}
+
+enum Ours {
+    Running(Child),
+    Ended(i64),
+}
+
+#[derive(Default)]
+pub struct Linux {
+    children: Mutex<HashMap<u32, Ours>>,
+    gpu: gpu::Reader,
+}
+
+impl Linux {
+    fn children(&self) -> MutexGuard<'_, HashMap<u32, Ours>> {
+        self.children.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
+impl Platform for Linux {
+    fn processes(&self) -> HashMap<u32, Proc> {
+        let Ok(dir) = fs::read_dir("/proc") else {
+            return HashMap::new();
+        };
+        dir.flatten()
+            .filter_map(|entry| entry.file_name().to_str()?.parse().ok())
+            .filter_map(|pid| Some((pid, process(pid)?)))
+            .collect()
+    }
+
+    fn listeners(&self) -> HashMap<u16, u32> {
+        let sockets = listening_sockets(&fs::read_to_string("/proc/net/tcp").unwrap_or_default());
+        let mut out = HashMap::new();
+        let Ok(dir) = fs::read_dir("/proc") else {
+            return out;
+        };
+        let mut pids: Vec<u32> = dir
+            .flatten()
+            .filter_map(|e| e.file_name().to_str()?.parse().ok())
+            .collect();
+        // A child that inherited the socket comes after its parent.
+        pids.sort_unstable();
+        for pid in pids {
+            let Ok(files) = fs::read_dir(format!("/proc/{pid}/fd")) else {
+                continue;
+            };
+            for link in files.flatten().filter_map(|f| fs::read_link(f.path()).ok()) {
+                let inode = link
+                    .to_str()
+                    .and_then(|l| l.strip_prefix("socket:[")?.strip_suffix(']')?.parse().ok());
+                if let Some(port) = inode.and_then(|i: u64| sockets.get(&i)) {
+                    out.entry(*port).or_insert(pid);
+                }
+            }
+        }
+        out
+    }
+
+    fn is_llama(&self, name: &str) -> bool {
+        is_llama_name(name)
+    }
+
+    fn spawn(&self, s: &Spawn) -> Result<u32> {
+        let log = crate::open_log(s.log)?;
+        let mut command = Command::new(s.exe);
+        command
+            .args(s.args)
+            .current_dir(s.cwd)
+            .stdin(Stdio::null())
+            .stdout(
+                log.try_clone()
+                    .context("the log file cannot be shared with the program")?,
+            )
+            .stderr(log);
+        // SAFETY: setsid is async-signal-safe and touches no memory of this process.
+        unsafe {
+            command.pre_exec(|| match setsid() {
+                -1 => Err(Error::last_os_error()),
+                _ => Ok(()),
+            });
+        }
+        let child = command.spawn().with_context(|| crate::cannot_start(s))?;
+        let pid = child.id();
+        self.children().insert(pid, Ours::Running(child));
+        Ok(pid)
+    }
+
+    fn exit_code(&self, pid: u32) -> Option<i64> {
+        let mut children = self.children();
+        let ours = children.get_mut(&pid)?;
+        if let Ours::Running(child) = ours {
+            let status = child.try_wait().ok()??;
+            *ours = Ours::Ended(code(status));
+        }
+        match ours {
+            Ours::Ended(code) => Some(*code),
+            Ours::Running(_) => None,
+        }
+    }
+
+    fn kill(&self, pid: u32, whole_tree: bool) {
+        let pids = if whole_tree {
+            tree(pid, &self.processes())
+        } else {
+            vec![pid]
+        };
+        for pid in &pids {
+            // 0 and negative numbers would mean whole groups.
+            if let Ok(pid @ 2..) = i32::try_from(*pid) {
+                // SAFETY: a plain system call.
+                unsafe { kill(pid, SIGKILL) };
+            }
+        }
+        let start = Instant::now();
+        while start.elapsed() < Duration::from_secs(3) && pids.iter().any(|p| process(*p).is_some())
+        {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    fn gpus(&self) -> Option<Vec<Gpu>> {
+        match std::env::var_os(FAKE_GPU) {
+            Some(_) => serde_json::from_value(fake_card()?["gpus"].clone())
+                .ok()
+                .filter(|g: &Vec<Gpu>| !g.is_empty()),
+            None => self.gpu.read(),
+        }
+    }
+
+    fn gpu_memory(&self) -> HashMap<u32, (f64, f64)> {
+        let card = fake_card().unwrap_or(Value::Null);
+        let Some(memory) = card["memory"].as_object().filter(|m| !m.is_empty()) else {
+            return HashMap::new();
+        };
+        let owners = self.listeners();
+        let mut out: HashMap<u32, (f64, f64)> = HashMap::new();
+        for (port, used) in memory {
+            let owner = port.parse().ok().and_then(|p: u16| owners.get(&p));
+            let (Some(pid), Some(dedicated)) = (owner, used[0].as_f64()) else {
+                continue;
+            };
+            let sum = out.entry(*pid).or_default();
+            sum.0 += dedicated;
+            sum.1 += used[1].as_f64().unwrap_or(0.0);
+        }
+        out
+    }
+
+    fn keep_awake(&self, on: bool) {
+        if let Some(path) = std::env::var_os(AWAKE_FILE) {
+            let _ = fs::write(path, if on { "on" } else { "off" });
+        }
+    }
+
+    fn system_memory_mib(&self) -> Option<f64> {
+        let text = fs::read_to_string("/proc/meminfo").ok()?;
+        let line = text.lines().find_map(|l| l.strip_prefix("MemTotal:"))?;
+        let kib: f64 = line.split_whitespace().next()?.parse().ok()?;
+        Some(kib / 1024.0)
+    }
+
+    fn open_browser(&self, url: &str) {
+        if !is_web_address(url) {
+            return;
+        }
+        let mut command = Command::new("xdg-open");
+        command
+            .arg(url)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        if let Ok(mut child) = command.spawn() {
+            std::thread::spawn(move || child.wait());
+        }
+    }
+}
+
+/// None for a process that is gone or has ended.
+fn process(pid: u32) -> Option<Proc> {
+    let stat = fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    let (parent, short) = parse_stat(&stat)?;
+    // The short name is cut to 15 characters, so the program's own file name is better.
+    let name = fs::read_link(format!("/proc/{pid}/exe"))
+        .ok()
+        .and_then(|path| Some(path.file_name()?.to_string_lossy().into_owned()))
+        .map_or(short, |n| n.trim_end_matches(" (deleted)").to_string());
+    Some(Proc { pid, parent, name })
+}
+
+/// Parent and name from `pid (name) state parent ...`. The name can hold spaces and brackets.
+fn parse_stat(stat: &str) -> Option<(u32, String)> {
+    let (start, rest) = stat.rsplit_once(')')?;
+    let (_, name) = start.split_once('(')?;
+    let mut fields = rest.split_whitespace();
+    if matches!(fields.next()?, "Z" | "X") {
+        return None;
+    }
+    Some((fields.next()?.parse().ok()?, name.to_string()))
+}
+
+/// Socket inode to port, for listening sockets in /proc/net/tcp.
+fn listening_sockets(table: &str) -> HashMap<u64, u16> {
+    const LISTEN: &str = "0A";
+    table
+        .lines()
+        .skip(1)
+        .filter_map(|line| {
+            let fields: Vec<&str> = line.split_whitespace().collect();
+            let (local, state, inode) = (fields.get(1)?, fields.get(3)?, fields.get(9)?);
+            let port = u16::from_str_radix(local.rsplit_once(':')?.1, 16).ok()?;
+            (*state == LISTEN).then_some((inode.parse().ok()?, port))
+        })
+        .collect()
+}
+
+fn fake_card() -> Option<Value> {
+    let bytes = fs::read(std::env::var_os(FAKE_GPU)?).ok()?;
+    serde_json::from_slice(&bytes).ok()
+}
+
+/// A signal as the shell shows it: 128 + its number.
+fn code(status: ExitStatus) -> i64 {
+    let signal = || 128 + status.signal().unwrap_or(0);
+    i64::from(status.code().unwrap_or_else(signal))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stat_with_an_awkward_name() {
+        assert_eq!(
+            parse_stat("7 (a) b (c)) S 3 1"),
+            Some((3, "a) b (c)".into()))
+        );
+        assert_eq!(parse_stat("7 (gone) Z 3 1"), None);
+        assert_eq!(parse_stat("garbage"), None);
+    }
+}

@@ -1,0 +1,770 @@
+
+===== dashboard start 2026-12-24 03:30:44 =====
+0.00.041.540 I log_info: verbosity = 3 (adjust with the `-lv N` CLI arg)
+0.00.041.589 I system_info: n_threads = 4 (n_threads_batch = 4) / 4 | CPU : SSE3 = 1 | SSSE3 = 1 | AVX = 1 | AVX2 = 1 | F16C = 1 | FMA = 1 | BMI2 = 1 | AVX512 = 1 | AVX512_VBMI = 1 | AVX512_VNNI = 1 | AVX512_BF16 = 1 | AMX_INT8 = 1 | LLAMAFILE = 1 | OPENMP = 1 | REPACK = 1 | 
+0.00.041.595 I srv  llama_server: n_parallel is set to auto, using n_parallel = 4 and kv_unified = true
+0.00.042.491 I srv          init: running without SSL
+0.00.043.056 I srv          init: using 8 threads for HTTP server
+0.00.045.581 I srv   load_models: Loaded 0 cached model presets
+0.00.046.746 I srv   load_models: Loaded 3 custom model presets from /tmp/claude-0/s/124942726382/scratchpad/TMP-01/real/models.ini
+0.00.046.923 I srv    operator(): Available models (3) (*: custom preset)
+0.00.046.934 I srv    operator():   * default
+0.00.046.934 I srv    operator():   * tiny-a
+0.00.046.934 I srv    operator():   * tiny-b
+0.00.047.214 I srv  llama_server: starting router server, no model will be loaded in this process
+0.00.047.232 I srv         start: binding port with default address family
+0.00.049.257 I srv  llama_server: router server is listening on http://127.0.0.1:18524
+0.00.049.273 W srv  llama_server: NOTE: router mode is experimental
+0.00.049.274 W srv  llama_server:       it is not recommended to use this mode in untrusted environments
+0.24.165.553 I srv          load: spawning server instance with name=tiny-a on port 43095
+0.24.165.605 I srv          load: spawning server instance with args:
+0.24.165.605 I srv          load:   /tmp/claude-0/s/124942726382/scratchpad/bin/llama-b9524/llama-server
+0.24.165.605 I srv          load:   --host
+0.24.165.605 I srv          load:   127.0.0.1
+0.24.165.606 I srv          load:   --metrics
+0.24.165.606 I srv          load:   --port
+0.24.165.606 I srv          load:   43095
+0.24.165.606 I srv          load:   --alias
+0.24.165.606 I srv          load:   tiny-a
+0.24.165.606 I srv          load:   --ctx-size
+0.24.165.606 I srv          load:   4096
+0.24.165.607 I srv          load:   --model
+0.24.165.607 I srv          load:   /tmp/claude-0/s/124942726382/scratchpad/exp/models/tiny-a.gguf
+0.24.165.607 I srv          load:   --n-gpu-layers
+0.24.165.607 I srv          load:   0
+0.24.165.607 I srv          load:   --parallel
+0.24.165.607 I srv          load:   2
+0.24.167.203 I srv  proxy_reques: proxying request to model tiny-a on port 43095
+0.24.167.490 E srv    operator(): http client error: Could not establish connection
+[43095] 0.00.019.646 I log_info: verbosity = 3 (adjust with the `-lv N` CLI arg)
+[43095] 0.00.019.667 I device_info:
+[43095] 0.00.019.683 I   - CPU     : Intel(R) Xeon(R) Processor @ 2.10GHz (16087 MiB, 16087 MiB free)
+[43095] 0.00.019.726 I system_info: n_threads = 4 (n_threads_batch = 4) / 4 | CPU : SSE3 = 1 | SSSE3 = 1 | AVX = 1 | AVX2 = 1 | F16C = 1 | FMA = 1 | BMI2 = 1 | AVX512 = 1 | AVX512_VBMI = 1 | AVX512_VNNI = 1 | AVX512_BF16 = 1 | AMX_INT8 = 1 | LLAMAFILE = 1 | OPENMP = 1 | REPACK = 1 | 
+[43095] 0.00.019.791 I srv          init: running without SSL
+[43095] 0.00.019.842 I srv          init: using 6 threads for HTTP server
+[43095] 0.00.019.951 I srv         start: binding port with default address family
+[43095] 0.00.021.202 I srv  llama_server: loading model
+[43095] 0.00.021.237 I srv    load_model: loading model '/tmp/claude-0/s/124942726382/scratchpad/exp/models/tiny-a.gguf'
+[43095] 0.00.021.309 I common_init_result: fitting params to device memory ...
+[43095] 0.00.021.309 I common_init_result: (for bugs during this step try to reproduce them with -fit off, or provide --verbose logs if the bug only occurs with -fit on)
+[43095] 0.00.074.388 I common_params_fit_impl: projected to use 675 MiB of host memory vs. 16087 MiB of total host memory
+[43095] 0.00.528.948 W llama_context: n_ctx_seq (2048) < n_ctx_train (131072) -- the full capacity of the model will not be utilized
+[43095] 0.00.583.489 I common_init_from_params: warming up the model with an empty run - please wait ... (--no-warmup to disable)
+[43095] 0.02.387.740 I srv    load_model: initializing slots, n_slots = 2
+[43095] 0.03.986.996 W common_speculative_init: no implementations specified for speculative decoding
+[43095] 0.03.987.057 I slot   load_model: id  0 | task -1 | new slot, n_ctx = 2048
+[43095] 0.03.987.076 I slot   load_model: id  1 | task -1 | new slot, n_ctx = 2048
+[43095] 0.03.987.161 I srv    load_model: prompt cache is enabled, size limit: 8192 MiB
+[43095] 0.03.987.216 I srv    load_model: use `--cache-ram 0` to disable the prompt cache
+[43095] 0.03.987.232 I srv    load_model: for more info see https://github.com/ggml-org/llama.cpp/pull/16391
+[43095] 0.03.987.250 I srv    load_model: context checkpoints enabled, max = 32, min spacing = 256
+[43095] 0.03.987.313 W srv          init: --cache-idle-slots requires --kv-unified, disabling
+[43095] 0.03.992.724 I init: chat template, example_format: '<|im_start|>system
+[43095] You are a helpful assistant<|im_end|>
+[43095] <|im_start|>user
+[43095] Hello<|im_end|>
+[43095] <|im_start|>assistant
+[43095] Hi there<|im_end|>
+[43095] <|im_start|>user
+[43095] How are you?<|im_end|>
+[43095] <|im_start|>assistant
+[43095] '
+[43095] 0.03.993.821 I srv          init: init: chat template, thinking = 0
+[43095] 0.03.994.132 I srv  llama_server: model loaded
+[43095] 0.03.994.158 I srv  llama_server: server is listening on http://127.0.0.1:43095
+[43095] cmd_child_to_router:ready
+[43095] cmd_child_to_router:info:{"id":"tiny-a","aliases":["tiny-a"],"tags":[],"object":"model","created":1798083072,"owned_by":"llamacpp","meta":{"vocab_type":1,"n_vocab":32000,"n_ctx":2048,"n_ctx_train":131072,"n_embd":768,"n_params":134105856,"size":536423424}}
+[43095] 0.03.994.426 I srv  update_slots: all slots are idle
+[43095] 0.03.994.435 I srv    operator(): child server monitoring thread started, waiting for EOF on stdin...
+0.29.256.550 I srv  proxy_reques: proxying request to model tiny-a on port 43095
+[43095] 0.05.085.030 I srv  update_slots: all slots are idle
+0.29.258.699 I srv  proxy_reques: proxying request to model tiny-a on port 43095
+[43095] 0.05.086.734 I srv  update_slots: all slots are idle
+0.29.260.103 I srv  proxy_reques: proxying request to model tiny-a on port 43095
+0.29.261.881 I srv   load_models: Loaded 0 cached model presets
+0.29.262.083 I srv   load_models: Loaded 3 custom model presets from /tmp/claude-0/s/124942726382/scratchpad/TMP-01/real/models.ini
+0.29.262.172 I srv    operator(): Available models (3) (*: custom preset)
+0.29.262.185 I srv    operator():   * default
+0.29.262.185 I srv    operator():   * tiny-a
+0.29.262.186 I srv    operator():   * tiny-b
+0.29.263.098 I srv  proxy_reques: proxying request to model tiny-a on port 43095
+[43095] 0.05.091.636 I slot get_availabl: id  1 | task -1 | selected slot by LRU, t_last = -1
+[43095] 0.05.091.639 I srv  get_availabl: updating prompt cache
+[43095] 0.05.091.645 I srv          load:  - looking for better prompt, base f_keep = -1.000, sim = 0.000
+[43095] 0.05.091.653 I srv        update:  - cache state: 0 prompts, 0.000 MiB (limits: 8192.000 MiB, 4096 tokens, 8589934592 est)
+[43095] 0.05.091.654 I srv  get_availabl: prompt cache update took 0.01 ms
+[43095] 0.05.091.696 I slot launch_slot_: id  1 | task 2 | processing task, is_child = 0
+[43095] 0.10.359.459 I slot print_timing: id  1 | task 2 | prompt eval time =    1616.26 ms /    30 tokens (   53.88 ms per token,    18.56 tokens per second)
+[43095] 0.10.359.483 I slot print_timing: id  1 | task 2 |        eval time =    3651.46 ms /     4 tokens (  912.86 ms per token,     1.10 tokens per second)
+[43095] 0.10.359.484 I slot print_timing: id  1 | task 2 |       total time =    5267.72 ms /    34 tokens
+[43095] 0.10.359.490 I slot print_timing: id  1 | task 2 |    graphs reused =          3
+[43095] 0.10.359.535 I slot      release: id  1 | task 2 | stop processing: n_tokens = 33, truncated = 0
+[43095] 0.10.359.549 I srv  update_slots: all slots are idle
+0.34.537.541 I srv  proxy_reques: proxying request to model tiny-a on port 43095
+[43095] 0.10.366.130 I srv  update_slots: all slots are idle
+0.34.539.689 I srv  proxy_reques: proxying request to model tiny-a on port 43095
+[43095] 0.10.368.645 I slot get_availabl: id  0 | task -1 | selected slot by LRU, t_last = -1
+[43095] 0.10.368.664 I srv  get_availabl: updating prompt cache
+[43095] 0.10.368.670 I srv          load:  - looking for better prompt, base f_keep = -1.000, sim = 0.000
+[43095] 0.10.368.675 I srv        update:  - cache state: 0 prompts, 0.000 MiB (limits: 8192.000 MiB, 4096 tokens, 8589934592 est)
+[43095] 0.10.368.676 I srv  get_availabl: prompt cache update took 0.01 ms
+[43095] 0.10.368.737 I slot launch_slot_: id  0 | task 8 | processing task, is_child = 0
+[43095] 0.13.349.749 I slot print_timing: id  0 | task 8 | prompt eval time =    1734.77 ms /     4 tokens (  433.69 ms per token,     2.31 tokens per second)
+[43095] 0.13.349.761 I slot print_timing: id  0 | task 8 |        eval time =    1243.88 ms /     2 tokens (  621.94 ms per token,     1.61 tokens per second)
+[43095] 0.13.349.762 I slot print_timing: id  0 | task 8 |       total time =    2978.65 ms /     6 tokens
+[43095] 0.13.349.763 I slot print_timing: id  0 | task 8 |    graphs reused =          3
+[43095] 0.13.349.818 I slot      release: id  0 | task 8 | stop processing: n_tokens = 5, truncated = 0
+[43095] 0.13.349.833 I srv  update_slots: all slots are idle
+0.37.524.394 I srv  proxy_reques: proxying request to model tiny-a on port 43095
+[43095] 0.13.352.651 I slot get_availabl: id  1 | task -1 | selected slot by LCP similarity, sim_best = 1.000 (> 0.100 thold), f_keep = 0.909
+[43095] 0.13.352.735 I slot launch_slot_: id  1 | task 11 | processing task, is_child = 0
+[43095] 0.13.352.748 W slot update_slots: id  1 | task 11 | need to evaluate at least 1 token for each active slot (n_past = 30, task.n_tokens() = 30)
+[43095] 0.13.352.748 W slot update_slots: id  1 | task 11 | n_past was set to 29
+[43095] 0.17.311.493 I slot print_timing: id  1 | task 11 | prompt eval time =    1246.76 ms /     1 tokens ( 1246.76 ms per token,     0.80 tokens per second)
+[43095] 0.17.311.513 I slot print_timing: id  1 | task 11 |        eval time =    2711.93 ms /     3 tokens (  903.98 ms per token,     1.11 tokens per second)
+[43095] 0.17.311.514 I slot print_timing: id  1 | task 11 |       total time =    3958.69 ms /     4 tokens
+[43095] 0.17.311.516 I slot print_timing: id  1 | task 11 |    graphs reused =          5
+[43095] 0.17.311.535 I slot      release: id  1 | task 11 | stop processing: n_tokens = 32, truncated = 0
+[43095] 0.17.311.555 I srv  update_slots: all slots are idle
+0.41.489.065 I srv  proxy_reques: proxying request to model tiny-a on port 43095
+[43095] 0.17.318.228 I slot get_availabl: id  0 | task -1 | selected slot by LCP similarity, sim_best = 1.000 (> 0.100 thold), f_keep = 0.600
+[43095] 0.17.318.392 I slot launch_slot_: id  0 | task 15 | processing task, is_child = 0
+[43095] 0.17.318.427 W slot update_slots: id  0 | task 15 | need to evaluate at least 1 token for each active slot (n_past = 3, task.n_tokens() = 3)
+[43095] 0.17.318.450 W slot update_slots: id  0 | task 15 | n_past was set to 2
+[43095] 0.21.263.585 I slot print_timing: id  0 | task 15 | prompt eval time =    1284.97 ms /     1 tokens ( 1284.97 ms per token,     0.78 tokens per second)
+[43095] 0.21.263.620 I slot print_timing: id  0 | task 15 |        eval time =    2660.16 ms /     3 tokens (  886.72 ms per token,     1.13 tokens per second)
+[43095] 0.21.263.621 I slot print_timing: id  0 | task 15 |       total time =    3945.12 ms /     4 tokens
+[43095] 0.21.263.623 I slot print_timing: id  0 | task 15 |    graphs reused =          7
+[43095] 0.21.263.669 I slot      release: id  0 | task 15 | stop processing: n_tokens = 5, truncated = 0
+[43095] 0.21.263.693 I srv  update_slots: all slots are idle
+0.45.437.651 I srv  proxy_reques: proxying request to model tiny-a on port 43095
+[43095] 0.21.268.074 I slot get_availabl: id  0 | task -1 | selected slot by LCP similarity, sim_best = 1.000 (> 0.100 thold), f_keep = 0.600
+[43095] 0.21.268.163 I slot launch_slot_: id  0 | task 19 | processing task, is_child = 0
+[43095] 0.21.268.175 W slot update_slots: id  0 | task 19 | need to evaluate at least 1 token for each active slot (n_past = 3, task.n_tokens() = 3)
+[43095] 0.21.268.175 W slot update_slots: id  0 | task 19 | n_past was set to 2
+[43095] 0.24.887.925 I slot print_timing: id  0 | task 19 | prompt eval time =    1279.29 ms /     1 tokens ( 1279.29 ms per token,     0.78 tokens per second)
+[43095] 0.24.887.930 I slot print_timing: id  0 | task 19 |        eval time =    2340.15 ms /     3 tokens (  780.05 ms per token,     1.28 tokens per second)
+[43095] 0.24.887.931 I slot print_timing: id  0 | task 19 |       total time =    3619.44 ms /     4 tokens
+[43095] 0.24.887.932 I slot print_timing: id  0 | task 19 |    graphs reused =         10
+[43095] 0.24.888.691 I slot      release: id  0 | task 19 | stop processing: n_tokens = 5, truncated = 0
+0.49.061.340 I srv  proxy_reques: proxying request to model tiny-a on port 43095
+[43095] 0.24.888.707 I srv  update_slots: all slots are idle
+[43095] 0.24.890.706 I srv  params_from_: Chat format: peg-native
+[43095] 0.24.890.894 I slot get_availabl: id  1 | task -1 | selected slot by LRU, t_last = 2282284364
+[43095] 0.24.890.895 I srv  get_availabl: updating prompt cache
+[43095] 0.24.890.924 W srv   prompt_save:  - saving prompt with length 32, total state size = 1.126 MiB (draft: 0.000 MiB)
+[43095] 0.24.891.391 I srv          load:  - looking for better prompt, base f_keep = 0.000, sim = 0.000
+[43095] 0.24.891.395 I srv        update:  - cache state: 1 prompts, 1.126 MiB (limits: 8192.000 MiB, 4096 tokens, 232878 est)
+[43095] 0.24.891.396 I srv        update:    - prompt 0x55dd8e9c6640:      32 tokens, checkpoints:  0,     1.126 MiB
+[43095] 0.24.891.398 I srv  get_availabl: prompt cache update took 0.50 ms
+[43095] 0.24.891.510 I slot launch_slot_: id  1 | task 23 | processing task, is_child = 0
+[43095] 0.28.635.927 I slot print_timing: id  1 | task 23 | prompt eval time =    1155.88 ms /    30 tokens (   38.53 ms per token,    25.95 tokens per second)
+[43095] 0.28.639.190 I slot print_timing: id  1 | task 23 |        eval time =    2588.48 ms /     3 tokens (  862.83 ms per token,     1.16 tokens per second)
+[43095] 0.28.639.191 I slot print_timing: id  1 | task 23 |       total time =    3744.36 ms /    33 tokens
+[43095] 0.28.639.192 I slot print_timing: id  1 | task 23 |    graphs reused =         11
+[43095] 0.28.639.222 I slot      release: id  1 | task 23 | stop processing: n_tokens = 32, truncated = 0
+[43095] 0.28.639.238 I srv  update_slots: all slots are idle
+0.52.814.357 I srv  proxy_reques: proxying request to model tiny-a on port 43095
+[43095] 0.28.644.946 I srv  params_from_: Chat format: peg-native
+[43095] 0.28.645.304 I slot get_availabl: id  1 | task -1 | selected slot by LCP similarity, sim_best = 1.000 (> 0.100 thold), f_keep = 0.938
+[43095] 0.28.645.457 I slot launch_slot_: id  1 | task 28 | processing task, is_child = 0
+[43095] 0.28.645.488 W slot update_slots: id  1 | task 28 | need to evaluate at least 1 token for each active slot (n_past = 30, task.n_tokens() = 30)
+[43095] 0.28.645.507 W slot update_slots: id  1 | task 28 | n_past was set to 29
+[43095] 0.32.595.535 I slot print_timing: id  1 | task 28 | prompt eval time =    1329.93 ms /     1 tokens ( 1329.93 ms per token,     0.75 tokens per second)
+[43095] 0.32.595.560 I slot print_timing: id  1 | task 28 |        eval time =    2620.06 ms /     3 tokens (  873.35 ms per token,     1.15 tokens per second)
+[43095] 0.32.595.561 I slot print_timing: id  1 | task 28 |       total time =    3949.99 ms /     4 tokens
+[43095] 0.32.595.563 I slot print_timing: id  1 | task 28 |    graphs reused =         14
+[43095] 0.32.595.589 I slot      release: id  1 | task 28 | stop processing: n_tokens = 32, truncated = 0
+[43095] 0.32.595.610 I srv  update_slots: all slots are idle
+0.56.772.487 I srv  proxy_reques: proxying request to model tiny-a on port 43095
+[43095] 0.32.601.390 I slot get_availabl: id  0 | task -1 | selected slot by LRU, t_last = 2289861520
+[43095] 0.32.601.412 I srv  get_availabl: updating prompt cache
+[43095] 0.32.601.439 W srv   prompt_save:  - saving prompt with length 5, total state size = 0.176 MiB (draft: 0.000 MiB)
+[43095] 0.32.601.597 I srv          load:  - looking for better prompt, base f_keep = 0.000, sim = 0.000
+[43095] 0.32.601.616 I srv        update:  - cache state: 2 prompts, 1.302 MiB (limits: 8192.000 MiB, 4096 tokens, 232833 est)
+[43095] 0.32.601.617 I srv        update:    - prompt 0x55dd8e9c6640:      32 tokens, checkpoints:  0,     1.126 MiB
+[43095] 0.32.601.618 I srv        update:    - prompt 0x55dd8e9c79e0:       5 tokens, checkpoints:  0,     0.176 MiB
+[43095] 0.32.601.619 I srv  get_availabl: prompt cache update took 0.20 ms
+[43095] 0.32.601.683 I slot launch_slot_: id  0 | task 32 | processing task, is_child = 0
+[43095] 0.32.601.696 E srv    send_error: task id = 32, error: request (3000 tokens) exceeds the available context size (2048 tokens), try increasing it
+[43095] 0.32.601.703 I slot      release: id  0 | task 32 | stop processing: n_tokens = 5, truncated = 0
+[43095] 0.32.601.707 W srv  update_slots: no tokens to decode
+[43095] 0.32.601.708 I srv  update_slots: all slots are idle
+[43095] 0.32.601.723 W srv          stop: cancel task, id_task = 32
+[43095] 0.32.601.824 I srv  update_slots: all slots are idle
+0.56.776.714 I srv  proxy_reques: proxying request to model tiny-a on port 43095
+[43095] 0.32.605.651 I slot get_availabl: id  1 | task -1 | selected slot by LRU, t_last = 2297568418
+[43095] 0.32.605.672 I srv  get_availabl: updating prompt cache
+[43095] 0.32.605.700 W srv   prompt_save:  - saving prompt with length 32, total state size = 1.126 MiB (draft: 0.000 MiB)
+[43095] 0.32.606.446 I srv          load:  - looking for better prompt, base f_keep = 0.000, sim = 0.000
+[43095] 0.32.606.484 I srv        update:  - cache state: 3 prompts, 2.427 MiB (limits: 8192.000 MiB, 4096 tokens, 232854 est)
+[43095] 0.32.606.486 I srv        update:    - prompt 0x55dd8e9c6640:      32 tokens, checkpoints:  0,     1.126 MiB
+[43095] 0.32.606.517 I srv        update:    - prompt 0x55dd8e9c79e0:       5 tokens, checkpoints:  0,     0.176 MiB
+[43095] 0.32.606.518 I srv        update:    - prompt 0x55dd8e9c7ae0:      32 tokens, checkpoints:  0,     1.126 MiB
+[43095] 0.32.606.519 I srv  get_availabl: prompt cache update took 0.85 ms
+[43095] 0.32.606.624 I slot launch_slot_: id  1 | task 35 | processing task, is_child = 0
+[43095] 0.32.606.637 E srv    send_error: task id = 35, error: request (3000 tokens) exceeds the available context size (2048 tokens), try increasing it
+[43095] 0.32.606.648 I slot      release: id  1 | task 35 | stop processing: n_tokens = 32, truncated = 0
+[43095] 0.32.606.654 W srv  update_slots: no tokens to decode
+[43095] 0.32.606.656 I srv  update_slots: all slots are idle
+[43095] 0.32.606.662 W srv          stop: cancel task, id_task = 35
+[43095] 0.32.606.701 I srv  update_slots: all slots are idle
+0.56.781.376 I srv  proxy_reques: proxying request to model tiny-a on port 43095
+[43095] 0.32.609.994 I slot get_availabl: id  0 | task -1 | selected slot by LRU, t_last = 2297574531
+[43095] 0.32.610.008 I srv  get_availabl: updating prompt cache
+[43095] 0.32.610.030 W srv   prompt_save:  - saving prompt with length 5, total state size = 0.176 MiB (draft: 0.000 MiB)
+[43095] 0.32.610.032 I srv         alloc:  - prompt is already in the cache, skipping
+[43095] 0.32.610.032 I srv          load:  - looking for better prompt, base f_keep = 0.000, sim = 0.000
+[43095] 0.32.610.036 I srv        update:  - cache state: 3 prompts, 2.427 MiB (limits: 8192.000 MiB, 4096 tokens, 232854 est)
+[43095] 0.32.610.037 I srv        update:    - prompt 0x55dd8e9c6640:      32 tokens, checkpoints:  0,     1.126 MiB
+[43095] 0.32.610.038 I srv        update:    - prompt 0x55dd8e9c79e0:       5 tokens, checkpoints:  0,     0.176 MiB
+[43095] 0.32.610.038 I srv        update:    - prompt 0x55dd8e9c7ae0:      32 tokens, checkpoints:  0,     1.126 MiB
+[43095] 0.32.610.039 I srv  get_availabl: prompt cache update took 0.03 ms
+[43095] 0.32.610.105 I slot launch_slot_: id  0 | task 38 | processing task, is_child = 0
+[43095] 1.49.675.434 I slot print_timing: id  0 | task 38 | prompt eval time =   11701.50 ms /  2000 tokens (    5.85 ms per token,   170.92 tokens per second)
+[43095] 1.49.675.447 I slot print_timing: id  0 | task 38 |        eval time =   65363.79 ms /    48 tokens ( 1361.75 ms per token,     0.73 tokens per second)
+[43095] 1.49.675.448 I slot print_timing: id  0 | task 38 |       total time =   77065.29 ms /  2048 tokens
+[43095] 1.49.675.449 I slot print_timing: id  0 | task 38 |    graphs reused =         60
+[43095] 1.49.675.493 I slot      release: id  0 | task 38 | stop processing: n_tokens = 2047, truncated = 1
+[43095] 1.49.675.513 I srv  update_slots: all slots are idle
+2.13.848.571 E srv    operator(): http client error: Connection handling canceled
+[43095] 2.07.449.043 I srv    operator(): operator(): cleaning up before exit...
+2.31.637.716 I srv    operator(): operator(): cleaning up before exit...
+2.31.637.754 I srv    unload_all: stopping model instance name=tiny-a
+2.31.637.776 I srv    operator(): stopping model instance name=tiny-a
+[43095] 2.07.465.496 I srv    operator(): exit command received, exiting...
+2.31.650.023 I srv    operator(): instance name=tiny-a exited with status 0
+
+===== dashboard start 2026-12-24 03:33:17 =====
+0.00.018.021 I log_info: verbosity = 3 (adjust with the `-lv N` CLI arg)
+0.00.018.070 I system_info: n_threads = 4 (n_threads_batch = 4) / 4 | CPU : SSE3 = 1 | SSSE3 = 1 | AVX = 1 | AVX2 = 1 | F16C = 1 | FMA = 1 | BMI2 = 1 | AVX512 = 1 | AVX512_VBMI = 1 | AVX512_VNNI = 1 | AVX512_BF16 = 1 | AMX_INT8 = 1 | LLAMAFILE = 1 | OPENMP = 1 | REPACK = 1 | 
+0.00.018.074 I srv  llama_server: n_parallel is set to auto, using n_parallel = 4 and kv_unified = true
+0.00.018.128 I srv          init: running without SSL
+0.00.018.186 I srv          init: using 8 threads for HTTP server
+0.00.019.235 I srv   load_models: Loaded 0 cached model presets
+0.00.019.492 I srv   load_models: Loaded 3 custom model presets from /tmp/claude-0/s/124942726382/scratchpad/TMP-01/real/models.ini
+0.00.019.583 I srv    operator(): Available models (3) (*: custom preset)
+0.00.019.595 I srv    operator():   * default
+0.00.019.595 I srv    operator():   * tiny-a
+0.00.019.595 I srv    operator():   * tiny-b
+0.00.019.711 I srv  llama_server: starting router server, no model will be loaded in this process
+0.00.019.714 I srv         start: binding port with default address family
+0.00.020.957 I srv  llama_server: router server is listening on http://127.0.0.1:18524
+0.00.020.972 W srv  llama_server: NOTE: router mode is experimental
+0.00.020.992 W srv  llama_server:       it is not recommended to use this mode in untrusted environments
+0.03.051.464 I srv          load: spawning server instance with name=tiny-a on port 50037
+0.03.051.513 I srv          load: spawning server instance with args:
+0.03.051.514 I srv          load:   /tmp/claude-0/s/124942726382/scratchpad/bin/llama-b9524/llama-server
+0.03.051.514 I srv          load:   --host
+0.03.051.514 I srv          load:   127.0.0.1
+0.03.051.514 I srv          load:   --metrics
+0.03.051.514 I srv          load:   --port
+0.03.051.515 I srv          load:   50037
+0.03.051.515 I srv          load:   --alias
+0.03.051.515 I srv          load:   tiny-a
+0.03.051.515 I srv          load:   --ctx-size
+0.03.051.515 I srv          load:   1024
+0.03.051.515 I srv          load:   --model
+0.03.051.515 I srv          load:   /tmp/claude-0/s/124942726382/scratchpad/exp/models/tiny-a.gguf
+0.03.051.516 I srv          load:   --n-gpu-layers
+0.03.051.516 I srv          load:   0
+0.03.051.516 I srv          load:   --parallel
+0.03.051.516 I srv          load:   2
+0.03.052.659 I srv  proxy_reques: proxying request to model tiny-a on port 50037
+0.03.052.840 E srv    operator(): http client error: Could not establish connection
+[50037] 0.00.018.050 I log_info: verbosity = 3 (adjust with the `-lv N` CLI arg)
+[50037] 0.00.018.068 I device_info:
+[50037] 0.00.018.080 I   - CPU     : Intel(R) Xeon(R) Processor @ 2.10GHz (16087 MiB, 16087 MiB free)
+[50037] 0.00.018.147 I system_info: n_threads = 4 (n_threads_batch = 4) / 4 | CPU : SSE3 = 1 | SSSE3 = 1 | AVX = 1 | AVX2 = 1 | F16C = 1 | FMA = 1 | BMI2 = 1 | AVX512 = 1 | AVX512_VBMI = 1 | AVX512_VNNI = 1 | AVX512_BF16 = 1 | AMX_INT8 = 1 | LLAMAFILE = 1 | OPENMP = 1 | REPACK = 1 | 
+[50037] 0.00.018.224 I srv          init: running without SSL
+[50037] 0.00.018.294 I srv          init: using 6 threads for HTTP server
+[50037] 0.00.018.402 I srv         start: binding port with default address family
+[50037] 0.00.019.604 I srv  llama_server: loading model
+[50037] 0.00.019.626 I srv    load_model: loading model '/tmp/claude-0/s/124942726382/scratchpad/exp/models/tiny-a.gguf'
+[50037] 0.00.019.662 I common_init_result: fitting params to device memory ...
+[50037] 0.00.019.663 I common_init_result: (for bugs during this step try to reproduce them with -fit off, or provide --verbose logs if the bug only occurs with -fit on)
+[50037] 0.00.064.070 I common_params_fit_impl: projected to use 566 MiB of host memory vs. 16087 MiB of total host memory
+[50037] 0.00.109.927 W llama_context: n_ctx_seq (512) < n_ctx_train (131072) -- the full capacity of the model will not be utilized
+[50037] 0.00.121.302 I common_init_from_params: warming up the model with an empty run - please wait ... (--no-warmup to disable)
+[50037] 0.00.142.945 I srv    load_model: initializing slots, n_slots = 2
+[50037] 0.00.167.115 W common_speculative_init: no implementations specified for speculative decoding
+[50037] 0.00.167.131 I slot   load_model: id  0 | task -1 | new slot, n_ctx = 512
+[50037] 0.00.167.140 I slot   load_model: id  1 | task -1 | new slot, n_ctx = 512
+[50037] 0.00.167.180 I srv    load_model: prompt cache is enabled, size limit: 8192 MiB
+[50037] 0.00.167.180 I srv    load_model: use `--cache-ram 0` to disable the prompt cache
+[50037] 0.00.167.181 I srv    load_model: for more info see https://github.com/ggml-org/llama.cpp/pull/16391
+[50037] 0.00.167.181 I srv    load_model: context checkpoints enabled, max = 32, min spacing = 256
+[50037] 0.00.167.243 W srv          init: --cache-idle-slots requires --kv-unified, disabling
+[50037] 0.00.169.780 I init: chat template, example_format: '<|im_start|>system
+[50037] You are a helpful assistant<|im_end|>
+[50037] <|im_start|>user
+[50037] Hello<|im_end|>
+[50037] <|im_start|>assistant
+[50037] Hi there<|im_end|>
+[50037] <|im_start|>user
+[50037] How are you?<|im_end|>
+[50037] <|im_start|>assistant
+[50037] '
+[50037] 0.00.170.765 I srv          init: init: chat template, thinking = 0
+[50037] 0.00.170.833 I srv  llama_server: model loaded
+[50037] 0.00.170.849 I srv  llama_server: server is listening on http://127.0.0.1:50037
+[50037] cmd_child_to_router:ready
+[50037] cmd_child_to_router:info:{"id":"tiny-a","aliases":["tiny-a"],"tags":[],"object":"model","created":1798083200,"owned_by":"llamacpp","meta":{"vocab_type":1,"n_vocab":32000,"n_ctx":512,"n_ctx_train":131072,"n_embd":768,"n_params":134105856,"size":536423424}}
+[50037] 0.00.171.100 I srv  update_slots: all slots are idle
+[50037] 0.00.171.168 I srv    operator(): child server monitoring thread started, waiting for EOF on stdin...
+0.04.258.609 I srv  proxy_reques: proxying request to model tiny-a on port 50037
+[50037] 0.01.201.849 I srv  update_slots: all slots are idle
+0.04.261.155 I srv  proxy_reques: proxying request to model tiny-a on port 50037
+[50037] 0.01.203.851 I srv  update_slots: all slots are idle
+0.04.262.446 I srv  proxy_reques: proxying request to model tiny-a on port 50037
+0.04.264.036 I srv   load_models: Loaded 0 cached model presets
+0.04.264.185 I srv   load_models: Loaded 3 custom model presets from /tmp/claude-0/s/124942726382/scratchpad/TMP-01/real/models.ini
+0.04.264.266 I srv    operator(): Available models (3) (*: custom preset)
+0.04.264.277 I srv    operator():   * default
+0.04.264.278 I srv    operator():   * tiny-a
+0.04.264.278 I srv    operator():   * tiny-b
+0.04.265.201 I srv  proxy_reques: proxying request to model tiny-a on port 50037
+[50037] 0.01.208.449 I slot get_availabl: id  1 | task -1 | selected slot by LRU, t_last = -1
+[50037] 0.01.208.464 I srv  get_availabl: updating prompt cache
+[50037] 0.01.208.472 I srv          load:  - looking for better prompt, base f_keep = -1.000, sim = 0.000
+[50037] 0.01.208.479 I srv        update:  - cache state: 0 prompts, 0.000 MiB (limits: 8192.000 MiB, 1024 tokens, 8589934592 est)
+[50037] 0.01.208.480 I srv  get_availabl: prompt cache update took 0.01 ms
+[50037] 0.01.208.550 I slot launch_slot_: id  1 | task 2 | processing task, is_child = 0
+[50037] 0.01.208.581 E srv    send_error: task id = 2, error: request (600 tokens) exceeds the available context size (512 tokens), try increasing it
+[50037] 0.01.208.611 I slot      release: id  1 | task 2 | stop processing: n_tokens = 0, truncated = 0
+[50037] 0.01.208.617 W srv  update_slots: no tokens to decode
+[50037] 0.01.208.619 I srv  update_slots: all slots are idle
+[50037] 0.01.208.740 W srv          stop: cancel task, id_task = 2
+[50037] 0.01.208.810 I srv  update_slots: all slots are idle
+0.04.267.741 I srv  proxy_reques: proxying request to model tiny-a on port 50037
+[50037] 0.01.210.999 I slot get_availabl: id  0 | task -1 | selected slot by LRU, t_last = -1
+[50037] 0.01.211.027 I srv  get_availabl: updating prompt cache
+[50037] 0.01.211.032 I srv          load:  - looking for better prompt, base f_keep = -1.000, sim = 0.000
+[50037] 0.01.211.036 I srv        update:  - cache state: 0 prompts, 0.000 MiB (limits: 8192.000 MiB, 1024 tokens, 8589934592 est)
+[50037] 0.01.211.037 I srv  get_availabl: prompt cache update took 0.01 ms
+[50037] 0.01.211.124 I slot launch_slot_: id  0 | task 5 | processing task, is_child = 0
+[50037] 0.01.211.137 E srv    send_error: task id = 5, error: request (600 tokens) exceeds the available context size (512 tokens), try increasing it
+[50037] 0.01.211.162 I slot      release: id  0 | task 5 | stop processing: n_tokens = 0, truncated = 0
+[50037] 0.01.211.175 W srv  update_slots: no tokens to decode
+[50037] 0.01.211.178 I srv  update_slots: all slots are idle
+[50037] 0.01.211.251 W srv          stop: cancel task, id_task = 5
+[50037] 0.01.211.291 I srv  update_slots: all slots are idle
+0.04.270.138 I srv  proxy_reques: proxying request to model tiny-a on port 50037
+[50037] 0.01.213.227 I slot get_availabl: id  1 | task -1 | selected slot by LRU, t_last = 2397738510
+[50037] 0.01.213.246 I srv  get_availabl: updating prompt cache
+[50037] 0.01.213.249 I srv          load:  - looking for better prompt, base f_keep = -1.000, sim = 0.000
+[50037] 0.01.213.252 I srv        update:  - cache state: 0 prompts, 0.000 MiB (limits: 8192.000 MiB, 1024 tokens, 8589934592 est)
+[50037] 0.01.213.253 I srv  get_availabl: prompt cache update took 0.01 ms
+[50037] 0.01.213.317 I slot launch_slot_: id  1 | task 8 | processing task, is_child = 0
+0.05.265.812 I srv  proxy_reques: proxying request to model tiny-a on port 50037
+[50037] 0.02.206.355 I slot print_timing: id  1 | task 8 | prompt eval time =     545.75 ms /   480 tokens (    1.14 ms per token,   879.52 tokens per second)
+[50037] 0.02.206.367 I slot print_timing: id  1 | task 8 |        eval time =     447.25 ms /    32 tokens (   13.98 ms per token,    71.55 tokens per second)
+[50037] 0.02.206.368 I slot print_timing: id  1 | task 8 |       total time =     993.00 ms /   512 tokens
+[50037] 0.02.206.376 I slot print_timing: id  1 | task 8 |    graphs reused =         31
+[50037] 0.02.206.429 I slot      release: id  1 | task 8 | stop processing: n_tokens = 511, truncated = 1
+[50037] 0.02.206.443 I srv  update_slots: all slots are idle
+[50037] 0.02.210.546 I slot get_availabl: id  0 | task -1 | selected slot by LRU, t_last = 2397741069
+[50037] 0.02.210.560 I srv  get_availabl: updating prompt cache
+[50037] 0.02.210.565 I srv          load:  - looking for better prompt, base f_keep = -1.000, sim = 0.000
+[50037] 0.02.210.569 I srv        update:  - cache state: 0 prompts, 0.000 MiB (limits: 8192.000 MiB, 1024 tokens, 8589934592 est)
+[50037] 0.02.210.570 I srv  get_availabl: prompt cache update took 0.01 ms
+[50037] 0.02.210.623 I slot launch_slot_: id  0 | task 41 | processing task, is_child = 0
+[50037] 0.03.312.748 I slot print_timing: id  0 | task 41 | n_decoded =    100, tg =  91.64 t/s
+[50037] 0.05.690.533 I slot print_timing: id  0 | task 41 | prompt eval time =      10.89 ms /     1 tokens (   10.89 ms per token,    91.80 tokens per second)
+[50037] 0.05.690.601 I slot print_timing: id  0 | task 41 |        eval time =    3468.97 ms /   300 tokens (   11.56 ms per token,    86.48 tokens per second)
+[50037] 0.05.690.614 I slot print_timing: id  0 | task 41 |       total time =    3479.87 ms /   301 tokens
+[50037] 0.05.690.621 I slot print_timing: id  0 | task 41 |    graphs reused =        329
+[50037] 0.05.690.865 I slot      release: id  0 | task 41 | stop processing: n_tokens = 300, truncated = 0
+[50037] 0.05.690.900 I srv  update_slots: all slots are idle
+[50037] 0.05.692.661 W srv          stop: cancel task, id_task = 41
+[50037] 0.05.692.772 W srv    operator(): got exception: {"error":{"code":500,"message":"Failed to parse input at pos 0:  dil Алек tie�AttČ Komm see!.ứ see Intent ос DisplayszágPolicy黒 Conf loyal curios man submit Nameзиденfiddleзиденeln Metrodatab Page os Mitglied submitfiddle crossed loyalзидензиденass see semantics Real persistent seecondeext übernahm friendship submit Gaussianext friendship gameêtes Real paths Princess rolszág pén Smith osgior Metro friendship pén academ ere acceler os friendship pén friendshipszág在бя friendship alarminda friendship injectionSession gatheredriagesw alarm�Session academ黒PartтиSession Magic loyal academ Magicế friendship pénriage Sitz botanPart MetroвиаSession empaltung ereEXTivo输 Magicivo friendship MagicSession Sitz началезиденниче emp Sitzcam fri ere loyalahoo fő输 remainder кни academiento Сред osivoovieвиаgetNameiest remainder кни가 Sitz Magic Magic participe Magic Smith Castroiestovie книgior celebrated Castro кі gedspeciest os osgiorgiorế sig кіovie loyal remainderurchase가gior Smithiestivoahooahoo celebratedPeriod јurchasephoto кни Sitz]) placed Matrix sigahooupdate Magicitung osahoo fő academled ere⟶ participeovie输çuribu ere loyalgeschribuivo SitzONG campionatoahoojections TRUE街 Castro sync Gaussian Gaussian conse alarm Magic Brasgeschurchase placed renturchase placed ј在⟶输giorurchasepair Gaussianwasbernate Magicgeschled GaussianCamera worthy frame sig⟶urchaseTe Castrourchase Managerếuby remainder Bondiestếế книTeahoo Magic Gaussian remember яwas Bondörrefixế街 sig⟶ participeếientogit sigế lá кни кі Ad occupiedbuildingською在 celebratediestupdate книTe remember writ","type":"server_error"}}
+[50037] 0.05.692.864 I srv  update_slots: all slots are idle
+0.08.752.112 I srv  proxy_reques: proxying request to model tiny-a on port 50037
+0.08.753.224 I srv  proxy_reques: proxying request to model tiny-a on port 50037
+[50037] 0.05.695.976 I slot get_availabl: id  1 | task -1 | selected slot by LRU, t_last = 2398736325
+[50037] 0.05.696.015 I srv  get_availabl: updating prompt cache
+[50037] 0.05.696.072 W srv   prompt_save:  - saving prompt with length 511, total state size = 17.971 MiB (draft: 0.000 MiB)
+[50037] 0.05.704.460 I srv          load:  - looking for better prompt, base f_keep = 0.000, sim = 0.000
+[50037] 0.05.704.513 I srv        update:  - cache state: 1 prompts, 17.971 MiB (limits: 8192.000 MiB, 1024 tokens, 232937 est)
+[50037] 0.05.704.520 I srv        update:    - prompt 0x55a3ddcc5d10:     511 tokens, checkpoints:  0,    17.971 MiB
+[50037] 0.05.704.526 I srv  get_availabl: prompt cache update took 8.50 ms
+[50037] 0.05.704.536 E srv    send_error: task id = 343, error: Prompt contains invalid tokens
+[50037] 0.05.704.557 E srv  process_sing: failed to launch slot with task, id_task = 343
+[50037] 0.05.704.566 I srv  update_slots: all slots are idle
+[50037] 0.05.704.650 W srv          stop: cancel task, id_task = 343
+[50037] 0.05.704.832 I srv  update_slots: all slots are idle
+0.08.763.638 I srv  proxy_reques: proxying request to model tiny-a on port 50037
+[50037] 0.05.706.485 I slot get_availabl: id  0 | task -1 | selected slot by LCP similarity, sim_best = 0.500 (> 0.100 thold), f_keep = 0.003
+[50037] 0.05.706.488 I srv  get_availabl: updating prompt cache
+[50037] 0.05.706.521 W srv   prompt_save:  - saving prompt with length 300, total state size = 10.551 MiB (draft: 0.000 MiB)
+[50037] 0.05.711.454 I srv          load:  - looking for better prompt, base f_keep = 0.003, sim = 0.500
+[50037] 0.05.711.517 I srv        update:  - cache state: 2 prompts, 28.522 MiB (limits: 8192.000 MiB, 1024 tokens, 232936 est)
+[50037] 0.05.711.524 I srv        update:    - prompt 0x55a3ddcc5d10:     511 tokens, checkpoints:  0,    17.971 MiB
+[50037] 0.05.711.528 I srv        update:    - prompt 0x55a3dda2a9e0:     300 tokens, checkpoints:  0,    10.551 MiB
+[50037] 0.05.711.533 I srv  get_availabl: prompt cache update took 5.04 ms
+[50037] parse: error parsing grammar: expecting ')' at 
+[50037] 
+[50037] root ::= (
+[50037] 0.05.714.305 E failed to parse grammar
+[50037] 0.05.714.382 I slot launch_slot_: id  0 | task 345 | processing task, is_child = 0
+[50037] 0.05.780.992 I slot print_timing: id  0 | task 345 | prompt eval time =      43.10 ms /     1 tokens (   43.10 ms per token,    23.20 tokens per second)
+[50037] 0.05.781.030 I slot print_timing: id  0 | task 345 |        eval time =      23.47 ms /     3 tokens (    7.82 ms per token,   127.83 tokens per second)
+[50037] 0.05.781.031 I slot print_timing: id  0 | task 345 |       total time =      66.57 ms /     4 tokens
+[50037] 0.05.781.033 I slot print_timing: id  0 | task 345 |    graphs reused =        331
+[50037] 0.05.781.068 I slot      release: id  0 | task 345 | stop processing: n_tokens = 4, truncated = 0
+0.08.840.404 I srv  proxy_reques: proxying request to model tiny-a on port 50037
+[50037] 0.05.781.085 I srv  update_slots: all slots are idle
+[50037] 0.05.785.123 I slot get_availabl: id  1 | task -1 | selected slot by LRU, t_last = 2398736325
+[50037] 0.05.785.138 I srv  get_availabl: updating prompt cache
+[50037] 0.05.785.174 W srv   prompt_save:  - saving prompt with length 511, total state size = 17.971 MiB (draft: 0.000 MiB)
+[50037] 0.05.785.210 I srv         alloc:  - prompt is already in the cache, skipping
+[50037] 0.05.785.223 I srv          load:  - looking for better prompt, base f_keep = 0.000, sim = 0.000
+[50037] 0.05.785.227 I srv        update:  - cache state: 2 prompts, 28.522 MiB (limits: 8192.000 MiB, 1024 tokens, 232936 est)
+[50037] 0.05.785.231 I srv        update:    - prompt 0x55a3ddcc5d10:     511 tokens, checkpoints:  0,    17.971 MiB
+[50037] 0.05.785.233 I srv        update:    - prompt 0x55a3dda2a9e0:     300 tokens, checkpoints:  0,    10.551 MiB
+[50037] 0.05.785.234 I srv  get_availabl: prompt cache update took 0.09 ms
+[50037] 0.05.785.302 I slot launch_slot_: id  1 | task 349 | processing task, is_child = 0
+[50037] 0.05.817.989 I slot print_timing: id  1 | task 349 | prompt eval time =      32.64 ms /    20 tokens (    1.63 ms per token,   612.71 tokens per second)
+[50037] 0.05.818.031 I slot print_timing: id  1 | task 349 |        eval time =       0.00 ms /     1 tokens (    0.00 ms per token, 1000000.00 tokens per second)
+[50037] 0.05.818.032 I slot print_timing: id  1 | task 349 |       total time =      32.64 ms /    21 tokens
+[50037] 0.05.818.033 I slot print_timing: id  1 | task 349 |    graphs reused =        331
+[50037] 0.05.818.425 I slot      release: id  1 | task 349 | stop processing: n_tokens = 20, truncated = 0
+[50037] 0.05.818.450 I srv  update_slots: all slots are idle
+0.08.877.286 I srv  proxy_reques: proxying request to model tiny-a on port 50037
+[50037] 0.05.822.840 I slot get_availabl: id  0 | task -1 | selected slot by LRU, t_last = 2402310965
+[50037] 0.05.822.856 I srv  get_availabl: updating prompt cache
+[50037] 0.05.822.875 W srv   prompt_save:  - saving prompt with length 4, total state size = 0.141 MiB (draft: 0.000 MiB)
+[50037] 0.05.822.973 I srv          load:  - looking for better prompt, base f_keep = 0.250, sim = 0.050
+[50037] 0.05.822.989 I srv        update:  - cache state: 3 prompts, 28.663 MiB (limits: 8192.000 MiB, 1024 tokens, 232933 est)
+[50037] 0.05.822.990 I srv        update:    - prompt 0x55a3ddcc5d10:     511 tokens, checkpoints:  0,    17.971 MiB
+[50037] 0.05.822.991 I srv        update:    - prompt 0x55a3dda2a9e0:     300 tokens, checkpoints:  0,    10.551 MiB
+[50037] 0.05.822.991 I srv        update:    - prompt 0x55a3dda27e10:       4 tokens, checkpoints:  0,     0.141 MiB
+[50037] 0.05.822.992 I srv  get_availabl: prompt cache update took 0.14 ms
+[50037] 0.05.823.049 I slot launch_slot_: id  0 | task 351 | processing task, is_child = 0
+[50037] 0.05.823.061 I slot get_availabl: id  1 | task -1 | selected slot by LRU, t_last = 2402348334
+[50037] 0.05.823.062 I srv  get_availabl: updating prompt cache
+[50037] 0.05.823.067 W srv   prompt_save:  - saving prompt with length 20, total state size = 0.704 MiB (draft: 0.000 MiB)
+[50037] 0.05.823.467 I srv          load:  - looking for better prompt, base f_keep = 0.000, sim = 0.000
+[50037] 0.05.823.493 I srv        update:  - cache state: 4 prompts, 29.366 MiB (limits: 8192.000 MiB, 1024 tokens, 232931 est)
+[50037] 0.05.823.494 I srv        update:    - prompt 0x55a3ddcc5d10:     511 tokens, checkpoints:  0,    17.971 MiB
+[50037] 0.05.823.495 I srv        update:    - prompt 0x55a3dda2a9e0:     300 tokens, checkpoints:  0,    10.551 MiB
+[50037] 0.05.823.496 I srv        update:    - prompt 0x55a3dda27e10:       4 tokens, checkpoints:  0,     0.141 MiB
+[50037] 0.05.823.497 I srv        update:    - prompt 0x55a3dda27d60:      20 tokens, checkpoints:  0,     0.704 MiB
+[50037] 0.05.823.498 I srv  get_availabl: prompt cache update took 0.43 ms
+[50037] 0.05.823.547 I slot launch_slot_: id  1 | task 352 | processing task, is_child = 0
+[50037] 0.05.945.334 I slot print_timing: id  0 | task 351 | prompt eval time =      73.40 ms /    19 tokens (    3.86 ms per token,   258.85 tokens per second)
+[50037] 0.05.945.362 I slot print_timing: id  0 | task 351 |        eval time =      48.33 ms /     4 tokens (   12.08 ms per token,    82.76 tokens per second)
+[50037] 0.05.945.363 I slot print_timing: id  0 | task 351 |       total time =     121.73 ms /    23 tokens
+[50037] 0.05.945.365 I slot print_timing: id  0 | task 351 |    graphs reused =        333
+[50037] 0.05.945.409 I slot      release: id  0 | task 351 | stop processing: n_tokens = 23, truncated = 0
+[50037] 0.05.945.608 I slot print_timing: id  1 | task 352 | prompt eval time =      73.55 ms /    25 tokens (    2.94 ms per token,   339.89 tokens per second)
+[50037] 0.05.945.630 I slot print_timing: id  1 | task 352 |        eval time =      48.44 ms /     4 tokens (   12.11 ms per token,    82.57 tokens per second)
+[50037] 0.05.945.631 I slot print_timing: id  1 | task 352 |       total time =     122.00 ms /    29 tokens
+[50037] 0.05.945.632 I slot print_timing: id  1 | task 352 |    graphs reused =        333
+[50037] 0.05.945.643 I slot      release: id  1 | task 352 | stop processing: n_tokens = 28, truncated = 0
+[50037] 0.05.945.652 I slot get_availabl: id  0 | task -1 | selected slot by LRU, t_last = 2402475306
+[50037] 0.05.945.674 I srv  get_availabl: updating prompt cache
+[50037] 0.05.945.694 W srv   prompt_save:  - saving prompt with length 23, total state size = 0.809 MiB (draft: 0.000 MiB)
+[50037] 0.05.946.147 I srv          load:  - looking for better prompt, base f_keep = 0.000, sim = 0.000
+[50037] 0.05.946.173 I srv        update:  - cache state: 5 prompts, 30.175 MiB (limits: 8192.000 MiB, 1024 tokens, 232929 est)
+[50037] 0.05.946.213 I srv        update:    - prompt 0x55a3ddcc5d10:     511 tokens, checkpoints:  0,    17.971 MiB
+[50037] 0.05.946.217 I srv        update:    - prompt 0x55a3dda2a9e0:     300 tokens, checkpoints:  0,    10.551 MiB
+[50037] 0.05.946.218 I srv        update:    - prompt 0x55a3dda27e10:       4 tokens, checkpoints:  0,     0.141 MiB
+[50037] 0.05.946.219 I srv        update:    - prompt 0x55a3dda27d60:      20 tokens, checkpoints:  0,     0.704 MiB
+[50037] 0.05.946.219 I srv        update:    - prompt 0x55a3dda2aae0:      23 tokens, checkpoints:  0,     0.809 MiB
+[50037] 0.05.946.221 I srv  get_availabl: prompt cache update took 0.55 ms
+[50037] 0.05.946.296 I slot launch_slot_: id  0 | task 353 | processing task, is_child = 0
+[50037] 0.06.039.170 I slot print_timing: id  0 | task 353 | prompt eval time =      46.76 ms /    30 tokens (    1.56 ms per token,   641.59 tokens per second)
+[50037] 0.06.039.232 I slot print_timing: id  0 | task 353 |        eval time =      46.06 ms /     4 tokens (   11.52 ms per token,    86.83 tokens per second)
+[50037] 0.06.039.233 I slot print_timing: id  0 | task 353 |       total time =      92.82 ms /    34 tokens
+[50037] 0.06.039.234 I slot print_timing: id  0 | task 353 |    graphs reused =        335
+[50037] 0.06.039.672 I slot      release: id  0 | task 353 | stop processing: n_tokens = 33, truncated = 0
+[50037] 0.06.039.692 I srv  update_slots: all slots are idle
+0.09.098.437 I srv  proxy_reques: proxying request to model tiny-a on port 50037
+[50037] 0.06.042.936 I slot get_availabl: id  1 | task -1 | selected slot by LRU, t_last = 2402475539
+[50037] 0.06.042.953 I srv  get_availabl: updating prompt cache
+[50037] 0.06.042.983 W srv   prompt_save:  - saving prompt with length 28, total state size = 0.985 MiB (draft: 0.000 MiB)
+[50037] 0.06.043.510 I srv          load:  - looking for better prompt, base f_keep = 0.000, sim = 0.000
+[50037] 0.06.043.546 I srv        update:  - cache state: 6 prompts, 31.160 MiB (limits: 8192.000 MiB, 1024 tokens, 232927 est)
+[50037] 0.06.043.548 I srv        update:    - prompt 0x55a3ddcc5d10:     511 tokens, checkpoints:  0,    17.971 MiB
+[50037] 0.06.043.548 I srv        update:    - prompt 0x55a3dda2a9e0:     300 tokens, checkpoints:  0,    10.551 MiB
+[50037] 0.06.043.549 I srv        update:    - prompt 0x55a3dda27e10:       4 tokens, checkpoints:  0,     0.141 MiB
+[50037] 0.06.043.549 I srv        update:    - prompt 0x55a3dda27d60:      20 tokens, checkpoints:  0,     0.704 MiB
+[50037] 0.06.043.550 I srv        update:    - prompt 0x55a3dda2aae0:      23 tokens, checkpoints:  0,     0.809 MiB
+[50037] 0.06.043.550 I srv        update:    - prompt 0x55a3ddcc9150:      28 tokens, checkpoints:  0,     0.985 MiB
+[50037] 0.06.043.551 I srv  get_availabl: prompt cache update took 0.60 ms
+[50037] 0.06.043.558 I srv  launch_slots: launching slots for parent task id_task = 362 with 1 child tasks
+[50037] 0.06.043.636 I slot launch_slot_: id  0 | task 363 | processing task, is_child = 1
+[50037] 0.06.043.685 I slot launch_slot_: id  1 | task 362 | processing task, is_child = 0
+[50037] 0.06.096.102 I slot update_slots: id  1 | task 362 |  - copying state to child 0
+[50037] 0.06.155.888 I slot print_timing: id  0 | task 363 | prompt eval time =      52.67 ms /    40 tokens (    1.32 ms per token,   759.42 tokens per second)
+[50037] 0.06.155.926 I slot print_timing: id  0 | task 363 |        eval time =      59.49 ms /     5 tokens (   11.90 ms per token,    84.05 tokens per second)
+[50037] 0.06.155.927 I slot print_timing: id  0 | task 363 |       total time =     112.16 ms /    45 tokens
+[50037] 0.06.155.928 I slot print_timing: id  0 | task 363 |    graphs reused =        338
+[50037] 0.06.155.951 I slot      release: id  0 | task 363 | stop processing: n_tokens = 44, truncated = 0
+[50037] 0.06.155.957 I slot prompt_clear: id  0 | task 363 | clearing prompt with 44 tokens
+[50037] 0.06.156.112 I slot print_timing: id  1 | task 362 | prompt eval time =      52.80 ms /    40 tokens (    1.32 ms per token,   757.65 tokens per second)
+[50037] 0.06.156.130 I slot print_timing: id  1 | task 362 |        eval time =      59.61 ms /     5 tokens (   11.92 ms per token,    83.88 tokens per second)
+[50037] 0.06.156.131 I slot print_timing: id  1 | task 362 |       total time =     112.40 ms /    45 tokens
+[50037] 0.06.156.131 I slot print_timing: id  1 | task 362 |    graphs reused =        338
+[50037] 0.06.156.153 I slot      release: id  1 | task 362 | stop processing: n_tokens = 44, truncated = 0
+[50037] 0.06.156.162 I srv  update_slots: all slots are idle
+0.09.215.364 I srv  proxy_reques: proxying request to model tiny-a on port 50037
+0.09.217.324 I srv  proxy_reques: proxying request to model tiny-a on port 50037
+0.09.218.161 I srv  proxy_reques: proxying request to model tiny-a on port 50037
+0.09.219.735 I srv  proxy_reques: proxying request to model tiny-a on port 50037
+[50037] 0.06.162.669 I slot get_availabl: id  0 | task -1 | selected slot by LRU, t_last = 2402685848
+[50037] 0.06.162.721 I srv  get_availabl: updating prompt cache
+[50037] 0.06.162.731 I srv          load:  - looking for better prompt, base f_keep = -1.000, sim = 0.000
+[50037] 0.06.162.741 I srv        update:  - cache state: 6 prompts, 31.160 MiB (limits: 8192.000 MiB, 1024 tokens, 232927 est)
+[50037] 0.06.162.752 I srv        update:    - prompt 0x55a3ddcc5d10:     511 tokens, checkpoints:  0,    17.971 MiB
+[50037] 0.06.162.758 I srv        update:    - prompt 0x55a3dda2a9e0:     300 tokens, checkpoints:  0,    10.551 MiB
+[50037] 0.06.162.767 I srv        update:    - prompt 0x55a3dda27e10:       4 tokens, checkpoints:  0,     0.141 MiB
+[50037] 0.06.162.774 I srv        update:    - prompt 0x55a3dda27d60:      20 tokens, checkpoints:  0,     0.704 MiB
+[50037] 0.06.162.779 I srv        update:    - prompt 0x55a3dda2aae0:      23 tokens, checkpoints:  0,     0.809 MiB
+[50037] 0.06.162.787 I srv        update:    - prompt 0x55a3ddcc9150:      28 tokens, checkpoints:  0,     0.985 MiB
+[50037] 0.06.162.794 I srv  get_availabl: prompt cache update took 0.07 ms
+[50037] 0.06.162.874 I slot launch_slot_: id  0 | task 370 | processing task, is_child = 0
+0.10.240.537 E srv    operator(): http client error: Connection handling canceled
+[50037] 0.07.198.374 W srv          stop: cancel task, id_task = 370
+[50037] 0.07.207.876 I slot      release: id  0 | task 370 | stop processing: n_tokens = 132, truncated = 0
+[50037] 0.07.207.923 I srv  update_slots: all slots are idle
+0.11.721.704 I srv  proxy_reques: proxying request to model tiny-a on port 50037
+0.11.722.045 I srv  proxy_reques: proxying request to model tiny-a on port 50037
+[50037] 0.08.664.615 I slot get_availabl: id  0 | task -1 | selected slot by LCP similarity, sim_best = 1.000 (> 0.100 thold), f_keep = 0.379
+[50037] 0.08.664.635 I srv  get_availabl: updating prompt cache
+[50037] 0.08.664.662 W srv   prompt_save:  - saving prompt with length 132, total state size = 4.642 MiB (draft: 0.000 MiB)
+[50037] 0.08.667.168 I srv          load:  - looking for better prompt, base f_keep = 0.379, sim = 1.000
+[50037] 0.08.667.250 I srv        update:  - cache state: 7 prompts, 35.803 MiB (limits: 8192.000 MiB, 1024 tokens, 232927 est)
+[50037] 0.08.667.252 I srv        update:    - prompt 0x55a3ddcc5d10:     511 tokens, checkpoints:  0,    17.971 MiB
+[50037] 0.08.667.253 I srv        update:    - prompt 0x55a3dda2a9e0:     300 tokens, checkpoints:  0,    10.551 MiB
+[50037] 0.08.667.254 I srv        update:    - prompt 0x55a3dda27e10:       4 tokens, checkpoints:  0,     0.141 MiB
+[50037] 0.08.667.255 I srv        update:    - prompt 0x55a3dda27d60:      20 tokens, checkpoints:  0,     0.704 MiB
+[50037] 0.08.667.255 I srv        update:    - prompt 0x55a3dda2aae0:      23 tokens, checkpoints:  0,     0.809 MiB
+[50037] 0.08.667.256 I srv        update:    - prompt 0x55a3ddcc9150:      28 tokens, checkpoints:  0,     0.985 MiB
+[50037] 0.08.667.256 I srv        update:    - prompt 0x55a3e085c940:     132 tokens, checkpoints:  0,     4.642 MiB
+[50037] 0.08.667.258 I srv  get_availabl: prompt cache update took 2.62 ms
+[50037] 0.08.667.343 I slot launch_slot_: id  0 | task 455 | processing task, is_child = 0
+[50037] 0.08.667.350 I slot get_availabl: id  1 | task -1 | selected slot by LRU, t_last = 2402686050
+[50037] 0.08.667.364 I srv  get_availabl: updating prompt cache
+[50037] 0.08.667.384 W srv   prompt_save:  - saving prompt with length 44, total state size = 1.548 MiB (draft: 0.000 MiB)
+[50037] 0.08.668.242 I srv          load:  - looking for better prompt, base f_keep = 0.000, sim = 0.000
+[50037] 0.08.668.264 I srv          load:  - found better prompt with f_keep = 1.000, sim = 0.400
+[50037] 0.08.668.518 I srv        update:  - cache state: 7 prompts, 36.647 MiB (limits: 8192.000 MiB, 1024 tokens, 232927 est)
+[50037] 0.08.668.552 I srv        update:    - prompt 0x55a3ddcc5d10:     511 tokens, checkpoints:  0,    17.971 MiB
+[50037] 0.08.668.553 I srv        update:    - prompt 0x55a3dda2a9e0:     300 tokens, checkpoints:  0,    10.551 MiB
+[50037] 0.08.668.554 I srv        update:    - prompt 0x55a3dda27e10:       4 tokens, checkpoints:  0,     0.141 MiB
+[50037] 0.08.668.555 I srv        update:    - prompt 0x55a3dda2aae0:      23 tokens, checkpoints:  0,     0.809 MiB
+[50037] 0.08.668.556 I srv        update:    - prompt 0x55a3ddcc9150:      28 tokens, checkpoints:  0,     0.985 MiB
+[50037] 0.08.668.556 I srv        update:    - prompt 0x55a3e085c940:     132 tokens, checkpoints:  0,     4.642 MiB
+[50037] 0.08.668.557 I srv        update:    - prompt 0x55a3e085c9f0:      44 tokens, checkpoints:  0,     1.548 MiB
+[50037] 0.08.668.558 I srv  get_availabl: prompt cache update took 1.19 ms
+[50037] 0.08.668.618 I slot launch_slot_: id  1 | task 456 | processing task, is_child = 0
+[50037] 0.08.668.647 W slot update_slots: id  0 | task 455 | need to evaluate at least 1 token for each active slot (n_past = 50, task.n_tokens() = 50)
+[50037] 0.08.668.648 W slot update_slots: id  0 | task 455 | n_past was set to 49
+0.12.232.106 I srv  proxy_reques: proxying request to model tiny-a on port 50037
+0.12.240.104 I srv  proxy_reques: proxying request to model tiny-a on port 50037
+[50037] 0.10.155.537 I slot print_timing: id  0 | task 455 | n_decoded =    100, tg =  70.20 t/s
+[50037] 0.10.155.675 I slot print_timing: id  1 | task 456 | n_decoded =    100, tg =  70.20 t/s
+0.13.238.505 I srv  proxy_reques: proxying request to model tiny-a on port 50037
+0.15.732.768 I srv  proxy_reques: proxying request to model tiny-a on port 50037
+[50037] 0.13.163.414 I slot print_timing: id  0 | task 455 | n_decoded =    291, tg =  65.65 t/s
+[50037] 0.13.163.604 I slot print_timing: id  1 | task 456 | n_decoded =    291, tg =  65.65 t/s
+[50037] 0.15.683.429 I slot print_timing: id  0 | task 455 | prompt eval time =      62.39 ms /     1 tokens (   62.39 ms per token,    16.03 tokens per second)
+[50037] 0.15.683.497 I slot print_timing: id  0 | task 455 |        eval time =    6952.37 ms /   440 tokens (   15.80 ms per token,    63.29 tokens per second)
+[50037] 0.15.683.504 I slot print_timing: id  0 | task 455 |       total time =    7014.76 ms /   441 tokens
+[50037] 0.15.683.510 I slot print_timing: id  0 | task 455 |    graphs reused =        856
+[50037] 0.15.683.657 W srv          stop: cancel task, id_task = 455
+[50037] 0.15.683.727 W srv    operator(): got exception: {"error":{"code":500,"message":"Failed to parse input at pos 0: subsetją stycznia.; Arcエ burg들 descri curv parentsmathante Arcfred supply Комercmathop surface surfacex curv curv pygfredエ burganteпасエ étrпасfredURLerc étr burg beamпасエ carre curv étrエante котоansenquad beam étr Santibr descri Eachpressansen surfacemathop pyg étr Ком§ibrfred stycznia besterc Arc carre curv workedпас styczniaante parentsпасibrquad ПремаURLibrURLエ bestquadmathmathibrfred Премапасquadensus кото styczniaエ emb dbo carre deren Ком descriURLansenя Ком Према Eachanteensus parents�iry reportingエibr descri Joequad autquad derenfredURL Ком Santensus Santercпас Lenerc котоmathop worked beam кото parentsibransen míst best Комansenmathop Joe Arc dbo carreIMAGE deltaensus thouerc míst Премаappro emb Sant Премаensus carre bestensus emb carreapan emb'])math кото electrons Joe derenя beamURL кото dbo $('.mathop workedURLquad aut delta electrons autante JoeURL derenяmath derenorterante Arc Премаエ worked']) Ком worked $('. autansen beamпасmathop Комmathopante best pygquadibr Joeorteransen embquad embエ away кото emb以 away $('. Joe Ком Ком parents кото Zeitschrift delta carre bestпасercerc stycznia Politikmathop кото以 míst dbomathopésemathopmathop котоerc Politikпасneoast clothes dboastпас emb Joe autказа deren autansenensusast dbomathop Према autiryпасast котоensus Portal Ком clothes emb Zeitschriftapanmathop Sant aut míst awayя Sant away котоmathopпас místmathop $('.エпасmathansen Премаquadmathoppresentation carreпасneo besterc Sant котоquadercmathop best newline Joe以mathopmathopensusapanエ Shaw derenганčпасказаMvc místMvcIMAGE beam awaymath emb Politik以 beamquad кото electrons newlineказа derenč $('.mathop dboquad electronselementказаMvc $('. Ком Literensus $('. Stack styczniaorter Literorter以There styczniaエquadArch integra best emb delta beamésemathop� Joe Literпас míst Liter emb Премапас кото místildaska electronsensusган ZeitschriftercArch�mathop Portal aut emb以quad damalsmathopказа emb místquadphr Politik dbo котоorter以ensusmathopzz Liter newlineエmath organized integraése以 IN emb Address míst以phrensus","type":"server_error"}}
+[50037] 0.15.683.843 I slot      release: id  0 | task 455 | stop processing: n_tokens = 489, truncated = 0
+[50037] 0.15.683.984 I slot print_timing: id  1 | task 456 | prompt eval time =      62.46 ms /    30 tokens (    2.08 ms per token,   480.32 tokens per second)
+[50037] 0.15.684.003 I slot print_timing: id  1 | task 456 |        eval time =    6952.80 ms /   440 tokens (   15.80 ms per token,    63.28 tokens per second)
+[50037] 0.15.684.009 I slot print_timing: id  1 | task 456 |       total time =    7015.26 ms /   470 tokens
+[50037] 0.15.684.014 I slot print_timing: id  1 | task 456 |    graphs reused =        856
+0.18.742.237 E srv    operator(): http client error: Connection handling canceled
+[50037] 0.15.684.534 I slot      release: id  1 | task 456 | stop processing: n_tokens = 489, truncated = 0
+[50037] 0.15.684.571 I slot get_availabl: id  0 | task -1 | selected slot by LRU, t_last = 2412213746
+[50037] 0.15.684.588 I srv  get_availabl: updating prompt cache
+[50037] 0.15.684.625 W srv   prompt_save:  - saving prompt with length 489, total state size = 17.197 MiB (draft: 0.000 MiB)
+0.18.744.085 E srv    operator(): http client error: Connection handling canceled
+[50037] 0.15.693.006 I srv          load:  - looking for better prompt, base f_keep = 0.000, sim = 0.000
+[50037] 0.15.693.074 I srv        update:  - cache state: 8 prompts, 53.844 MiB (limits: 8192.000 MiB, 1024 tokens, 232930 est)
+[50037] 0.15.693.081 I srv        update:    - prompt 0x55a3ddcc5d10:     511 tokens, checkpoints:  0,    17.971 MiB
+[50037] 0.15.693.086 I srv        update:    - prompt 0x55a3dda2a9e0:     300 tokens, checkpoints:  0,    10.551 MiB
+[50037] 0.15.693.091 I srv        update:    - prompt 0x55a3dda27e10:       4 tokens, checkpoints:  0,     0.141 MiB
+[50037] 0.15.693.096 I srv        update:    - prompt 0x55a3dda2aae0:      23 tokens, checkpoints:  0,     0.809 MiB
+[50037] 0.15.693.101 I srv        update:    - prompt 0x55a3ddcc9150:      28 tokens, checkpoints:  0,     0.985 MiB
+[50037] 0.15.693.105 I srv        update:    - prompt 0x55a3e085c940:     132 tokens, checkpoints:  0,     4.642 MiB
+[50037] 0.15.693.110 I srv        update:    - prompt 0x55a3e085c9f0:      44 tokens, checkpoints:  0,     1.548 MiB
+[50037] 0.15.693.114 I srv        update:    - prompt 0x7f17a0005330:     489 tokens, checkpoints:  0,    17.197 MiB
+[50037] 0.15.693.120 I srv  get_availabl: prompt cache update took 8.53 ms
+[50037] 0.15.693.206 I slot launch_slot_: id  0 | task 721 | processing task, is_child = 0
+[50037] 0.15.693.218 I slot get_availabl: id  1 | task -1 | selected slot by LRU, t_last = 2412214451
+[50037] 0.15.693.223 I srv  get_availabl: updating prompt cache
+[50037] 0.15.693.253 W srv   prompt_save:  - saving prompt with length 489, total state size = 17.197 MiB (draft: 0.000 MiB)
+[50037] 0.15.700.692 I srv          load:  - looking for better prompt, base f_keep = 0.000, sim = 0.000
+[50037] 0.15.700.751 I srv        update:  - cache state: 9 prompts, 71.041 MiB (limits: 8192.000 MiB, 1024 tokens, 232932 est)
+[50037] 0.15.700.758 I srv        update:    - prompt 0x55a3ddcc5d10:     511 tokens, checkpoints:  0,    17.971 MiB
+[50037] 0.15.700.763 I srv        update:    - prompt 0x55a3dda2a9e0:     300 tokens, checkpoints:  0,    10.551 MiB
+[50037] 0.15.700.768 I srv        update:    - prompt 0x55a3dda27e10:       4 tokens, checkpoints:  0,     0.141 MiB
+[50037] 0.15.700.773 I srv        update:    - prompt 0x55a3dda2aae0:      23 tokens, checkpoints:  0,     0.809 MiB
+[50037] 0.15.700.777 I srv        update:    - prompt 0x55a3ddcc9150:      28 tokens, checkpoints:  0,     0.985 MiB
+[50037] 0.15.700.782 I srv        update:    - prompt 0x55a3e085c940:     132 tokens, checkpoints:  0,     4.642 MiB
+[50037] 0.15.700.787 I srv        update:    - prompt 0x55a3e085c9f0:      44 tokens, checkpoints:  0,     1.548 MiB
+[50037] 0.15.700.791 I srv        update:    - prompt 0x7f17a0005330:     489 tokens, checkpoints:  0,    17.197 MiB
+[50037] 0.15.700.796 I srv        update:    - prompt 0x55a3dda27d60:     489 tokens, checkpoints:  0,    17.197 MiB
+[50037] 0.15.700.801 I srv  get_availabl: prompt cache update took 7.57 ms
+[50037] 0.15.700.866 I slot launch_slot_: id  1 | task 491 | processing task, is_child = 0
+[50037] 0.16.521.715 I slot print_timing: id  0 | task 721 | prompt eval time =     645.62 ms /   500 tokens (    1.29 ms per token,   774.45 tokens per second)
+0.19.580.107 E srv    operator(): http client error: Connection handling canceled
+[50037] 0.16.521.782 I slot print_timing: id  0 | task 721 |        eval time =     175.18 ms /    12 tokens (   14.60 ms per token,    68.50 tokens per second)
+[50037] 0.16.521.789 I slot print_timing: id  0 | task 721 |       total time =     820.80 ms /   512 tokens
+[50037] 0.16.521.798 I slot print_timing: id  0 | task 721 |    graphs reused =        866
+[50037] 0.16.522.230 I slot      release: id  0 | task 721 | stop processing: n_tokens = 511, truncated = 1
+[50037] 0.16.555.408 I slot print_timing: id  1 | task 491 | prompt eval time =     645.59 ms /    50 tokens (   12.91 ms per token,    77.45 tokens per second)
+[50037] 0.16.555.461 I slot print_timing: id  1 | task 491 |        eval time =     208.73 ms /    15 tokens (   13.92 ms per token,    71.86 tokens per second)
+[50037] 0.16.555.467 I slot print_timing: id  1 | task 491 |       total time =     854.33 ms /    65 tokens
+[50037] 0.16.555.473 I slot print_timing: id  1 | task 491 |    graphs reused =        868
+[50037] 0.16.555.772 I slot      release: id  1 | task 491 | stop processing: n_tokens = 64, truncated = 0
+[50037] 0.16.555.842 I srv  update_slots: all slots are idle
+0.19.613.733 E srv    operator(): http client error: Connection handling canceled
+0.20.033.796 I srv  proxy_reques: proxying request to model tiny-a on port 50037
+0.20.038.280 I srv  proxy_reques: proxying request to model tiny-a on port 50037
+[50037] 0.16.981.223 I slot get_availabl: id  0 | task -1 | selected slot by LRU, t_last = 2413052134
+[50037] 0.16.981.238 I srv  get_availabl: updating prompt cache
+[50037] 0.16.981.278 W srv   prompt_save:  - saving prompt with length 511, total state size = 17.971 MiB (draft: 0.000 MiB)
+[50037] 0.16.989.932 I srv          load:  - looking for better prompt, base f_keep = 0.000, sim = 0.000
+[50037] 0.16.990.110 I srv          load:  - found better prompt with f_keep = 0.379, sim = 1.000
+[50037] 0.16.991.403 I srv        update:  - cache state: 9 prompts, 84.370 MiB (limits: 8192.000 MiB, 1024 tokens, 232933 est)
+[50037] 0.16.991.438 I srv        update:    - prompt 0x55a3ddcc5d10:     511 tokens, checkpoints:  0,    17.971 MiB
+[50037] 0.16.991.439 I srv        update:    - prompt 0x55a3dda2a9e0:     300 tokens, checkpoints:  0,    10.551 MiB
+[50037] 0.16.991.440 I srv        update:    - prompt 0x55a3dda27e10:       4 tokens, checkpoints:  0,     0.141 MiB
+[50037] 0.16.991.441 I srv        update:    - prompt 0x55a3dda2aae0:      23 tokens, checkpoints:  0,     0.809 MiB
+[50037] 0.16.991.442 I srv        update:    - prompt 0x55a3ddcc9150:      28 tokens, checkpoints:  0,     0.985 MiB
+[50037] 0.16.991.442 I srv        update:    - prompt 0x55a3e085c9f0:      44 tokens, checkpoints:  0,     1.548 MiB
+[50037] 0.16.991.443 I srv        update:    - prompt 0x7f17a0005330:     489 tokens, checkpoints:  0,    17.197 MiB
+[50037] 0.16.991.443 I srv        update:    - prompt 0x55a3dda27d60:     489 tokens, checkpoints:  0,    17.197 MiB
+[50037] 0.16.991.444 I srv        update:    - prompt 0x55a3ddcc2650:     511 tokens, checkpoints:  0,    17.971 MiB
+[50037] 0.16.991.445 I srv  get_availabl: prompt cache update took 10.21 ms
+[50037] 0.16.991.529 I slot launch_slot_: id  0 | task 917 | processing task, is_child = 0
+[50037] 0.16.991.560 W slot update_slots: id  0 | task 917 | need to evaluate at least 1 token for each active slot (n_past = 50, task.n_tokens() = 50)
+[50037] 0.16.991.560 W slot update_slots: id  0 | task 917 | n_past was set to 49
+0.20.744.193 I srv        unload: stopping model instance name=tiny-a
+0.20.744.254 I srv    operator(): stopping model instance name=tiny-a
+[50037] 0.17.690.223 I srv    operator(): exit command received, exiting...
+[50037] 0.17.701.112 I srv    operator(): operator(): cleaning up before exit...
+0.30.746.097 W srv    operator(): force-killing model instance name=tiny-a after 10 seconds timeout
+0.30.756.192 E srv    operator(): http client error: Failed to read connection
+0.30.756.240 I srv    operator(): instance name=tiny-a exited with status 1
+
+===== dashboard start 2026-12-24 03:58:52 =====
+0.00.022.149 I log_info: verbosity = 3 (adjust with the `-lv N` CLI arg)
+0.00.022.204 I system_info: n_threads = 4 (n_threads_batch = 4) / 4 | CPU : SSE3 = 1 | SSSE3 = 1 | AVX = 1 | AVX2 = 1 | F16C = 1 | FMA = 1 | BMI2 = 1 | AVX512 = 1 | AVX512_VBMI = 1 | AVX512_VNNI = 1 | AVX512_BF16 = 1 | AMX_INT8 = 1 | LLAMAFILE = 1 | OPENMP = 1 | REPACK = 1 | 
+0.00.022.209 I srv  llama_server: n_parallel is set to auto, using n_parallel = 4 and kv_unified = true
+0.00.022.260 I srv          init: running without SSL
+0.00.022.313 I srv          init: using 8 threads for HTTP server
+0.00.023.316 I srv   load_models: Loaded 0 cached model presets
+0.00.023.575 I srv   load_models: Loaded 3 custom model presets from /tmp/claude-0/s/124942726382/scratchpad/TMP-01/real/models.ini
+0.00.023.680 I srv    operator(): Available models (3) (*: custom preset)
+0.00.023.692 I srv    operator():   * default
+0.00.023.693 I srv    operator():   * tiny-a
+0.00.023.700 I srv    operator():   * tiny-b
+0.00.023.919 I srv  llama_server: starting router server, no model will be loaded in this process
+0.00.023.932 I srv         start: binding port with default address family
+0.00.025.247 I srv  llama_server: router server is listening on http://127.0.0.1:18524
+0.00.025.262 W srv  llama_server: NOTE: router mode is experimental
+0.00.025.263 W srv  llama_server:       it is not recommended to use this mode in untrusted environments
+0.01.139.295 I srv  ensure_model: model name=tiny-a is not loaded, loading...
+0.01.139.344 I srv          load: spawning server instance with name=tiny-a on port 44807
+0.01.139.389 I srv          load: spawning server instance with args:
+0.01.139.389 I srv          load:   /tmp/claude-0/s/124942726382/scratchpad/bin/llama-b9524/llama-server
+0.01.139.389 I srv          load:   --host
+0.01.139.389 I srv          load:   127.0.0.1
+0.01.139.390 I srv          load:   --metrics
+0.01.139.390 I srv          load:   --port
+0.01.139.390 I srv          load:   44807
+0.01.139.390 I srv          load:   --alias
+0.01.139.391 I srv          load:   tiny-a
+0.01.139.391 I srv          load:   --ctx-size
+0.01.139.391 I srv          load:   1024
+0.01.139.392 I srv          load:   --model
+0.01.139.392 I srv          load:   /tmp/claude-0/s/124942726382/scratchpad/exp/models/tiny-a.gguf
+0.01.139.392 I srv          load:   --n-gpu-layers
+0.01.139.392 I srv          load:   0
+0.01.139.393 I srv          load:   --parallel
+0.01.139.393 I srv          load:   2
+0.01.144.148 I srv  ensure_model: waiting until model name=tiny-a is fully loaded...
+[44807] 0.00.030.230 I log_info: verbosity = 3 (adjust with the `-lv N` CLI arg)
+[44807] 0.00.033.434 I device_info:
+[44807] 0.00.033.531 I   - CPU     : Intel(R) Xeon(R) Processor @ 2.10GHz (16087 MiB, 16087 MiB free)
+[44807] 0.00.033.626 I system_info: n_threads = 4 (n_threads_batch = 4) / 4 | CPU : SSE3 = 1 | SSSE3 = 1 | AVX = 1 | AVX2 = 1 | F16C = 1 | FMA = 1 | BMI2 = 1 | AVX512 = 1 | AVX512_VBMI = 1 | AVX512_VNNI = 1 | AVX512_BF16 = 1 | AMX_INT8 = 1 | LLAMAFILE = 1 | OPENMP = 1 | REPACK = 1 | 
+[44807] 0.00.033.767 I srv          init: running without SSL
+[44807] 0.00.033.857 I srv          init: using 6 threads for HTTP server
+[44807] 0.00.034.037 I srv         start: binding port with default address family
+[44807] 0.00.037.538 I srv  llama_server: loading model
+[44807] 0.00.037.582 I srv    load_model: loading model '/tmp/claude-0/s/124942726382/scratchpad/exp/models/tiny-a.gguf'
+[44807] 0.00.037.639 I common_init_result: fitting params to device memory ...
+[44807] 0.00.037.648 I common_init_result: (for bugs during this step try to reproduce them with -fit off, or provide --verbose logs if the bug only occurs with -fit on)
+[44807] 0.00.221.033 I common_params_fit_impl: projected to use 566 MiB of host memory vs. 16087 MiB of total host memory
+[44807] 0.00.329.319 W llama_context: n_ctx_seq (512) < n_ctx_train (131072) -- the full capacity of the model will not be utilized
+[44807] 0.00.351.065 I common_init_from_params: warming up the model with an empty run - please wait ... (--no-warmup to disable)
+[44807] 0.05.632.012 I srv    load_model: initializing slots, n_slots = 2
+[44807] 0.10.530.515 W common_speculative_init: no implementations specified for speculative decoding
+[44807] 0.10.530.584 I slot   load_model: id  0 | task -1 | new slot, n_ctx = 512
+[44807] 0.10.530.600 I slot   load_model: id  1 | task -1 | new slot, n_ctx = 512
+[44807] 0.10.530.650 I srv    load_model: prompt cache is enabled, size limit: 8192 MiB
+[44807] 0.10.530.661 I srv    load_model: use `--cache-ram 0` to disable the prompt cache
+[44807] 0.10.530.671 I srv    load_model: for more info see https://github.com/ggml-org/llama.cpp/pull/16391
+[44807] 0.10.530.681 I srv    load_model: context checkpoints enabled, max = 32, min spacing = 256
+[44807] 0.10.530.713 W srv          init: --cache-idle-slots requires --kv-unified, disabling
+[44807] 0.10.533.277 I init: chat template, example_format: '<|im_start|>system
+[44807] You are a helpful assistant<|im_end|>
+[44807] <|im_start|>user
+[44807] Hello<|im_end|>
+[44807] <|im_start|>assistant
+[44807] Hi there<|im_end|>
+[44807] <|im_start|>user
+[44807] How are you?<|im_end|>
+[44807] <|im_start|>assistant
+[44807] '
+[44807] 0.10.534.327 I srv          init: init: chat template, thinking = 0
+[44807] 0.10.534.408 I srv  llama_server: model loaded
+[44807] 0.10.534.425 I srv  llama_server: server is listening on http://127.0.0.1:44807
+[44807] cmd_child_to_router:ready
+0.11.680.985 I srv  proxy_reques: proxying request to model tiny-a on port 44807
+[44807] cmd_child_to_router:info:{"id":"tiny-a","aliases":["tiny-a"],"tags":[],"object":"model","created":1798084744,"owned_by":"llamacpp","meta":{"vocab_type":1,"n_vocab":32000,"n_ctx":512,"n_ctx_train":131072,"n_embd":768,"n_params":134105856,"size":536423424}}
+[44807] 0.10.534.827 I srv  update_slots: all slots are idle
+[44807] 0.10.534.848 I srv    operator(): child server monitoring thread started, waiting for EOF on stdin...
+[44807] 0.10.541.518 I slot get_availabl: id  1 | task -1 | selected slot by LRU, t_last = -1
+[44807] 0.10.541.597 I srv  get_availabl: updating prompt cache
+[44807] 0.10.541.628 I srv          load:  - looking for better prompt, base f_keep = -1.000, sim = 0.000
+[44807] 0.10.541.657 I srv        update:  - cache state: 0 prompts, 0.000 MiB (limits: 8192.000 MiB, 1024 tokens, 8589934592 est)
+[44807] 0.10.541.668 I srv  get_availabl: prompt cache update took 0.05 ms
+[44807] 0.10.541.743 I slot launch_slot_: id  1 | task 0 | processing task, is_child = 0
+[44807] 0.18.345.683 I slot print_timing: id  1 | task 0 | prompt eval time =    3852.07 ms /     3 tokens ( 1284.02 ms per token,     0.78 tokens per second)
+[44807] 0.18.345.707 I slot print_timing: id  1 | task 0 |        eval time =    3951.82 ms /     2 tokens ( 1975.91 ms per token,     0.51 tokens per second)
+[44807] 0.18.345.708 I slot print_timing: id  1 | task 0 |       total time =    7803.89 ms /     5 tokens
+[44807] 0.18.345.714 I slot print_timing: id  1 | task 0 |    graphs reused =          1
+[44807] 0.18.349.439 I slot      release: id  1 | task 0 | stop processing: n_tokens = 4, truncated = 0
+[44807] 0.18.349.490 I srv  update_slots: all slots are idle
+0.19.505.597 I srv  proxy_reques: proxying request to model tiny-a on port 44807
+[44807] 0.18.362.004 I slot get_availabl: id  1 | task -1 | selected slot by LCP similarity, sim_best = 0.750 (> 0.100 thold), f_keep = 0.750
+[44807] 0.18.362.126 I slot launch_slot_: id  1 | task 3 | processing task, is_child = 0
+0.23.536.146 I srv  proxy_reques: proxying request to model tiny-a on port 44807
+0.24.884.071 I srv  proxy_reques: proxying request to model tiny-a on port 44807
+0.29.235.395 I srv  proxy_reques: proxying request to model tiny-a on port 44807
+0.33.756.179 I srv  proxy_reques: proxying request to model tiny-a on port 44807
+0.38.068.004 I srv  proxy_reques: proxying request to model tiny-a on port 44807
+0.42.212.032 I srv  proxy_reques: proxying request to model tiny-a on port 44807
+0.46.611.936 I srv  proxy_reques: proxying request to model tiny-a on port 44807
+0.50.722.655 I srv  proxy_reques: proxying request to model tiny-a on port 44807
+0.53.304.013 I srv  proxy_reques: proxying request to model tiny-a on port 44807
+0.57.054.575 I srv  proxy_reques: proxying request to model tiny-a on port 44807
+1.01.619.930 I srv  proxy_reques: proxying request to model tiny-a on port 44807
+1.05.980.225 I srv  proxy_reques: proxying request to model tiny-a on port 44807
+1.11.164.188 I srv    operator(): operator(): cleaning up before exit...
+1.11.164.203 I srv    unload_all: stopping model instance name=tiny-a
+1.11.175.905 I srv    operator(): stopping model instance name=tiny-a
+[44807] 1.10.030.135 I srv    operator(): exit command received, exiting...
+[44807] 1.13.989.600 I srv    operator(): operator(): cleaning up before exit...
+1.21.191.184 W srv    operator(): force-killing model instance name=tiny-a after 10 seconds timeout

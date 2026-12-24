@@ -1,0 +1,378 @@
+{
+ "set": [
+  {
+   "base": 0,
+   "model": "a",
+   "ctx": 2048,
+   "slots": null,
+   "want": "version = 1\n\n; Defaults for every model.\n[*]\nn-gpu-layers = 99\nc = 8192\n\n[a]\nmodel = /m/a.gguf\nmmproj = /m/mm.gguf\n; c = 5 is a comment\nc = 2048\n\n[b]\nmodel=/m/b.gguf\nunknown-key = a = b\n"
+  },
+  {
+   "base": 0,
+   "model": "a",
+   "ctx": 4096,
+   "slots": 3,
+   "want": "version = 1\n\n; Defaults for every model.\n[*]\nn-gpu-layers = 99\nc = 8192\n\n[a]\nmodel = /m/a.gguf\nmmproj = /m/mm.gguf\n; c = 5 is a comment\nc = 12288\nparallel = 3\n\n[b]\nmodel=/m/b.gguf\nunknown-key = a = b\n"
+  },
+  {
+   "base": 0,
+   "model": "b",
+   "ctx": 2048,
+   "slots": null,
+   "want": "version = 1\n\n; Defaults for every model.\n[*]\nn-gpu-layers = 99\nc = 8192\n\n[a]\nmodel = /m/a.gguf\nmmproj = /m/mm.gguf\n; c = 5 is a comment\nctx-size = 4096\nparallel = 2\n\n\n[b]\nmodel=/m/b.gguf\nunknown-key = a = b\nc = 2048\n"
+  },
+  {
+   "base": 0,
+   "model": "b",
+   "ctx": 4096,
+   "slots": 3,
+   "want": "version = 1\n\n; Defaults for every model.\n[*]\nn-gpu-layers = 99\nc = 8192\n\n[a]\nmodel = /m/a.gguf\nmmproj = /m/mm.gguf\n; c = 5 is a comment\nctx-size = 4096\nparallel = 2\n\n\n[b]\nmodel=/m/b.gguf\nunknown-key = a = b\nc = 12288\nparallel = 3\n"
+  },
+  {
+   "base": 0,
+   "model": "*",
+   "ctx": 2048,
+   "slots": null,
+   "want": "version = 1\n\n; Defaults for every model.\n[*]\nn-gpu-layers = 99\nc = 2048\n\n[a]\nmodel = /m/a.gguf\nmmproj = /m/mm.gguf\n; c = 5 is a comment\nctx-size = 4096\nparallel = 2\n\n\n[b]\nmodel=/m/b.gguf\nunknown-key = a = b\n"
+  },
+  {
+   "base": 0,
+   "model": "*",
+   "ctx": 4096,
+   "slots": 3,
+   "want": "version = 1\n\n; Defaults for every model.\n[*]\nn-gpu-layers = 99\nc = 12288\nparallel = 3\n\n[a]\nmodel = /m/a.gguf\nmmproj = /m/mm.gguf\n; c = 5 is a comment\nctx-size = 4096\nparallel = 2\n\n\n[b]\nmodel=/m/b.gguf\nunknown-key = a = b\n"
+  },
+  {
+   "base": 1,
+   "model": "a",
+   "ctx": 2048,
+   "slots": null,
+   "want": "[*]\nctx-size = 1000\nnp = 3\n[a]\nmodel = /m/a.gguf\nc = 2048\n\n[b]\n# hash\nmodel = /m/b.gguf\nc = 512\nparallel = 0\n"
+  },
+  {
+   "base": 1,
+   "model": "a",
+   "ctx": 4096,
+   "slots": 3,
+   "want": "[*]\nctx-size = 1000\nnp = 3\n[a]\nmodel = /m/a.gguf\nc = 12288\nparallel = 3\n\n[b]\n# hash\nmodel = /m/b.gguf\nc = 512\nparallel = 0\n"
+  },
+  {
+   "base": 1,
+   "model": "b",
+   "ctx": 2048,
+   "slots": null,
+   "want": "[*]\nctx-size = 1000\nnp = 3\n[a]\nmodel = /m/a.gguf\n[b]\n# hash\nmodel = /m/b.gguf\nc = 2048\n"
+  },
+  {
+   "base": 1,
+   "model": "b",
+   "ctx": 4096,
+   "slots": 3,
+   "want": "[*]\nctx-size = 1000\nnp = 3\n[a]\nmodel = /m/a.gguf\n[b]\n# hash\nmodel = /m/b.gguf\nc = 12288\nparallel = 3\n"
+  },
+  {
+   "base": 1,
+   "model": "*",
+   "ctx": 2048,
+   "slots": null,
+   "want": "[*]\nc = 2048\n\n[a]\nmodel = /m/a.gguf\n[b]\n# hash\nmodel = /m/b.gguf\nc = 512\nparallel = 0\n"
+  },
+  {
+   "base": 1,
+   "model": "*",
+   "ctx": 4096,
+   "slots": 3,
+   "want": "[*]\nc = 12288\nparallel = 3\n\n[a]\nmodel = /m/a.gguf\n[b]\n# hash\nmodel = /m/b.gguf\nc = 512\nparallel = 0\n"
+  },
+  {
+   "base": 2,
+   "model": "a",
+   "ctx": 2048,
+   "slots": null,
+   "want": "version = 1\n[a]\nmodel = /m/a.gguf\nx = 1\nx = 2\nc = 2048\n\n[b]\nmodel = /m/b.gguf\nc = abc\n\n; the end\n\n"
+  },
+  {
+   "base": 2,
+   "model": "a",
+   "ctx": 4096,
+   "slots": 3,
+   "want": "version = 1\n[a]\nmodel = /m/a.gguf\nx = 1\nx = 2\nc = 12288\nparallel = 3\n\n[b]\nmodel = /m/b.gguf\nc = abc\n\n; the end\n\n"
+  },
+  {
+   "base": 2,
+   "model": "b",
+   "ctx": 2048,
+   "slots": null,
+   "want": "version = 1\n[a]\nmodel = /m/a.gguf\nnp = 1\nparallel = 4\nc = 100\nctx-size = 200\nx = 1\nx = 2\n\n[b]\nmodel = /m/b.gguf\n\n; the end\nc = 2048\n"
+  },
+  {
+   "base": 2,
+   "model": "b",
+   "ctx": 4096,
+   "slots": 3,
+   "want": "version = 1\n[a]\nmodel = /m/a.gguf\nnp = 1\nparallel = 4\nc = 100\nctx-size = 200\nx = 1\nx = 2\n\n[b]\nmodel = /m/b.gguf\n\n; the end\nc = 12288\nparallel = 3\n"
+  }
+ ],
+ "preset": [
+  {
+   "base": 0,
+   "models": [],
+   "want": "version = 1\n\n[*]\nn-gpu-layers = 99\nc = 8192\n\n[a]\nmodel = /m/a.gguf\nmmproj = /m/mm.gguf\nctx-size = 4096\nparallel = 2\n\n[b]\nmodel = /m/b.gguf\nunknown-key = a = b\n"
+  },
+  {
+   "base": 0,
+   "models": [
+    {
+     "id": "a",
+     "ctx": 4096,
+     "slots": 2,
+     "flags": {}
+    }
+   ],
+   "want": "version = 1\n\n[*]\nn-gpu-layers = 99\nc = 8192\n\n[a]\nmodel = /m/a.gguf\nmmproj = /m/mm.gguf\nc = 8192\nparallel = 2\n\n[b]\nmodel = /m/b.gguf\nunknown-key = a = b\n"
+  },
+  {
+   "base": 0,
+   "models": [
+    {
+     "id": "a",
+     "ctx": 4096,
+     "slots": null,
+     "flags": {
+      "jinja": "true",
+      "x": "9"
+     }
+    },
+    {
+     "id": "b",
+     "ctx": null,
+     "slots": 3,
+     "flags": {
+      "cache-type-k": "q8_0"
+     }
+    }
+   ],
+   "want": "version = 1\n\n[*]\nn-gpu-layers = 99\nc = 8192\n\n[a]\nmodel = /m/a.gguf\nmmproj = /m/mm.gguf\nc = 4096\njinja = true\nx = 9\n\n[b]\nmodel = /m/b.gguf\nunknown-key = a = b\nparallel = 3\ncache-type-k = q8_0\n"
+  },
+  {
+   "base": 0,
+   "models": [
+    {
+     "id": "b",
+     "ctx": null,
+     "slots": null,
+     "flags": {
+      "c": "77"
+     }
+    }
+   ],
+   "want": "version = 1\n\n[*]\nn-gpu-layers = 99\nc = 8192\n\n[a]\nmodel = /m/a.gguf\nmmproj = /m/mm.gguf\nctx-size = 4096\nparallel = 2\n\n[b]\nmodel = /m/b.gguf\nunknown-key = a = b\nc = 77\n"
+  },
+  {
+   "base": 1,
+   "models": [],
+   "want": "version = 1\n\n[*]\nctx-size = 1000\nnp = 3\n\n[a]\nmodel = /m/a.gguf\n\n[b]\nmodel = /m/b.gguf\nc = 512\nparallel = 0\n"
+  },
+  {
+   "base": 1,
+   "models": [
+    {
+     "id": "a",
+     "ctx": 4096,
+     "slots": 2,
+     "flags": {}
+    }
+   ],
+   "want": "version = 1\n\n[*]\nctx-size = 1000\nnp = 3\n\n[a]\nmodel = /m/a.gguf\nc = 8192\nparallel = 2\n\n[b]\nmodel = /m/b.gguf\nc = 512\nparallel = 0\n"
+  },
+  {
+   "base": 1,
+   "models": [
+    {
+     "id": "a",
+     "ctx": 4096,
+     "slots": null,
+     "flags": {
+      "jinja": "true",
+      "x": "9"
+     }
+    },
+    {
+     "id": "b",
+     "ctx": null,
+     "slots": 3,
+     "flags": {
+      "cache-type-k": "q8_0"
+     }
+    }
+   ],
+   "want": "version = 1\n\n[*]\nctx-size = 1000\nnp = 3\n\n[a]\nmodel = /m/a.gguf\nc = 4096\njinja = true\nx = 9\n\n[b]\nmodel = /m/b.gguf\nc = 512\nparallel = 3\ncache-type-k = q8_0\n"
+  },
+  {
+   "base": 1,
+   "models": [
+    {
+     "id": "b",
+     "ctx": null,
+     "slots": null,
+     "flags": {
+      "c": "77"
+     }
+    }
+   ],
+   "want": "version = 1\n\n[*]\nctx-size = 1000\nnp = 3\n\n[a]\nmodel = /m/a.gguf\n\n[b]\nmodel = /m/b.gguf\nc = 77\nparallel = 0\n"
+  },
+  {
+   "base": 2,
+   "models": [],
+   "want": "version = 1\n\n[a]\nmodel = /m/a.gguf\nnp = 1\nparallel = 4\nc = 100\nctx-size = 200\nx = 2\n\n[b]\nmodel = /m/b.gguf\nc = abc\n"
+  },
+  {
+   "base": 2,
+   "models": [
+    {
+     "id": "a",
+     "ctx": 4096,
+     "slots": 2,
+     "flags": {}
+    }
+   ],
+   "want": "version = 1\n\n[a]\nmodel = /m/a.gguf\nx = 2\nc = 8192\nparallel = 2\n\n[b]\nmodel = /m/b.gguf\nc = abc\n"
+  },
+  {
+   "base": 2,
+   "models": [
+    {
+     "id": "a",
+     "ctx": 4096,
+     "slots": null,
+     "flags": {
+      "jinja": "true",
+      "x": "9"
+     }
+    },
+    {
+     "id": "b",
+     "ctx": null,
+     "slots": 3,
+     "flags": {
+      "cache-type-k": "q8_0"
+     }
+    }
+   ],
+   "want": "version = 1\n\n[a]\nmodel = /m/a.gguf\nx = 9\nc = 4096\njinja = true\n\n[b]\nmodel = /m/b.gguf\nc = abc\nparallel = 3\ncache-type-k = q8_0\n"
+  },
+  {
+   "base": 2,
+   "models": [
+    {
+     "id": "b",
+     "ctx": null,
+     "slots": null,
+     "flags": {
+      "c": "77"
+     }
+    }
+   ],
+   "want": "version = 1\n\n[a]\nmodel = /m/a.gguf\nnp = 1\nparallel = 4\nc = 100\nctx-size = 200\nx = 2\n\n[b]\nmodel = /m/b.gguf\nc = 77\n"
+  }
+ ],
+ "settings": [
+  {
+   "base": 0,
+   "model": "a",
+   "want": [
+    2048,
+    2
+   ]
+  },
+  {
+   "base": 0,
+   "model": "b",
+   "want": [
+    8192,
+    null
+   ]
+  },
+  {
+   "base": 0,
+   "model": "*",
+   "want": [
+    8192,
+    null
+   ]
+  },
+  {
+   "base": 1,
+   "model": "a",
+   "want": [
+    333,
+    3
+   ]
+  },
+  {
+   "base": 1,
+   "model": "b",
+   "want": [
+    512,
+    null
+   ]
+  },
+  {
+   "base": 1,
+   "model": "*",
+   "want": [
+    333,
+    3
+   ]
+  },
+  {
+   "base": 2,
+   "model": "a",
+   "want": [
+    25,
+    4
+   ]
+  },
+  {
+   "base": 2,
+   "model": "b",
+   "want": [
+    null,
+    null
+   ]
+  }
+ ],
+ "scan": {
+  "files": [
+   "Zeta-Q4_K_M.gguf",
+   "alpha-F16.gguf",
+   "mmproj-zeta-F16.gguf",
+   "MMPROJ-other.gguf",
+   "beta.GGUF",
+   "note.txt",
+   "known.gguf",
+   "Other-thing-q8_0.gguf"
+  ],
+  "added": [
+   "alpha-F16",
+   "beta",
+   "known",
+   "Other-thing-q8_0",
+   "Zeta-Q4_K_M"
+  ],
+  "create": "version = 1\n\n; Defaults for every model. Keys are llama-server flags without the dashes.\n[*]\nn-gpu-layers = 99\nc = 8192\n\n[alpha-F16]\nmodel = DIR/alpha-F16.gguf\n\n[beta]\nmodel = DIR/beta.GGUF\n\n[known]\nmodel = DIR/known.gguf\n\n[Other-thing-q8_0]\nmodel = DIR/Other-thing-q8_0.gguf\n\n[Zeta-Q4_K_M]\nmodel = DIR/Zeta-Q4_K_M.gguf\nmmproj = DIR/mmproj-zeta-F16.gguf\n",
+  "before": "version = 1\n\n[mine]\nmodel = DIR/x/../known.gguf\n[ALPHA-f16]\nmodel = /else.gguf",
+  "rescan_added": [
+   "beta",
+   "Other-thing-q8_0",
+   "Zeta-Q4_K_M"
+  ],
+  "after": "version = 1\n\n[mine]\nmodel = DIR/x/../known.gguf\n[ALPHA-f16]\nmodel = /else.gguf\n[beta]\nmodel = DIR/beta.GGUF\n\n[Other-thing-q8_0]\nmodel = DIR/Other-thing-q8_0.gguf\n\n[Zeta-Q4_K_M]\nmodel = DIR/Zeta-Q4_K_M.gguf\nmmproj = DIR/mmproj-zeta-F16.gguf\n"
+ },
+ "bases": [
+  "version = 1\n\n; Defaults for every model.\n[*]\nn-gpu-layers = 99\nc = 8192\n\n[a]\nmodel = /m/a.gguf\nmmproj = /m/mm.gguf\n; c = 5 is a comment\nctx-size = 4096\nparallel = 2\n\n\n[b]\nmodel=/m/b.gguf\nunknown-key = a = b\n",
+  "[*]\nctx-size = 1000\nnp = 3\n[a]\nmodel = /m/a.gguf\n[b]\n# hash\nmodel = /m/b.gguf\nc = 512\nparallel = 0",
+  "version = 1\n[a]\nmodel = /m/a.gguf\nnp = 1\nparallel = 4\nc = 100\nctx-size = 200\nx = 1\nx = 2\n\n[b]\nmodel = /m/b.gguf\nc = abc\n\n; the end\n\n"
+ ]
+}

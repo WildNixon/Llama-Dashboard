@@ -1,0 +1,13 @@
+server start
+spawn b 34113 at 0.0
+spawn a 38669 at 0.3
+call a 38669 task 1 slot Some(1) at 1.4 Ok new 12 in 252.16 ms, reused 0, out 10 in 632.68 ms, draft None/None, -
+call a 38669 task 0 slot Some(0) at 1.7 Ok new 14 in 251.98 ms, reused 0, out 12 in 861.92 ms, draft None/None, -
+call a 38669 task 2 slot Some(1) at 2.3 Ok new 12 in 135.1 ms, reused 1, out 11 in 749.68 ms, draft None/None, -
+call a 38669 task 5 slot Some(1) at 2.3 Rejected new 0 in 0 ms, reused 0, out 0 in 0 ms, draft None/None, request (902 tokens) exceeds the available context size (512 tokens), try increasing it
+call a 38669 task 3 slot Some(0) at 2.4 Ok new 1 in 141.98 ms, reused 11, out 10 in 572.94 ms, draft None/None, -
+call a 38669 task 6 slot Some(1) at 3.4 Ok new 14 in 147.4 ms, reused 1, out 13 in 809.99 ms, draft None/None, -
+call b 34113 task 0 slot Some(0) at 15.3 Ok new 202 in 2323.93 ms, reused 0, out 150 in 12378.27 ms, draft None/None, -
+call b 34113 task 1 slot Some(1) at 15.3 Ok new 202 in 2324.05 ms, reused 0, out 150 in 12378.37 ms, draft None/None, -
+call b 34113 task 3 slot Some(2) at 18.3 Ok new 202 in 2121.46 ms, reused 0, out 150 in 13295.18 ms, draft None/None, -
+call b 34113 task 4 slot Some(3) at 21.9 Ok new 202 in 2121.58 ms, reused 0, out 150 in 16896.29 ms, draft None/None, -

@@ -1,0 +1,35 @@
+server start
+spawn tiny-a 43095 at 24.2
+call tiny-a 43095 task 2 slot Some(1) at 34.5 Ok new 30 in 1616.26 ms, reused 0, out 4 in 3651.46 ms, draft None/None, -
+call tiny-a 43095 task 8 slot Some(0) at 37.5 Ok new 4 in 1734.77 ms, reused 0, out 2 in 1243.88 ms, draft None/None, -
+call tiny-a 43095 task 11 slot Some(1) at 41.5 Ok new 1 in 1246.76 ms, reused 29, out 3 in 2711.93 ms, draft None/None, -
+call tiny-a 43095 task 15 slot Some(0) at 45.4 Ok new 1 in 1284.97 ms, reused 2, out 3 in 2660.16 ms, draft None/None, -
+call tiny-a 43095 task 19 slot Some(0) at 49.1 Ok new 1 in 1279.29 ms, reused 2, out 3 in 2340.15 ms, draft None/None, -
+call tiny-a 43095 task 23 slot Some(1) at 52.8 Ok new 30 in 1155.88 ms, reused 0, out 3 in 2588.48 ms, draft None/None, -
+call tiny-a 43095 task 28 slot Some(1) at 56.8 Ok new 1 in 1329.93 ms, reused 29, out 3 in 2620.06 ms, draft None/None, -
+call tiny-a 43095 task 32 slot Some(0) at 56.8 Rejected new 0 in 0 ms, reused 0, out 0 in 0 ms, draft None/None, request (3000 tokens) exceeds the available context size (2048 tokens), try increasing it
+call tiny-a 43095 task 35 slot Some(1) at 56.8 Rejected new 0 in 0 ms, reused 0, out 0 in 0 ms, draft None/None, request (3000 tokens) exceeds the available context size (2048 tokens), try increasing it
+call tiny-a 43095 task 38 slot Some(0) at 133.8 Truncated new 2000 in 11701.5 ms, reused 0, out 48 in 65363.79 ms, draft None/None, the context was full
+server start
+spawn tiny-a 50037 at 3.1
+call tiny-a 50037 task 2 slot Some(1) at 4.3 Rejected new 0 in 0 ms, reused 0, out 0 in 0 ms, draft None/None, request (600 tokens) exceeds the available context size (512 tokens), try increasing it
+call tiny-a 50037 task 5 slot Some(0) at 4.3 Rejected new 0 in 0 ms, reused 0, out 0 in 0 ms, draft None/None, request (600 tokens) exceeds the available context size (512 tokens), try increasing it
+call tiny-a 50037 task 8 slot Some(1) at 5.3 Truncated new 480 in 545.75 ms, reused 0, out 32 in 447.25 ms, draft None/None, the context was full
+call tiny-a 50037 task 41 slot Some(0) at 8.7 Ok new 1 in 10.89 ms, reused 0, out 300 in 3468.97 ms, draft None/None, -
+call tiny-a 50037 task 343 slot None at 8.8 Rejected new 0 in 0 ms, reused 0, out 0 in 0 ms, draft None/None, Prompt contains invalid tokens
+call tiny-a 50037 task 345 slot Some(0) at 8.8 Ok new 1 in 43.1 ms, reused 1, out 3 in 23.47 ms, draft None/None, -
+call tiny-a 50037 task 349 slot Some(1) at 8.9 Ok new 20 in 32.64 ms, reused 0, out 1 in 0 ms, draft None/None, -
+call tiny-a 50037 task 351 slot Some(0) at 9.0 Ok new 19 in 73.4 ms, reused 1, out 4 in 48.33 ms, draft None/None, -
+call tiny-a 50037 task 352 slot Some(1) at 9.0 Ok new 25 in 73.55 ms, reused 0, out 4 in 48.44 ms, draft None/None, -
+call tiny-a 50037 task 353 slot Some(0) at 9.1 Ok new 30 in 46.76 ms, reused 0, out 4 in 46.06 ms, draft None/None, -
+call tiny-a 50037 task 363 slot Some(0) at 9.2 Ok new 40 in 52.67 ms, reused 0, out 5 in 59.49 ms, draft None/None, -
+call tiny-a 50037 task 362 slot Some(1) at 9.2 Ok new 40 in 52.8 ms, reused 0, out 5 in 59.61 ms, draft None/None, -
+call tiny-a 50037 task 370 slot Some(0) at 10.3 Cancelled new 0 in 0 ms, reused 0, out 0 in 0 ms, draft None/None, the client went away
+call tiny-a 50037 task 455 slot Some(0) at 18.7 Ok new 1 in 62.39 ms, reused 49, out 440 in 6952.37 ms, draft None/None, -
+call tiny-a 50037 task 456 slot Some(1) at 18.7 Ok new 30 in 62.46 ms, reused 20, out 440 in 6952.8 ms, draft None/None, -
+call tiny-a 50037 task 721 slot Some(0) at 19.6 Truncated new 500 in 645.62 ms, reused 0, out 12 in 175.18 ms, draft None/None, the context was full
+call tiny-a 50037 task 491 slot Some(1) at 19.6 Ok new 50 in 645.59 ms, reused 0, out 15 in 208.73 ms, draft None/None, -
+call tiny-a 50037 task 917 slot Some(0) at 30.8 Error new 0 in 0 ms, reused 0, out 0 in 0 ms, draft None/None, the model was unloaded while this call was running
+server start
+spawn tiny-a 44807 at 1.1
+call tiny-a 44807 task 0 slot Some(1) at 19.5 Ok new 3 in 3852.07 ms, reused 0, out 2 in 3951.82 ms, draft None/None, -
