@@ -6,6 +6,7 @@ the browser and decides nothing. Selftest: run with no argument.
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import queue
@@ -21,7 +22,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dash_rig as R  # noqa: E402
 from dash_rig import MIB, Miss, toml_project, wait, words  # noqa: E402
 
-LANE, TITLE, GRADER_VERSION = "G6", "The new page: every action, phone and keyboard, charts", "g6-v8"
+LANE, TITLE, GRADER_VERSION = "G6", "The new page: every action, phone and keyboard, charts", "g6-v9"
 LONG = "Qwen2.5-VL-3B-Instruct-with-a-rather-long-name-Q4_K_M"
 VIEWS = ("overview", "models", "performance", "projects", "tools", "log")
 m = lambda i, ctx=1024, slots=1, **k: dict({"id": i, "ctx": ctx, "slots": slots}, **k)  # noqa: E731
@@ -493,22 +494,41 @@ def design(run):
         b.field("model-search", "find|search", "")
     with run.unit("G6-FIT-PANEL"):
         before = w.read("models.ini")
-        # Say which of the 1000 MiB in use are our models', or nobody could tell what the others take.
-        gpu["memory"] = {str(w.model(i)["port"]): [mib, 0.0] for i, mib in (("alpha", 528.0), ("gamma-vl", 228.0))}
+        # alpha needs 300 (file) + 100 + context x slots / 32 MiB, and does not stand in its own way. The card has 10240.
+        r = random.SystemRandom()
+        other = r.randrange(800, 1000, 10)  # other programs
+        beside = 4208 - other - r.randrange(130, 470, 10)  # gamma-vl, which is loaded too
+        gpu["gpus"][0]["used_mib"] = float(other + beside + 528)
+        gpu["memory"] = {str(w.model(i)["port"]): [float(mib), 0.0] for i, mib in (("alpha", 528), ("gamma-vl", beside))}
         w.set_gpu(gpu)
-        wait(lambda: w.model("alpha")["vram_dedicated_mib"] == 528.0, 8, "the model's own card memory is read")
+        wait(lambda: w.model("gamma-vl")["vram_dedicated_mib"] == beside, 8, "the models' own card memory is read")
+        run.note("fit panel: others %d MiB, gamma-vl %d MiB" % (other, beside))
         b.click("settings-open", "alpha")
-        says = lambda ctx, slots: (b.field("ctx", "context|ctx", ctx), b.field("slots", "slot|parallel", slots))  # noqa: E731
-        no, yes = r"(does not|doesn.t|will not|won.t) fit|too (big|large)|spill|short", r"\bfits?\b"
-        # 300 MiB of file + context / 32 + 100, on a card of 10240 MiB with about 9500 for this model
-        for ctx, slots, good in ((4096, 1, True), (65536, 8, False), (65536, 1, True), (131072, 4, False), (8192, 2, True)):
-            says(ctx, slots)
-            need = 300 + ctx * slots / 32 + 100
-            what = "context %d with %d slots needs %d MiB" % (ctx, slots, need)
-            if good:
-                wait(lambda: re.search(yes, b.text(), re.I) and not re.search(no, b.text(), re.I), 8, what + ": the panel says that it fits", every=0.3)
+        gb = r"\D{0,12}?(\d+[.,]\d)\s*GB"
+        cases = (("fits beside what is loaded", 4096, 1, r"Fits, with" + gb + " to spare", lambda need: 10240 - other - beside - need),
+                 ("fits, but only just", 90112, 2, r"Fits, but only just" + gb + " to spare", lambda need: 10240 - other - beside - need),
+                 ("fits alone, not beside gamma-vl", 131072, 2, r"Fits by itself, but not beside gamma-vl, which is loaded now" + gb + " short", lambda need: need - (10240 - other - beside)),
+                 ("does not fit at all", 131072, 4, r"Does not fit" + gb + " short, even with nothing else loaded", lambda need: need - (10240 - other)),
+                 ("fits again with less", 8192, 2, r"Fits, with" + gb + " to spare", lambda need: 10240 - other - beside - need))
+        for what, ctx, slots, pat, left in cases:
+            b.field("ctx", "context|ctx", ctx)
+            b.field("slots", "slot|parallel", slots)
+            need = 400 + ctx * slots / 32
+            says = lambda: [m for m in re.finditer(r"(?:Fits|Does not fit)[^\n]*?GB[^.\n]*", re.sub(r"[ \u00a0\u202f\n]+", " ", b.text()))]  # noqa: E731
+            want, seen = left(need) / 1024, []
+
+            def told(pat=pat, want=want, seen=seen):
+                m = re.search(pat, re.sub(r"\s+", " ", b.text()), re.I)
+                if m:
+                    seen[:] = [float(m.group(1).replace(",", "."))]
+                return bool(m) and abs(seen[0] - want) <= 0.11
+            with contextlib.suppress(Miss):
+                wait(told, 8, "the sentence with the right figure", every=0.3)
+            title = "%s: context %d, %d slots, needs %d MiB: " % (what, ctx, slots, need)
+            if seen:
+                run.check(title + "GB in the sentence", "near", [round(want, 3), 0.11], seen[0])
             else:
-                b.shows(no, 8)
+                run.check(title + "the sentence of docs/DESIGN.md with about %.1f GB" % want, "eq", True, "the panel says: " + (" | ".join(x.group(0) for x in says())[:300] or "no sentence with GB that begins with Fits or Does not fit"))
         run.check("nothing is saved by looking", "eq", [before, [4096]], [w.read("models.ini"), w.slots("alpha")])
         b.click("settings-reset")
         b.js("wait", "await page.waitForTimeout(400)")
