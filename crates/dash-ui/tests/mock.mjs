@@ -49,7 +49,7 @@ function rich() {
   s.defaults = { ctx: 8192, slots: null };
   s.gpu = [{ name: "NVIDIA GeForce RTX 3080", used_mib: 9420, total_mib: 10240, util: 97, temp: 71, bandwidth_gbs: 760 }];
   s.models = [
-    model(GRADER, { status: "loaded", size: 3_220_000_000, ctx: 32768, activity: "reading", pid: 5012, vram_dedicated_mib: 2410, vram_shared_mib: 0,
+    model(GRADER, { status: "loaded", size: 3_220_000_000, ctx: 32768, activity: "reading", pid: 5012, vram_dedicated_mib: 1615, vram_shared_mib: 0,
       stats: stats([slot(0, { busy: true, activity: "reading", n_ctx: 32768, ctx_used: 5200, cached: 1200, task: 7071, prompt_total: 12000, prompt_done: 5160, prompt_progress: 0.43 })], { tps_avg: 51.2, tokens_in: 812345, tokens_out: 99120, waits: { count: 3, longest: 41, now: null }, ctx_peak: 14100 }) }),
     model(WRITER, { status: "loaded", activity: "generating", pid: 5011, vram_dedicated_mib: 7105, vram_shared_mib: 312, speed: { limit_tps: 56.2, last_tps: 23.1, percent: 41.1 },
       stats: stats([slot(0, { busy: true, activity: "generating", ctx_used: 11840, cached: 1200, task: 7070, decoded: 1204, remaining: 3796, tps: 23.4 })], { tps_live: 23.4, tps_avg: 23.1, tokens_in: 1310222, tokens_out: 291004, deferred: 1, waits: { count: 0, longest: 0, now: 12 }, ctx_peak: 14912, drafted: 4000, draft_accepted: 2600, busy_per_decode: 1 }) }),
@@ -139,9 +139,9 @@ export function start(port = 0) {
     "/api/fit"({ model: id, profile, ctx, slots }) {
       if (id && fitted[id]) return fitted[id];
       // As much as the redesign's sample: a model that grows with its context.
-      const context_mib = id ? Math.round((ctx ?? 16384) * (slots ?? 1) * 0.0225) : 1280, model_mib = id ? Math.round((find(id)?.size ?? 0) / 1048576 * (id === GRADER ? 0.45 : 0.9)) : 6900, total = model_mib + context_mib + 310;
+      const context_mib = id ? Math.round((ctx ?? 16384) * (slots ?? 1) * 0.0225) : 1280, model_mib = id ? Math.round((find(id)?.size ?? 0) / 1048576 * (id === GRADER ? 0.19 : 0.9)) : 6900, total = model_mib + context_mib + 310;
       return { ok: true, error: null, models: [{ id: id ?? WRITER, model_mib, context_mib, compute_mib: 310, total_mib: total, error: null }], total_mib: total, card_mib: 10240,
-        other_used_mib: 700, margin_mib: 600, verdict: total + 700 > 10240 ? "spills" : "fits", text: `${profile ?? id} needs ${(total / 1024).toFixed(1)} GB.` };
+        other_used_mib: 700, margin_mib: 600, verdict: total + 700 > 10240 ? "spills" : total + 1300 > 10240 ? "tight" : "fits", text: `${profile ?? id} needs ${(total / 1024).toFixed(1)} GB.` };
     },
     "/api/probe"({ model: m, top }) {
       const t = (text, p, entropy) => ({ text, p, entropy, alternatives: [{ text, p }, { text: " a", p: (1 - p) / 2 }] });

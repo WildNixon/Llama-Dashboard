@@ -1,5 +1,5 @@
 //! The model list, and beside it the settings of one model with the answer to "does it fit?".
-use crate::{app::*, fmt, net, parts::*, top::answer_note, words};
+use crate::{app::*, fmt, net, parts::*, room, top::answer_note, words};
 use dash_types::*;
 use leptos::{html, prelude::*, task::spawn_local};
 use serde_json::{Value, json};
@@ -468,38 +468,23 @@ fn Panel(shown: Memo<String>) -> impl IntoView {
     }
 }
 
-/// What a model needs with the settings in the panel, and by whose word.
-#[derive(Clone, PartialEq)]
-struct Need {
-    mib: f64,
-    measured: bool,
-    margin: f64,
-    /// Used by programs that are not our models, where the estimate told it.
-    strangers: Option<f64>,
-}
-
 /// Whether the changed settings fit beside what is on the card now, before anything is saved.
 #[component]
 fn LiveFit(shown: Memo<String>, now: Memo<(String, String)>) -> impl IntoView {
     let app = app();
+    let loaded = app.pick(|s| {
+        let l = s.models.iter().filter(|m| m.status == "loaded");
+        l.map(|m| m.id.clone()).collect::<Vec<_>>()
+    });
     let ask = Memo::new(move |_| {
         let (ctx, slots) = now.with(|n| typed(&n.0, &n.1)).ok()?;
         Some((shown.get(), ctx, slots)).filter(|a| a.0 != EVERY)
     });
-    let measured = Memo::new(move |_| {
-        let (id, ctx, slots) = ask.get()?;
-        app.state.with(|s| {
-            let m = s.as_ref()?.models.iter().find(|m| m.id == id)?;
-            let k = m.memory.as_ref()?;
-            // Slots that share the context add nothing to it.
-            Some(k.fixed_mib? + k.mib_per_token? * (ctx * slots.unwrap_or(1)) as f64)
-        })
-    });
     let answer = RwSignal::new(None::<Result<Fit, String>>);
     let latest = StoredValue::new(0_u64);
-    let need_answer = Memo::new(move |_| ask.get().filter(|_| measured.with(Option::is_none)));
     Effect::new(move |_| {
-        let want = need_answer.get();
+        let want = ask.get();
+        loaded.track(); // the answer tells what the other programs hold, which must be of the same moment
         latest.update_value(|n| *n += 1);
         let mine = latest.get_value();
         answer.set(None);
@@ -536,31 +521,45 @@ fn LiveFit(shown: Memo<String>, now: Memo<(String, String)>) -> impl IntoView {
             }
         });
     });
-    // The card, and what this model holds of it now. A process whose memory is not known leaves the rest unknown too.
-    let card = Memo::new(move |_| {
+    // Worked out again when the card changes, drawn again only when the answer does.
+    let judged = Memo::new(move |_| {
         let id = shown.get();
-        app.state.with(|s| {
+        let fit = answer.get()?;
+        let fit = match fit {
+            Ok(f) if f.verdict != "unknown" && f.total_mib > 0.0 => f,
+            Ok(f) => {
+                let why = f.error.or(f.models.into_iter().find_map(|m| m.error));
+                return Some(Err(why.unwrap_or(f.text)));
+            }
+            Err(e) => return Some(Err(e)),
+        };
+        let card = app.state.with(|s| {
             let s = s.as_ref()?;
-            let (used, total) = s
-                .gpu
+            let gpu = s.gpu.iter().flatten().next();
+            let others = s
+                .models
                 .iter()
-                .flatten()
-                .find_map(|g| g.used_mib.zip(g.total_mib))?;
-            let m = s.models.iter().find(|m| m.id == id)?;
-            let own = m
-                .vram_dedicated_mib
-                .or(m.memory.as_ref().and_then(|k| k.loaded_mib));
-            let mine = if in_memory(m) || m.status == "unloading" {
-                own
-            } else {
-                Some(0.0)
+                .filter(|m| m.status == "loaded" && m.id != id);
+            let memory = |m: &Model| {
+                let told = m.memory.as_ref().and_then(|k| k.loaded_mib);
+                (m.id.clone(), m.vram_dedicated_mib.or(told))
             };
-            // A tenth of a GB is as fine as it is shown; less would redraw the bar each second.
-            Some((
-                mine.map(|v| ((used - v).max(0.0) / 25.0).round() * 25.0),
-                total,
-            ))
-        })
+            Some(room::Card {
+                total: fit.card_mib.or(gpu.and_then(|g| g.total_mib))?,
+                used: gpu.and_then(|g| g.used_mib),
+                strangers: fit.other_used_mib,
+                others: others.map(memory).collect(),
+            })
+        });
+        let Some(card) = card else {
+            return Some(Err(fit.text));
+        };
+        let mut a = room::judge(fit.total_mib, fit.margin_mib, &card);
+        // As fine as it is written, so that a few MiB more or less do not draw it again.
+        a.taken
+            .iter_mut()
+            .for_each(|t| t.1 = (t.1 / 25.0).round() * 25.0);
+        Some(Ok((a, fit.total_mib, card.total)))
     });
     let quiet = |text: String| {
         view! { <p class="small dim" id="live-fit" data-verdict="unknown">{text}</p> }.into_any()
@@ -572,85 +571,52 @@ fn LiveFit(shown: Memo<String>, now: Memo<(String, String)>) -> impl IntoView {
         if ask.with(Option::is_none) {
             return quiet("The fit is shown once both are whole numbers.".into());
         }
-        let need = match (measured.get(), answer.get()) {
-            (Some(mib), _) => Need { mib, measured: true, margin: 512.0, strangers: None },
-            (_, None) => return view! { <p class="small dim" data-verdict="pending" role="status">"Working out whether it fits…"</p> }.into_any(),
-            (_, Some(Err(e))) => return quiet(format!("Whether it fits is not known. {e}")),
-            (_, Some(Ok(f))) if f.verdict == "unknown" || f.total_mib <= 0.0 => {
-                let why = f.error.or(f.models.into_iter().find_map(|m| m.error)).unwrap_or(f.text);
-                return quiet(format!("Whether it fits is not known. {why}"));
-            }
-            (_, Some(Ok(f))) => Need { mib: f.total_mib, measured: false, margin: f.margin_mib, strangers: f.other_used_mib },
-        };
-        let Some((other, total)) = card.get() else {
-            return quiet(format!(
-                "It needs about {}. The graphics memory figures are not available, so the fit cannot be checked.",
-                fmt::gb(need.mib)
-            ));
-        };
-        let Some(other) = other.or(need.strangers) else {
-            return quiet(format!(
-                "It needs about {}. What the others on the card use is not known.",
-                fmt::gb(need.mib)
-            ));
-        };
-        fit_bar(&need, other, total).into_any()
+        match judged.get() {
+            None => view! { <p class="small dim" data-verdict="pending" role="status">"Working out whether it fits…"</p> }.into_any(),
+            Some(Err(why)) => quiet(format!("Whether it fits is not known. {why}")),
+            Some(Ok((a, need, total))) => fit_bar(a, need, total).into_any(),
+        }
     }
 }
 
-fn fit_bar(need: &Need, other: f64, total: f64) -> impl IntoView + use<> {
-    let free = (total - other).max(0.0);
-    let left = free - need.mib;
-    let (verdict, mark, look, text) = if left < 0.0 {
-        let alone = need.strangers.is_some_and(|s| total - s >= need.mib);
-        let or = if alone {
-            "Unload another model first; then it fits."
-        } else {
-            "What does not fit goes to system memory, which is slow."
-        };
-        (
-            "spills",
-            "✕",
-            "bad",
-            format!(
-                "Does not fit: about {} short beside what is on the card now. {or}",
-                fmt::gb(-left)
-            ),
-        )
-    } else if left < need.margin {
-        (
-            "tight",
-            "!",
-            "read",
-            format!("Fits, but leaves only {} free.", fmt::mem(left)),
-        )
-    } else {
-        (
-            "fits",
-            "✓",
-            "good",
-            format!("Fits, with {} to spare.", fmt::gb(left)),
-        )
+fn fit_bar(a: room::Answer, need: f64, total: f64) -> impl IntoView + use<> {
+    let (mark, look, colour) = match a.verdict {
+        "fits" => ("✓", "good", "f-soft"),
+        "tight" => ("!", "read", "f-soft"),
+        "beside" => ("!", "read", "f-warn"),
+        "spills" => ("✕", "bad", "f-bad"),
+        _ => ("?", "dim", "f-soft"),
     };
-    let colour = if left < 0.0 { "f-bad" } else { "f-soft" };
-    let (o, n, t) = (fmt::gb(other), fmt::gb(need.mib), fmt::gb(total));
+    let shade = |who: &str| match who {
+        "Other loaded models" => "f-held",
+        _ => "f-mute",
+    };
+    let (n, t) = (fmt::gb(need), fmt::gb(total));
+    let label = a
+        .taken
+        .iter()
+        .map(|(who, mib)| format!("{who} {}", fmt::gb(*mib)));
+    let label = label
+        .chain([format!("this model about {n}, of {t}")])
+        .collect::<Vec<_>>()
+        .join(", ");
+    let taken: f64 = a.taken.iter().map(|t| t.1).sum();
+    let mut parts: Vec<_> = a
+        .taken
+        .iter()
+        .map(|(who, mib)| (share(*mib, total), shade(who)))
+        .collect();
+    parts.push((share(need.min((total - taken).max(0.0)), total), colour));
     view! {
-        <div class="pile near" id="live-fit" data-verdict=verdict role="status">
-            {bar(
-                vec![(share(other, total), "f-mute"), (share(need.mib.min(free), total), colour)],
-                format!("Others use {o}, this model needs {n} of {t}"),
-            )}
+        <div class="pile near" id="live-fit" data-verdict=a.verdict role="status">
+            {bar(parts, label)}
             <div class="legend">
-                {swatch("f-mute", format!("Others in use {o}"))}
+                {a.taken.iter().map(|(who, mib)| swatch(shade(who), format!("{who} {}", fmt::gb(*mib)))).collect_view()}
                 {swatch(colour, format!("This model about {n}"))}
                 <span>{t}" card"</span>
             </div>
-            <p class="small"><b class=look aria-hidden="true">{mark}</b>" "{text}</p>
-            <p class="tiny dim">{if need.measured {
-                "Worked out from what the server measured for this model."
-            } else {
-                "Our own estimate, from the model file. The server gave no measurement."
-            }}</p>
+            <p class="small"><b class=look aria-hidden="true">{mark}</b>" "{a.text}</p>
+            <p class="tiny dim">"What this model needs is an estimate from its file."</p>
         </div>
     }
 }
