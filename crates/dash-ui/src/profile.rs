@@ -15,7 +15,7 @@ pub fn Profiles() -> impl IntoView {
     let names = app.pick(|s| s.profile.names.clone());
     let active = app.pick(|s| {
         let named = s.profile.active.as_deref();
-        words::meant(s, named).or(named.map(str::to_owned))
+        words::active(s).or(named.map(str::to_owned))
     });
     let options = Memo::new(move |_| {
         names.with(|all| {
@@ -76,9 +76,12 @@ pub fn Profiles() -> impl IntoView {
 pub fn ProfileButtons(#[prop(into)] key: Signal<String>) -> impl IntoView {
     let app = app();
     let applying = app.pick(|s| s.profile.applying.clone());
-    let meant = app.pick(|s| words::meant(s, s.profile.applying.as_deref()));
+    let meant = app.pick(|s| {
+        let p = &s.profile;
+        words::meant(s, p.applying.as_deref(), p.applying_project.as_deref())
+    });
     let this = Memo::new(move |_| meant.with(|m| key.with(|k| m.as_ref() == Some(k))));
-    let active = app.pick(|s| words::meant(s, s.profile.active.as_deref()));
+    let active = app.pick(|s| words::active(s));
     let again = Memo::new(move |_| active.with(|a| key.with(|k| a.as_ref() == Some(k))));
     let slot = Signal::derive(move || slot_of(&key.get()));
     let id = Signal::derive(move || Some(key.get()));
@@ -139,10 +142,18 @@ pub fn Check() -> impl IntoView {
         (Some(a), Some(b)) => Some(if b.time >= a.time { b } else { a }),
         (a, b) => a.or(b),
     });
-    move || last.get().map(verdict)
+    // The name alone, unless two projects have a profile of that name.
+    let name = app.pick(move |s| {
+        last.with(|c| {
+            let c = c.as_ref()?;
+            let name = c.profile.as_deref()?;
+            Some(words::profile_name(s, c.project.as_deref(), name))
+        })
+    });
+    move || last.get().map(|c| verdict(c, name.get()))
 }
 
-fn verdict(c: Readiness) -> impl IntoView {
+fn verdict(c: Readiness, name: Option<String>) -> impl IntoView {
     let line = |mark: &'static str, look: &'static str, what: AnyView| {
         view! { <li><span class=format!("mark {look}") aria-hidden="true">{mark}</span><span>{what}</span></li> }
     };
@@ -210,7 +221,7 @@ fn verdict(c: Readiness) -> impl IntoView {
     };
     let when = c
         .time
-        .split_once('T')
+        .split_once(['T', ' '])
         .map_or(c.time.clone(), |t| t.1.to_owned());
     let free = c.gpu.as_ref().map_or(String::new(), |g| {
         format!(" · {} free", fmt::gb(g.free_mib))
@@ -220,7 +231,7 @@ fn verdict(c: Readiness) -> impl IntoView {
             <div id="check-verdict" class="verdict row apart" data-ready=if c.ready { "1" } else { "0" }>
                 {status((
                     if c.ready { "good" } else { "bad" },
-                    format!("{}: {}", c.profile.unwrap_or("No profile".into()), if c.ready { "ready" } else { "not ready" }),
+                    format!("{}: {}", name.unwrap_or("No profile".into()), if c.ready { "ready" } else { "not ready" }),
                 ))}
                 <span class="tiny soft">{format!("checked {when}{free}")}</span>
             </div>

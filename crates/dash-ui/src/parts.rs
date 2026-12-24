@@ -10,10 +10,12 @@ use wasm_bindgen::JsCast;
 const SETTLE_MS: u64 = 700;
 
 /// True for a moment after `what` has become something else. None is for "not known yet".
-fn settling(what: impl Fn() -> Option<&'static str> + Send + Sync + 'static) -> RwSignal<bool> {
+fn settling<T: PartialEq + Send + Sync + 'static>(
+    what: impl Fn() -> Option<T> + Send + Sync + 'static,
+) -> RwSignal<bool> {
     let on = RwSignal::new(false);
     let turn = StoredValue::new(0_u64);
-    Effect::new(move |before: Option<Option<&'static str>>| {
+    Effect::new(move |before: Option<Option<T>>| {
         let now = what();
         if before.flatten().is_some_and(|b| Some(b) != now) {
             turn.update_value(|t| *t += 1);
@@ -178,6 +180,15 @@ pub fn Confirm() -> impl IntoView {
         app.asks
             .with(|a| a.front().map(|a| (a.serial, a.sentence.clone())))
     });
+    // A second click on "Go ahead" must not answer the next question, unread.
+    let said = RwSignal::new(0_u64);
+    let quiet = settling(move || Some(said.get()));
+    let go = move |_| {
+        if !quiet.get_untracked() {
+            said.update(|n| *n += 1);
+            app.answer(true);
+        }
+    };
     Effect::new(move |_| {
         let Some(dialog) = node.get() else { return };
         if front.with(Option::is_some) {
@@ -241,7 +252,8 @@ pub fn Confirm() -> impl IntoView {
                 <button type="button" data-act="cancel" node_ref=cancel on:click=move |_| app.answer(false)>
                     "Cancel"
                 </button>
-                <button type="button" class="danger" data-act="confirm" on:click=move |_| app.answer(true)>
+                <button type="button" class="danger" data-act="confirm"
+                    aria-disabled=move || quiet.get().to_string() on:click=go>
                     "Go ahead"
                 </button>
             </div>

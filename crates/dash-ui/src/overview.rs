@@ -317,7 +317,11 @@ fn Live(id: String) -> impl IntoView {
     let find = id.clone();
     let role = app.pick(move |s| {
         let check = s.profile.check.as_ref()?;
-        let same = check.profile.is_some() && check.profile == s.profile.active;
+        let of = |name: &Option<String>, project: &Option<String>| {
+            words::meant(s, name.as_deref(), project.as_deref())
+        };
+        let checked = of(&check.profile, &check.project);
+        let same = checked.is_some() && checked == words::active(s);
         let found = check.models.iter().find(|m| same && m.id == find)?;
         Some(found.role.clone()).filter(|r| !r.is_empty())
     });

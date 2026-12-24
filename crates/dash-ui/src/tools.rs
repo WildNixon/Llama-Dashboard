@@ -68,7 +68,7 @@ fn Subject() -> impl IntoView {
             .flat_map(|p| p.profiles.iter().map(|f| format!("{}/{}", p.id, f.name)))
             .collect();
         // The profile in use comes first: it is the one most likely to be tested.
-        let on = words::meant(s, s.profile.active.as_deref());
+        let on = words::active(s);
         all.sort_by_key(|key| on.as_ref() != Some(key));
         all.into_iter().map(|k| (k.clone(), k)).collect::<Vec<_>>()
     });
@@ -404,7 +404,11 @@ fn bench_answer(b: Bench) -> impl IntoView {
             </p>
             {b.error.map(|e| view! { <p class="say bad">{e}</p> })}
             {(!b.advice.is_empty()).then(|| view! { <p><b>"Advice: "</b>{b.advice}</p> })}
-            {b.recommended.map(|c| view! { <p>"To keep it, put "<span class="mono">{format!("{} = {}", c.setting, c.value)}</span>" in the profile's file."</p> })}
+            {b.keep.map(|text| view! {
+                <p>"To keep it: "{b.keep_where}</p>
+                // One click marks all of it, ready to copy.
+                <pre id="bench-keep" class="mono paste" tabindex="0" aria-label="The text to put there">{text}</pre>
+            })}
             <div class="tbl"><table class="fold">
                 <thead><tr><th>"Setting"</th><th class="r">"Speed"</th><th class="r">"Lowest to highest"</th><th class="r">"First token"</th>
                     <th class="r">"Card memory"</th><th class="r">"Spilled"</th><th>"Same text"</th></tr></thead>

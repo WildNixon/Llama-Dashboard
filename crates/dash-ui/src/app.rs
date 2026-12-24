@@ -336,7 +336,10 @@ impl App {
         loop {
             let value = net::post(path, &body).await?;
             let asks = value.get("needs_confirm").and_then(Value::as_bool) == Some(true);
-            if !asks || body.get("confirm").is_some() {
+            // The lease that the question names. A yes ends that one only, so another holder is a new question.
+            let holder = value.get("holder").filter(|h| h.is_string());
+            let yes = holder.cloned().unwrap_or(json!(true));
+            if !asks || body.get("confirm") == Some(&yes) {
                 return Ok(Some(value));
             }
             let sentence = value
@@ -346,7 +349,7 @@ impl App {
             if !self.ask(sentence).await {
                 return Ok(None);
             }
-            body["confirm"] = json!(true);
+            body["confirm"] = yes;
         }
     }
 

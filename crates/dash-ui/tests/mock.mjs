@@ -19,7 +19,7 @@ function empty() {
     ok: true, ready: true, time: now(), version: "0.9.0",
     server: { phase: "stopped", pid: null, port: 8080, responsive: null, uptime: null, message: "", models_max: 2, exe: "llama-server.exe",
       url: "http://127.0.0.1:8080", children: 0, engine: "default", build: null, step: "", restarts: 0 },
-    models: [], gpu: null, watched: [], log: [], profile: { names: [], active: null, applying: null, check: null }, calls: [],
+    models: [], gpu: null, watched: [], log: [], profile: { names: [], active: null, active_project: null, applying: null, applying_project: null, check: null }, calls: [],
     defaults: { ctx: null, slots: null }, projects: [], lease: { holder: null, queue: [] }, run: null, findings: [], bench: null,
     calls_exact: true, notices: [], events: [],
   };
@@ -67,10 +67,10 @@ function rich() {
     .concat("srv  load_model: loading model 'gemma-4-E2B-it-Q4_K_M.gguf'", "srv  update: no free slot, task 71 is deferred", "ggml_cuda: out of memory", "srv  log_server_r: request: POST /v1/chat/completions 127.0.0.1 200");
   const names = [["default", "foundry-e4b"], ["novel-foundry", "foundry-e2b"], ["novel-foundry", "foundry-volume"], ["chat", "helper"]];
   s.profile.names = names.map(([project, name]) => ({ name, description: `The ${name} set-up, for ${project}.`, models: [WRITER, GRADER], project }));
-  s.profile.active = "foundry-e2b";
+  Object.assign(s.profile, { active: "foundry-e2b", active_project: "novel-foundry" });
   const pm = (id, role, ctx, slots, over) => ({ id, role, ctx, slots, flags: {}, min_tps: null, ...over });
   const prof = (name, models) => ({ name, description: `The ${name} set-up.`, models, load_timeout_s: 300, models_max: null, flags: { "cache-ram": "2048" } });
-  const proj = (id, name, profiles, over) => ({ id, name, engine: "default", auto_restart: false, allow_unattended: false, blocked_by: ["shiro"], profiles, error: null, ...over });
+  const proj = (id, name, profiles, over) => ({ id, name, engine: "default", auto_restart: false, allow_unattended: false, blocked_by: ["shiro"], profiles, error: null, warnings: [], ...over });
   s.projects = [
     proj("default", "", [prof("foundry-e4b", [pm(WRITER, "writer", 8192, 1)])]),
     proj("novel-foundry", "Novel Foundry", [prof("foundry-e2b", [pm(WRITER, "writer", 16384, 1, { min_tps: 20 }), pm(GRADER, "grader", 32768, 1, { flags: { "cache-type-k": "q8_0" } })]),
@@ -127,7 +127,7 @@ export function start(port = 0) {
     },
     "/api/profile/apply"({ name }) {
       const [project, profile] = name.split("/");
-      state.profile.active = profile;
+      Object.assign(state.profile, { active: profile, active_project: project });
       state.lease.holder = lease("L9", project, profile, "active", { implicit: true });
       return { ok: true, restarted: true, record_file: "logs/runs/x.json", record: { profile, project, ready: true }, lease: state.lease.holder.id };
     },
@@ -148,7 +148,7 @@ export function start(port = 0) {
       return { ok: true, error: null, model: m, tokens: [t("The", 0.98, 0.1), t(" lantern", 0.41, 1.9), t(" went", 0.62, 1.2), t(" out", 0.12, 3.1), t(".\n", 0.9, 0.4)], mean_entropy: 1.34, text: "The lantern went out.", top };
     },
     "/api/bench/start"(b) {
-      state.bench = { id: 1, status: "running", project: b.project, profile: b.profile, model: b.model, step: "cache-type-k = q8_0, sample 2", done: 3, total: 12, error: null, recommended: null, advice: "",
+      state.bench = { id: 1, status: "running", project: b.project, profile: b.profile, model: b.model, step: "cache-type-k = q8_0, sample 2", done: 3, total: 12, error: null, recommended: null, keep: null, keep_where: null, advice: "",
         results: [{ change: null, samples: 3, tps: 23.1, tps_low: 22.8, tps_high: 23.4, ttft_ms: 4100, total_tps: 20, vram_mib: 9900, spill_mib: 312, same_output: null, error: null }] };
       return { ok: true, bench: state.bench };
     },
@@ -195,7 +195,8 @@ export function start(port = 0) {
     },
     "/api/profile/ready"(q) {
       const m = (id, role, test) => ({ id, role, path: "", size_bytes: 1, status: "loaded", ctx_asked: 16384, ctx: 16384, slots_asked: 1, slots: 1, pid: 1, vram_dedicated_mib: 7105, vram_shared_mib: 312, vram_dedicated_at_load_mib: 7105, listed_in_v1_models: true, args: [], test });
-      const check = { ok: true, profile: q.get("name").split("/").pop(), ready: false, problems: [`${WRITER} is too slow: 14.2 tok/s, needs 20.`], warnings: ["312 MiB spilled to system memory."], time: local(now()),
+      const [project, profile] = q.get("name").split("/");
+      const check = { ok: true, profile, project, ready: false, problems: [`${WRITER} is too slow: 14.2 tok/s, needs 20.`], warnings: ["312 MiB spilled to system memory."], time: local(now()).replace("T", " "),
         models: [m(WRITER, "writer", { ok: false, tokens: 32, tps: 14.2, min_tps: 20, error: null, time: "" }), m(GRADER, "grader", { ok: true, tokens: 32, tps: 51, min_tps: null, error: null, time: "" })],
         server: null, gpu: { name: "RTX 3080", total_mib: 10240, used_mib: 9420, free_mib: 820 } };
       state.profile.check = check;
@@ -247,8 +248,9 @@ export function start(port = 0) {
       if (delay) await new Promise(r => setTimeout(r, delay));
       if (fail) return json({ ok: false, error: fail });
       const holder = state.lease.holder;
-      if (holder && !body.confirm && disturbs.includes(url.pathname)) {
-        return json({ ok: false, needs_confirm: true, error: `Novel Foundry holds the card with ${holder.profile}. Going ahead ends its run 14.` }, 409);
+      if (holder && body.confirm !== true && body.confirm !== holder.id && disturbs.includes(url.pathname)) {
+        const who = state.projects.find(p => p.id === holder.project)?.name || holder.project;
+        return json({ ok: false, needs_confirm: true, holder: holder.id, error: `${who} holds the card with ${holder.profile}. Going ahead ends its run 14.` }, 409);
       }
       const act = actions[url.pathname];
       if (!act) return json({ ok: false, error: "not found" }, 404);

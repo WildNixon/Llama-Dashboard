@@ -68,6 +68,7 @@ nav a { padding: 10px 14px; border-bottom: 2px solid transparent; color: var(--d
 nav a:hover { border-bottom-color: var(--line2); color: var(--text); }
 nav a[aria-current] { color: var(--text); font-weight: 600; border-bottom-color: var(--text); }
 nav a:focus-visible { outline-offset: -2px; }
+.paste { margin: 0; padding: 10px 12px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: all; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; }
 .alerts { background: var(--bg); position: relative; }
 .told { position: absolute; top: 100%; left: 0; right: 0; text-align: center; height: 0; }
 .told button { background: var(--warn-bg); border-color: var(--warn-line); box-shadow: 0 2px 8px #0003; margin-top: 6px; }
