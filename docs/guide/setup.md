@@ -2,15 +2,23 @@
 
 From `llama-dash.exe` to a running page. You need Windows and a `llama-server.exe` from llama.cpp. You do not need Python or Rust.
 
-## 1. Get the program
+## 1. Get it and install it
 
 There is no released version yet. Until there is, GitHub builds the program each time the code changes:
 
-1. Open the project on GitHub and go to **Actions**.
+1. Sign in to GitHub, open the project and go to **Actions**.
 2. Open the newest **CI** run that is green.
-3. Under **Artifacts**, download `llama-dash`. It is a zip with the program, `start_llama_dash.bat`, these guides and the project files.
+3. Under **Artifacts**, download `llama-dash`. It is a zip.
+4. Unpack the whole zip into a new folder, for example in **Downloads**. Not into the dashboard's folder.
+5. Double-click `llama-dash-setup.exe` in it. Windows may warn that it does not know the program, because it is not signed: **More info**, then **Run anyway**.
 
-Unpack it into the dashboard's folder. For someone coming from the old dashboard, that is the folder with `config.json`. The zip holds no settings and no history, so it overwrites neither. A project file of the same name in `projects\` is overwritten.
+Setup asks for the folder. If it finds your old dashboard, for example in `D:\llama-dashboard`, it offers that one, and settings and history go on. Without one it offers a folder of its own for new apps. It needs no administrator.
+
+It then puts **Llama Dashboard** in the Start menu, on the desktop and in Windows' list of installed apps. The unpacked folder can go afterwards.
+
+Setup never overwrites `config.json`, `models.ini`, `profiles.json` or the history. A project file that you have changed stays as it is; setup says so and puts the new one into `setup\projects`.
+
+You can also do without setup: unpack the zip into the dashboard's folder and use `start_llama_dash.bat`. Then a project file of the same name is overwritten.
 
 ## 2. Check config.json
 
@@ -36,9 +44,11 @@ More keys, all optional, are in the [contract](../API.md#running-it). Two are us
 
 ## 3. Start it
 
-Double-click `start_llama_dash.bat`. It opens a window, and then the page in your browser at `http://127.0.0.1:8780/`.
+Start **Llama Dashboard** from the desktop or the Start menu. The page opens in a window of its own; that window belongs to Edge, whatever your usual browser is.
 
-Leave the window open. Closing it ends the dashboard, not the models: a running llama-server goes on, and the dashboard finds it again at the next start.
+The dashboard itself is the small console window on the taskbar. Closing the page does not end it, and the shortcut opens the page again. Closing the console ends the dashboard, not the models: a running llama-server goes on, and the dashboard finds it again at the next start.
+
+`start_llama_dash.bat` does the same with the page in your usual browser, at `http://127.0.0.1:8780/`.
 
 The dashboard never starts llama-server by itself. The top of the page says **Server stopped** until you press **Start server**, or press **Set up** on a profile under **Projects**.
 
@@ -46,6 +56,7 @@ You can also start it from a terminal, in the dashboard's folder:
 
 ```
 llama-dash.exe --open
+llama-dash.exe --app
 llama-dash.exe --version
 llama-dash.exe --help
 llama-dash.exe --dir D:\another\folder --open
@@ -54,6 +65,19 @@ llama-dash.exe --dir D:\another\folder --open
 `--dir` names the folder with the files. Without it, that is the folder of the program.
 
 If the dashboard is already running, starting it again only opens the page.
+
+## Update, go back, uninstall
+
+**Update:** start **Update Llama Dashboard** from the Start menu. It looks in two places:
+
+1. On GitHub, if you have [GitHub's program `gh`](https://cli.github.com) and have signed in with `gh auth login`. The project is private, so it cannot be read without a login, and setup neither asks for one nor keeps one.
+2. In your **Downloads** folder, for a newer `llama-dash` zip that you have downloaded yourself.
+
+It says what it found and asks first. If the dashboard is running, setup closes it and starts it again afterwards; loaded models go on. If a project is using the card, setup asks once more, because its run would be cut short.
+
+**Go back:** start `llama-dash-setup.exe` in the dashboard's folder and choose **2**. It brings back the version before the last update. Doing it again returns to the newer one.
+
+**Uninstall:** in Windows under **Installed apps**. The program goes; your settings, history, projects and models stay in their folders.
 
 ## Where things are
 
@@ -68,6 +92,7 @@ All in the dashboard's folder:
 | `dash.db` and two helper files beside it | the history: calls, measurements and runs. Rows older than 90 days are deleted; `keep_days` changes that |
 | `logs\launcher.log` | what the dashboard did |
 | `logs\llama-server.log` | what llama-server wrote. When it has grown past 50 MB, the next server start keeps it as `llama-server.log.old` and begins a new one; `log_max_mb` changes that |
+| `setup\` | what setup remembers: the version before, and the project files as they came |
 | `logs\runs\` | a report of each run, as a page you can open |
 
 ## What comes along from the old dashboard

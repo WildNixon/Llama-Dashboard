@@ -11,13 +11,15 @@ It is one program, `llama-dash.exe`. It needs no Python and no Rust. The page is
 
 ## First start
 
-1. Get the zip with `llama-dash.exe` and unpack it into this folder. [Setup](docs/guide/setup.md) says where to get it.
+1. Get the zip, unpack it into a new folder and double-click `llama-dash-setup.exe`. [Setup](docs/guide/setup.md) says where to get it. It keeps the settings and history of a dashboard you already have.
 2. Close the old dashboard if it is running. Both use port 8780.
 3. Open `config.json` and check `server_exe` (your `llama-server.exe`) and `models_dir` (your folder of `.gguf` files).
-4. Double-click `start_llama_dash.bat`. The page opens at `http://127.0.0.1:8780/`.
+4. Start **Llama Dashboard** from the desktop or the Start menu. The page opens in a window of its own.
 5. Press **Start server**. Then open **Models** and press **Load**, or open **Projects** and press **Set up** on a profile.
 
-Closing the window ends the dashboard. The models go on running, and the dashboard finds them again at its next start.
+The dashboard is the small console window on the taskbar. Closing that one ends it. The models go on running, and the dashboard finds them again at its next start.
+
+**Update Llama Dashboard** in the Start menu brings a newer version. [Setup](docs/guide/setup.md#update-go-back-uninstall) says how to go back or uninstall.
 
 ## Guides
 

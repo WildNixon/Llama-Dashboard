@@ -64,6 +64,7 @@ llama-server writes its log straight to a file, not through us, and is started s
 | `dash-server` | `llama-dash.exe` itself: the API, the guard on every request, the gateway, the page compiled in |
 | `dash-ui` | the page, in Leptos |
 | `dash-lab` | a program of its own: attention, entropy and logit lens of a GGUF file for one prompt, on Candle. It draws only after its predictions match llama.cpp's |
+| `dash-setup` | the installer and updater, `llama-dash-setup.exe`, and what goes into the zip (`pack.py`) |
 | `dash-test` | what the server's tests share. Never part of the program |
 | `fake-llama` | the stand-in for llama-server in tests. See [FAKE_LLAMA.md](FAKE_LLAMA.md) |
 
