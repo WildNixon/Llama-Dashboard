@@ -12,7 +12,7 @@
  "unit_of_inference": "one named behaviour, driven with inputs the grader chose; it holds when every one of its checks holds. Checks are never averaged",
  "statistic": "units that hold; the headline (percent of units that hold) is only for the chart",
  "min_n": {
-  "units": 19
+  "units": 21
  },
  "bars": [
   {
@@ -36,9 +36,15 @@
    "p": "P0"
   },
   {
+   "id": "G4-UNKNOWN-KEYS",
+   "req": "PROJ-01",
+   "what": "keys that mean nothing give warnings with key and line, no error, and the project works",
+   "p": "P0"
+  },
+  {
    "id": "G4-NAMES",
    "req": "PROJ-01",
-   "what": "project/profile; a bare name in two projects is refused with the choices; TOML hides the default one",
+   "what": "project/profile; a bare name in two projects is refused with the choices; TOML hides the default one; state and readiness say whose profile it is",
    "p": "P0"
   },
   {
@@ -111,6 +117,12 @@
    "id": "G4-CONFIRM",
    "req": "PROJ-04",
    "what": "seven page actions answer 409 naming the project and change nothing; confirmed ones end the lease as failed",
+   "p": "P0"
+  },
+  {
+   "id": "G4-HOLDER",
+   "req": "PROJ-04",
+   "what": "a 409 names the lease by its id; confirming with that id ends that lease only, and any other id or word gives a new 409 for the holder of now",
    "p": "P0"
   },
   {
@@ -204,6 +216,14 @@
    "before_data": "gym/series/G4.json held no point: no counted data existed",
    "reason": "behaviours from the server's review, told to the grader by the contract's owner without the code; and the rule that an Allow after Stop counts for one lease",
    "what": "unit G4-LEAVER added; G4-STOP-QUEUE also judges the leases that were not allowed; min_n is 19; grader g4-v4. No bar moved"
+  },
+  {
+   "id": "A4",
+   "at": "2026-12-24T07:15:57+00:00",
+   "by": "independent grader session",
+   "before_data": "gym/series/G4.json held no point: no counted data existed",
+   "reason": "docs/API.md after the reviews of server and page: holder and confirm by id, whose profile it is, warnings for unknown keys",
+   "what": "units G4-HOLDER and G4-UNKNOWN-KEYS added, G4-NAMES extended; min_n is 21; grader g4-v5. No bar moved"
   }
  ]
 }

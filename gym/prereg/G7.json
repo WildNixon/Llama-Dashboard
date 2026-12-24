@@ -103,7 +103,7 @@
   {
    "id": "G7-BENCH-BETTER",
    "req": "DIAG-03",
-   "what": "one change made four times as fast is recommended; the setup is back",
+   "what": "one change made four times as fast is recommended; the setup is back; Bench.keep, pasted into the project's file, gives the tested setup, for a context and for the cache types",
    "p": "P0"
   },
   {
@@ -271,6 +271,14 @@
    "before_data": "gym/series/G7.json held no point: no counted data existed",
    "reason": "G7-BENCH-KEEP recommended a change by chance when the machine was busy",
    "what": "its samples last 0.8 s, where they lasted 0.4; the bar is unchanged. No bar moved"
+  },
+  {
+   "id": "A7",
+   "at": "2026-12-24T07:15:57+00:00",
+   "by": "independent grader session",
+   "before_data": "gym/series/G7.json held no point: no counted data existed",
+   "reason": "docs/API.md after the reviews of server and page: Bench.keep and keep_where",
+   "what": "G7-BENCH-BETTER pastes the text into the project's file and checks what llama-server gets; grader g7-v7. No bar moved"
   }
  ]
 }

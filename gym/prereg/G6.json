@@ -12,7 +12,7 @@
  "unit_of_inference": "one named behaviour, driven with inputs the grader chose; it holds when every one of its checks holds. Checks are never averaged",
  "statistic": "units that hold; the headline (percent of units that hold) is only for the chart",
  "min_n": {
-  "units": 25
+  "units": 27
  },
  "bars": [
   {
@@ -23,6 +23,18 @@
   }
  ],
  "units": [
+  {
+   "id": "G6-DOUBLE-CLICK",
+   "req": "PAGE-01",
+   "what": "Start, Stop, Load and Unload pressed twice, 100 to 500 ms apart, do one thing; 1.5 s apart they do two",
+   "p": "P0"
+  },
+  {
+   "id": "G6-CHOICE",
+   "req": "PAGE-04",
+   "what": "a State without the chosen model or profile does not move the choice: the panel says it is missing, Save is blocked, and afterwards Save changes that model alone",
+   "p": "P0"
+  },
   {
    "id": "G6-POLICY",
    "req": "PAGE-01",
@@ -301,6 +313,14 @@
    "before_data": "gym/series/G6.json held no point: no counted data existed",
    "reason": "docs/DESIGN.md now says what the settings panel tells about memory",
    "what": "G6-FIT-PANEL checks the four sentences and their figures, where it only looked for 'fits' or not; grader g6-v9. No bar moved"
+  },
+  {
+   "id": "A9",
+   "at": "2026-12-24T07:15:57+00:00",
+   "by": "independent grader session",
+   "before_data": "gym/series/G6.json held no point: no counted data existed",
+   "reason": "behaviours from the page's review, told to the grader by the contract's owner without the code",
+   "what": "units G6-DOUBLE-CLICK and G6-CHOICE added; the page must confirm with the lease's id; min_n is 27; grader g6-v10. No bar moved"
   }
  ]
 }
