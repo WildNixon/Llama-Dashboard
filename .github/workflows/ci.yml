@@ -82,9 +82,26 @@ jobs:
       - name: Build the program
         if: runner.os == 'Windows'
         run: cargo build --release --locked -p dash-server --bin llama-dash
+      # The finished program itself, on Windows: the 19 checks of the old dashboard, twice.
+      - name: Run the program
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          if grep -qia "vcruntime140" target/release/llama-dash.exe; then echo "needs the Visual C++ runtime"; exit 1; fi
+          python check_on_pc.py --runs 2 --exe target/release/llama-dash.exe --stand-in target/debug/fake-llama-server.exe
+      # Ready to unpack into the dashboard's folder. It holds no settings, so it overwrites none.
+      - name: Put the folder together
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          mkdir -p out/pack/docs out/pack/projects
+          cp target/release/llama-dash.exe start_llama_dash.bat check_on_pc.py out/pack/
+          cp -r docs/guide docs/API.md out/pack/docs/
+          cp projects/*.toml out/pack/projects/
+          sha256sum out/pack/llama-dash.exe
       - uses: actions/upload-artifact@v4
         if: runner.os == 'Windows'
         with:
           name: llama-dash
-          path: target/release/llama-dash.exe
+          path: out/pack/
           if-no-files-found: error

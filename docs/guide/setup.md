@@ -8,9 +8,9 @@ There is no released version yet. Until there is, GitHub builds the program each
 
 1. Open the project on GitHub and go to **Actions**.
 2. Open the newest **CI** run that is green.
-3. Under **Artifacts**, download `llama-dash`. It is a zip with `llama-dash.exe` in it.
+3. Under **Artifacts**, download `llama-dash`. It is a zip with the program, `start_llama_dash.bat`, these guides and the project files.
 
-Put `llama-dash.exe` in the dashboard's folder: the one with `config.json` and `start_llama_dash.bat`.
+Unpack it into the dashboard's folder. For someone coming from the old dashboard, that is the folder with `config.json`. The zip holds no settings and no history, so it overwrites neither. A project file of the same name in `projects\` is overwritten.
 
 ## 2. Check config.json
 
