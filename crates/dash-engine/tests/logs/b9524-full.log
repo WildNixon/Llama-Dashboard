@@ -1,0 +1,313 @@
+===== dashboard start 2026-06-15 12:00:00 =====
+0.00.029.882 I log_info: verbosity = 3 (adjust with the `-lv N` CLI arg)
+0.00.029.933 I system_info: n_threads = 4 (n_threads_batch = 4) / 4 | CPU : SSE3 = 1 | SSSE3 = 1 | AVX = 1 | AVX2 = 1 | F16C = 1 | FMA = 1 | BMI2 = 1 | AVX512 = 1 | AVX512_VBMI = 1 | AVX512_VNNI = 1 | AVX512_BF16 = 1 | AMX_INT8 = 1 | LLAMAFILE = 1 | OPENMP = 1 | REPACK = 1 | 
+0.00.029.937 I srv  llama_server: n_parallel is set to auto, using n_parallel = 4 and kv_unified = true
+0.00.029.994 I srv          init: running without SSL
+0.00.030.038 I srv          init: using 8 threads for HTTP server
+0.00.036.331 I srv   load_models: Loaded 0 cached model presets
+0.00.036.634 I srv   load_models: Loaded 4 custom model presets from /tmp/dash-engine-786-0/models.ini
+0.00.036.719 I srv    operator(): Available models (4) (*: custom preset)
+0.00.036.720 I srv    operator():   * a
+0.00.036.720 I srv    operator():   * b
+0.00.036.720 I srv    operator():   * c 3
+0.00.036.720 I srv    operator():   * default
+0.00.036.805 I srv  llama_server: starting router server, no model will be loaded in this process
+0.00.036.807 I srv         start: binding port with default address family
+0.00.038.012 I srv  llama_server: router server is listening on http://127.0.0.1:41357
+0.00.038.037 W srv  llama_server: NOTE: router mode is experimental
+0.00.038.037 W srv  llama_server:       it is not recommended to use this mode in untrusted environments
+0.00.045.790 I srv          load: spawning server instance with name=b on port 43855
+0.00.045.827 I srv          load: spawning server instance with args:
+0.00.045.828 I srv          load:   /tmp/claude-0/s/124942726382/scratchpad/bin/llama-b9524/llama-server
+0.00.045.828 I srv          load:   --host
+0.00.045.828 I srv          load:   127.0.0.1
+0.00.045.829 I srv          load:   --metrics
+0.00.045.829 I srv          load:   --port
+0.00.045.829 I srv          load:   43855
+0.00.045.829 I srv          load:   --alias
+0.00.045.830 I srv          load:   b
+0.00.045.830 I srv          load:   --ctx-size
+0.00.045.830 I srv          load:   1024
+0.00.045.830 I srv          load:   --model
+0.00.045.831 I srv          load:   /tmp/claude-0/s/124942726382/scratchpad/exp/models/tiny-a.gguf
+0.00.045.831 I srv          load:   --n-gpu-layers
+0.00.045.831 I srv          load:   0
+0.00.045.831 I srv          load:   --threads
+0.00.045.832 I srv          load:   1
+[43855] 0.00.014.214 I log_info: verbosity = 3 (adjust with the `-lv N` CLI arg)
+[43855] 0.00.014.328 I device_info:
+[43855] 0.00.014.346 I   - CPU     : Intel(R) Xeon(R) Processor @ 2.10GHz (16087 MiB, 16087 MiB free)
+[43855] 0.00.014.401 I system_info: n_threads = 1 (n_threads_batch = 1) / 4 | CPU : SSE3 = 1 | SSSE3 = 1 | AVX = 1 | AVX2 = 1 | F16C = 1 | FMA = 1 | BMI2 = 1 | AVX512 = 1 | AVX512_VBMI = 1 | AVX512_VNNI = 1 | AVX512_BF16 = 1 | AMX_INT8 = 1 | LLAMAFILE = 1 | OPENMP = 1 | REPACK = 1 | 
+[43855] 0.00.014.423 I srv  llama_server: n_parallel is set to auto, using n_parallel = 4 and kv_unified = true
+[43855] 0.00.014.479 I srv          init: running without SSL
+[43855] 0.00.014.535 I srv          init: using 8 threads for HTTP server
+[43855] 0.00.014.677 I srv         start: binding port with default address family
+[43855] 0.00.016.981 I srv  llama_server: loading model
+[43855] 0.00.017.031 I srv    load_model: loading model '/tmp/claude-0/s/124942726382/scratchpad/exp/models/tiny-a.gguf'
+[43855] 0.00.017.085 I common_init_result: fitting params to device memory ...
+[43855] 0.00.017.102 I common_init_result: (for bugs during this step try to reproduce them with -fit off, or provide --verbose logs if the bug only occurs with -fit on)
+[43855] 0.00.078.834 I common_params_fit_impl: projected to use 566 MiB of host memory vs. 16087 MiB of total host memory
+[43855] 0.00.138.476 W llama_context: n_ctx_seq (1024) < n_ctx_train (131072) -- the full capacity of the model will not be utilized
+[43855] 0.00.153.384 I common_init_from_params: warming up the model with an empty run - please wait ... (--no-warmup to disable)
+[43855] 0.00.230.534 I srv    load_model: initializing slots, n_slots = 4
+[43855] 0.00.288.434 W common_speculative_init: no implementations specified for speculative decoding
+[43855] 0.00.288.446 I slot   load_model: id  0 | task -1 | new slot, n_ctx = 1024
+[43855] 0.00.288.456 I slot   load_model: id  1 | task -1 | new slot, n_ctx = 1024
+[43855] 0.00.288.456 I slot   load_model: id  2 | task -1 | new slot, n_ctx = 1024
+[43855] 0.00.288.456 I slot   load_model: id  3 | task -1 | new slot, n_ctx = 1024
+[43855] 0.00.288.494 I srv    load_model: prompt cache is enabled, size limit: 8192 MiB
+[43855] 0.00.288.495 I srv    load_model: use `--cache-ram 0` to disable the prompt cache
+[43855] 0.00.288.495 I srv    load_model: for more info see https://github.com/ggml-org/llama.cpp/pull/16391
+[43855] 0.00.288.496 I srv    load_model: context checkpoints enabled, max = 32, min spacing = 256
+[43855] 0.00.288.517 I srv          init: idle slots will be saved to prompt cache and cleared upon starting a new task
+[43855] 0.00.291.051 I init: chat template, example_format: '<|im_start|>system
+[43855] You are a helpful assistant<|im_end|>
+[43855] <|im_start|>user
+[43855] Hello<|im_end|>
+[43855] <|im_start|>assistant
+[43855] Hi there<|im_end|>
+[43855] <|im_start|>user
+[43855] How are you?<|im_end|>
+[43855] <|im_start|>assistant
+[43855] '
+[43855] 0.00.292.141 I srv          init: init: chat template, thinking = 0
+[43855] 0.00.292.215 I srv  llama_server: model loaded
+[43855] 0.00.292.231 I srv  llama_server: server is listening on http://127.0.0.1:43855
+[43855] cmd_child_to_router:ready
+[43855] cmd_child_to_router:info:{"id":"b","aliases":["b"],"tags":[],"object":"model","created":1798085524,"owned_by":"llamacpp","meta":{"vocab_type":1,"n_vocab":32000,"n_ctx":1024,"n_ctx_train":131072,"n_embd":768,"n_params":134105856,"size":536423424}}
+[43855] 0.00.292.457 I srv  update_slots: all slots are idle
+[43855] 0.00.292.473 I srv    operator(): child server monitoring thread started, waiting for EOF on stdin...
+0.00.364.408 I srv          load: spawning server instance with name=a on port 54455
+0.00.364.822 I srv          load: spawning server instance with args:
+0.00.364.828 I srv          load:   /tmp/claude-0/s/124942726382/scratchpad/bin/llama-b9524/llama-server
+0.00.364.833 I srv          load:   --host
+0.00.364.838 I srv          load:   127.0.0.1
+0.00.364.842 I srv          load:   --metrics
+0.00.364.847 I srv          load:   --port
+0.00.364.851 I srv          load:   54455
+0.00.364.856 I srv          load:   --alias
+0.00.364.860 I srv          load:   a
+0.00.364.870 I srv          load:   --ctx-size
+0.00.364.874 I srv          load:   1024
+0.00.364.879 I srv          load:   --model
+0.00.364.884 I srv          load:   /tmp/claude-0/s/124942726382/scratchpad/exp/models/tiny-a.gguf
+0.00.364.888 I srv          load:   --n-gpu-layers
+0.00.364.893 I srv          load:   0
+0.00.364.897 I srv          load:   --parallel
+0.00.364.902 I srv          load:   2
+0.00.364.906 I srv          load:   --threads
+0.00.364.911 I srv          load:   1
+[54455] 0.00.015.969 I log_info: verbosity = 3 (adjust with the `-lv N` CLI arg)
+[54455] 0.00.016.078 I device_info:
+[54455] 0.00.016.103 I   - CPU     : Intel(R) Xeon(R) Processor @ 2.10GHz (16087 MiB, 16087 MiB free)
+[54455] 0.00.016.171 I system_info: n_threads = 1 (n_threads_batch = 1) / 4 | CPU : SSE3 = 1 | SSSE3 = 1 | AVX = 1 | AVX2 = 1 | F16C = 1 | FMA = 1 | BMI2 = 1 | AVX512 = 1 | AVX512_VBMI = 1 | AVX512_VNNI = 1 | AVX512_BF16 = 1 | AMX_INT8 = 1 | LLAMAFILE = 1 | OPENMP = 1 | REPACK = 1 | 
+[54455] 0.00.016.247 I srv          init: running without SSL
+[54455] 0.00.016.357 I srv          init: using 6 threads for HTTP server
+[54455] 0.00.016.528 I srv         start: binding port with default address family
+[54455] 0.00.017.779 I srv  llama_server: loading model
+[54455] 0.00.017.862 I srv    load_model: loading model '/tmp/claude-0/s/124942726382/scratchpad/exp/models/tiny-a.gguf'
+[54455] 0.00.017.918 I common_init_result: fitting params to device memory ...
+[54455] 0.00.017.934 I common_init_result: (for bugs during this step try to reproduce them with -fit off, or provide --verbose logs if the bug only occurs with -fit on)
+[54455] 0.00.073.933 I common_params_fit_impl: projected to use 566 MiB of host memory vs. 16087 MiB of total host memory
+[54455] 0.00.122.025 W llama_context: n_ctx_seq (512) < n_ctx_train (131072) -- the full capacity of the model will not be utilized
+[54455] 0.00.134.181 I common_init_from_params: warming up the model with an empty run - please wait ... (--no-warmup to disable)
+[54455] 0.00.194.832 I srv    load_model: initializing slots, n_slots = 2
+[54455] 0.00.255.785 W common_speculative_init: no implementations specified for speculative decoding
+[54455] 0.00.255.865 I slot   load_model: id  0 | task -1 | new slot, n_ctx = 512
+[54455] 0.00.255.891 I slot   load_model: id  1 | task -1 | new slot, n_ctx = 512
+[54455] 0.00.255.949 I srv    load_model: prompt cache is enabled, size limit: 8192 MiB
+[54455] 0.00.255.964 I srv    load_model: use `--cache-ram 0` to disable the prompt cache
+[54455] 0.00.255.980 I srv    load_model: for more info see https://github.com/ggml-org/llama.cpp/pull/16391
+[54455] 0.00.255.995 I srv    load_model: context checkpoints enabled, max = 32, min spacing = 256
+[54455] 0.00.256.029 W srv          init: --cache-idle-slots requires --kv-unified, disabling
+[54455] 0.00.258.562 I init: chat template, example_format: '<|im_start|>system
+[54455] You are a helpful assistant<|im_end|>
+[54455] <|im_start|>user
+[54455] Hello<|im_end|>
+[54455] <|im_start|>assistant
+[54455] Hi there<|im_end|>
+[54455] <|im_start|>user
+[54455] How are you?<|im_end|>
+[54455] <|im_start|>assistant
+[54455] '
+[54455] 0.00.259.503 I srv          init: init: chat template, thinking = 0
+[54455] 0.00.259.559 I srv  llama_server: model loaded
+[54455] 0.00.259.563 I srv  llama_server: server is listening on http://127.0.0.1:54455
+[54455] cmd_child_to_router:ready
+[54455] cmd_child_to_router:info:{"id":"a","aliases":["a"],"tags":[],"object":"model","created":1798085525,"owned_by":"llamacpp","meta":{"vocab_type":1,"n_vocab":32000,"n_ctx":512,"n_ctx_train":131072,"n_embd":768,"n_params":134105856,"size":536423424}}
+[54455] 0.00.259.857 I srv  update_slots: all slots are idle
+[54455] 0.00.259.886 I srv    operator(): child server monitoring thread started, waiting for EOF on stdin...
+0.00.655.025 I srv  proxy_reques: proxying request to model b on port 43855
+0.00.655.387 I srv  proxy_reques: proxying request to model a on port 54455
+0.00.655.574 I srv  proxy_reques: proxying request to model b on port 43855
+0.00.655.803 I srv  proxy_reques: proxying request to model a on port 54455
+0.00.658.356 I srv  proxy_reques: proxying request to model b on port 43855
+0.00.658.526 I srv  proxy_reques: proxying request to model a on port 54455
+0.00.658.782 I srv  proxy_reques: proxying request to model b on port 43855
+0.00.658.898 I srv  proxy_reques: proxying request to model a on port 54455
+[54455] 0.00.286.573 I slot get_availabl: id  1 | task -1 | selected slot by LRU, t_last = -1
+[54455] 0.00.286.577 I srv  get_availabl: updating prompt cache
+[54455] 0.00.286.585 I srv          load:  - looking for better prompt, base f_keep = -1.000, sim = 0.000
+[54455] 0.00.286.591 I srv        update:  - cache state: 0 prompts, 0.000 MiB (limits: 8192.000 MiB, 1024 tokens, 8589934592 est)
+[54455] 0.00.286.592 I srv  get_availabl: prompt cache update took 0.01 ms
+[54455] 0.00.286.650 I slot launch_slot_: id  1 | task 0 | processing task, is_child = 0
+[43855] 0.00.607.663 I slot get_availabl: id  3 | task -1 | selected slot by LRU, t_last = -1
+[43855] 0.00.607.668 I srv  get_availabl: updating prompt cache
+[43855] 0.00.607.675 I srv          load:  - looking for better prompt, base f_keep = -1.000, sim = 0.000
+[43855] 0.00.607.681 I srv        update:  - cache state: 0 prompts, 0.000 MiB (limits: 8192.000 MiB, 1024 tokens, 8589934592 est)
+[43855] 0.00.607.682 I srv  get_availabl: prompt cache update took 0.01 ms
+[43855] 0.00.607.751 I slot launch_slot_: id  3 | task 1 | processing task, is_child = 0
+[43855] 0.00.607.753 I slot get_availabl: id  2 | task -1 | selected slot by LRU, t_last = -1
+[43855] 0.00.607.754 I srv  get_availabl: updating prompt cache
+[43855] 0.00.607.754 I srv          load:  - looking for better prompt, base f_keep = -1.000, sim = 0.000
+[43855] 0.00.607.755 I srv        update:  - cache state: 0 prompts, 0.000 MiB (limits: 8192.000 MiB, 1024 tokens, 8589934592 est)
+[43855] 0.00.607.756 I srv  get_availabl: prompt cache update took 0.00 ms
+[43855] 0.00.607.784 I slot launch_slot_: id  2 | task 0 | processing task, is_child = 0
+[43855] 0.00.607.785 I slot get_availabl: id  1 | task -1 | selected slot by LRU, t_last = -1
+[43855] 0.00.607.786 I srv  get_availabl: updating prompt cache
+[43855] 0.00.607.786 I srv          load:  - looking for better prompt, base f_keep = -1.000, sim = 0.000
+[43855] 0.00.607.787 I srv        update:  - cache state: 0 prompts, 0.000 MiB (limits: 8192.000 MiB, 1024 tokens, 8589934592 est)
+[43855] 0.00.607.788 I srv  get_availabl: prompt cache update took 0.00 ms
+[43855] 0.00.607.816 I slot launch_slot_: id  1 | task 2 | processing task, is_child = 0
+[54455] 0.00.474.492 I slot get_availabl: id  0 | task -1 | selected slot by LRU, t_last = -1
+[54455] 0.00.474.501 I srv  get_availabl: updating prompt cache
+[54455] 0.00.474.507 I srv          load:  - looking for better prompt, base f_keep = -1.000, sim = 0.000
+[54455] 0.00.474.511 I srv        update:  - cache state: 0 prompts, 0.000 MiB (limits: 8192.000 MiB, 1024 tokens, 8589934592 est)
+[54455] 0.00.474.512 I srv  get_availabl: prompt cache update took 0.01 ms
+[54455] 0.00.474.596 I slot launch_slot_: id  0 | task 2 | processing task, is_child = 0
+[54455] 0.01.239.718 I slot print_timing: id  1 | task 0 | prompt eval time =     187.78 ms /    12 tokens (   15.65 ms per token,    63.90 tokens per second)
+[54455] 0.01.240.170 I slot print_timing: id  1 | task 0 |        eval time =     765.25 ms /    10 tokens (   76.52 ms per token,    13.07 tokens per second)
+[54455] 0.01.240.171 I slot print_timing: id  1 | task 0 |       total time =     953.03 ms /    22 tokens
+[54455] 0.01.240.180 I slot print_timing: id  1 | task 0 |    graphs reused =          8
+[54455] 0.01.240.255 I slot      release: id  1 | task 0 | stop processing: n_tokens = 21, truncated = 0
+[54455] 0.01.240.271 I slot get_availabl: id  1 | task -1 | selected slot by LRU, t_last = 4722123971
+[54455] 0.01.240.272 I srv  get_availabl: updating prompt cache
+[54455] 0.01.240.313 W srv   prompt_save:  - saving prompt with length 21, total state size = 0.739 MiB (draft: 0.000 MiB)
+[54455] 0.01.240.632 I srv          load:  - looking for better prompt, base f_keep = 0.048, sim = 0.071
+[54455] 0.01.240.636 I srv        update:  - cache state: 1 prompts, 0.739 MiB (limits: 8192.000 MiB, 1024 tokens, 232846 est)
+[54455] 0.01.240.637 I srv        update:    - prompt 0x56410a9c4640:      21 tokens, checkpoints:  0,     0.739 MiB
+[54455] 0.01.240.637 I srv  get_availabl: prompt cache update took 0.36 ms
+[54455] 0.01.240.723 I slot launch_slot_: id  1 | task 3 | processing task, is_child = 0
+0.01.613.485 I srv  proxy_reques: proxying request to model a on port 54455
+[54455] 0.01.527.604 I slot print_timing: id  0 | task 2 | prompt eval time =     147.59 ms /    13 tokens (   11.35 ms per token,    88.08 tokens per second)
+[54455] 0.01.527.682 I slot print_timing: id  0 | task 2 |        eval time =     905.37 ms /    11 tokens (   82.31 ms per token,    12.15 tokens per second)
+[54455] 0.01.527.693 I slot print_timing: id  0 | task 2 |       total time =    1052.96 ms /    24 tokens
+[54455] 0.01.527.716 I slot print_timing: id  0 | task 2 |    graphs reused =          8
+[54455] 0.01.528.038 I slot      release: id  0 | task 2 | stop processing: n_tokens = 23, truncated = 0
+[54455] 0.01.528.191 I slot get_availabl: id  0 | task -1 | selected slot by LRU, t_last = 4722411770
+[54455] 0.01.528.204 I srv  get_availabl: updating prompt cache
+[54455] 0.01.528.233 W srv   prompt_save:  - saving prompt with length 23, total state size = 0.809 MiB (draft: 0.000 MiB)
+[54455] 0.01.528.629 I srv          load:  - looking for better prompt, base f_keep = 0.043, sim = 0.067
+[54455] 0.01.528.680 I srv        update:  - cache state: 2 prompts, 1.548 MiB (limits: 8192.000 MiB, 1024 tokens, 232850 est)
+[54455] 0.01.528.694 I srv        update:    - prompt 0x56410a9c4640:      21 tokens, checkpoints:  0,     0.739 MiB
+[54455] 0.01.528.725 I srv        update:    - prompt 0x56410a9c59e0:      23 tokens, checkpoints:  0,     0.809 MiB
+[54455] 0.01.528.740 I srv  get_availabl: prompt cache update took 0.52 ms
+[54455] 0.01.528.821 I slot launch_slot_: id  0 | task 4 | processing task, is_child = 0
+0.01.901.210 I srv  proxy_reques: proxying request to model a on port 54455
+[54455] 0.02.626.074 I slot print_timing: id  1 | task 3 | prompt eval time =     222.77 ms /    13 tokens (   17.14 ms per token,    58.36 tokens per second)
+[54455] 0.02.627.088 I slot print_timing: id  1 | task 3 |        eval time =    1162.56 ms /    12 tokens (   96.88 ms per token,    10.32 tokens per second)
+[54455] 0.02.627.090 I slot print_timing: id  1 | task 3 |       total time =    1385.33 ms /    25 tokens
+[54455] 0.02.627.092 I slot print_timing: id  1 | task 3 |    graphs reused =         16
+[54455] 0.02.627.547 I slot      release: id  1 | task 3 | stop processing: n_tokens = 25, truncated = 0
+[54455] 0.02.627.590 I slot get_availabl: id  1 | task -1 | selected slot by LRU, t_last = 4723511293
+[54455] 0.02.627.593 I srv  get_availabl: updating prompt cache
+[54455] 0.02.627.611 W srv   prompt_save:  - saving prompt with length 25, total state size = 0.879 MiB (draft: 0.000 MiB)
+[54455] 0.02.628.002 I srv          load:  - looking for better prompt, base f_keep = 0.040, sim = 0.001
+[54455] 0.02.628.006 I srv        update:  - cache state: 3 prompts, 2.427 MiB (limits: 8192.000 MiB, 1024 tokens, 232854 est)
+[54455] 0.02.628.007 I srv        update:    - prompt 0x56410a9c4640:      21 tokens, checkpoints:  0,     0.739 MiB
+[54455] 0.02.628.008 I srv        update:    - prompt 0x56410a9c59e0:      23 tokens, checkpoints:  0,     0.809 MiB
+[54455] 0.02.628.008 I srv        update:    - prompt 0x56410a9c5ae0:      25 tokens, checkpoints:  0,     0.879 MiB
+[54455] 0.02.628.009 I srv  get_availabl: prompt cache update took 0.41 ms
+[54455] 0.02.628.084 I slot launch_slot_: id  1 | task 15 | processing task, is_child = 0
+[54455] 0.02.628.103 E srv    send_error: task id = 15, error: request (902 tokens) exceeds the available context size (512 tokens), try increasing it
+[54455] 0.02.632.411 I slot      release: id  1 | task 15 | stop processing: n_tokens = 25, truncated = 0
+[54455] 0.02.632.453 W srv          stop: cancel task, id_task = 15
+[54455] 0.02.700.026 I slot get_availabl: id  1 | task -1 | selected slot by LRU, t_last = 4723516178
+[54455] 0.02.700.103 I srv  get_availabl: updating prompt cache
+[54455] 0.02.700.138 W srv   prompt_save:  - saving prompt with length 25, total state size = 0.879 MiB (draft: 0.000 MiB)
+[54455] 0.02.700.155 I srv         alloc:  - prompt is already in the cache, skipping
+[54455] 0.02.700.169 I srv          load:  - looking for better prompt, base f_keep = 0.040, sim = 0.083
+[54455] 0.02.700.181 I srv          load:  - found better prompt with f_keep = 0.571, sim = 1.000
+[54455] 0.02.700.605 I srv        update:  - cache state: 2 prompts, 1.689 MiB (limits: 8192.000 MiB, 1024 tokens, 232857 est)
+[54455] 0.02.702.204 I srv        update:    - prompt 0x56410a9c59e0:      23 tokens, checkpoints:  0,     0.809 MiB
+[54455] 0.02.702.220 I srv        update:    - prompt 0x56410a9c5ae0:      25 tokens, checkpoints:  0,     0.879 MiB
+[54455] 0.02.702.236 I srv  get_availabl: prompt cache update took 2.12 ms
+[54455] 0.02.702.322 I slot launch_slot_: id  1 | task 18 | processing task, is_child = 0
+[54455] 0.02.702.379 W slot update_slots: id  1 | task 18 | need to evaluate at least 1 token for each active slot (n_past = 12, task.n_tokens() = 12)
+[54455] 0.02.702.397 W slot update_slots: id  1 | task 18 | n_past was set to 11
+[54455] 0.02.856.445 I slot print_timing: id  0 | task 4 | prompt eval time =     290.11 ms /    14 tokens (   20.72 ms per token,    48.26 tokens per second)
+[54455] 0.02.856.455 I slot print_timing: id  0 | task 4 |        eval time =    1037.45 ms /    13 tokens (   79.80 ms per token,    12.53 tokens per second)
+[54455] 0.02.856.455 I slot print_timing: id  0 | task 4 |       total time =    1327.57 ms /    27 tokens
+[54455] 0.02.856.456 I slot print_timing: id  0 | task 4 |    graphs reused =         17
+[54455] 0.02.856.498 I slot      release: id  0 | task 4 | stop processing: n_tokens = 27, truncated = 0
+[54455] 0.03.362.088 I slot print_timing: id  1 | task 18 | prompt eval time =      74.60 ms /     1 tokens (   74.60 ms per token,    13.41 tokens per second)
+[54455] 0.03.362.098 I slot print_timing: id  1 | task 18 |        eval time =     585.09 ms /    10 tokens (   58.51 ms per token,    17.09 tokens per second)
+[54455] 0.03.362.098 I slot print_timing: id  1 | task 18 |       total time =     659.69 ms /    11 tokens
+[54455] 0.03.362.100 I slot print_timing: id  1 | task 18 |    graphs reused =         24
+[54455] 0.03.369.908 I slot      release: id  1 | task 18 | stop processing: n_tokens = 21, truncated = 0
+[54455] 0.03.369.937 I srv  update_slots: all slots are idle
+[43855] 0.04.628.631 I slot get_availabl: id  0 | task -1 | selected slot by LRU, t_last = -1
+[43855] 0.04.628.712 I srv  get_availabl: updating prompt cache
+[43855] 0.04.628.726 I srv          load:  - looking for better prompt, base f_keep = -1.000, sim = 0.000
+[43855] 0.04.628.738 I srv        update:  - cache state: 0 prompts, 0.000 MiB (limits: 8192.000 MiB, 1024 tokens, 8589934592 est)
+[43855] 0.04.628.751 I srv  get_availabl: prompt cache update took 0.03 ms
+[43855] 0.04.628.825 I slot launch_slot_: id  0 | task 4 | processing task, is_child = 0
+[43855] 0.09.494.678 W decode: failed to find a memory slot for batch of size 4
+[43855] 0.09.494.768 W srv  update_slots: failed to find free space in the KV cache, retrying with smaller batch size, i = 0, n_batch = 512, ret = 1
+[43855] 0.09.494.865 W decode: failed to find a memory slot for batch of size 4
+[43855] 0.09.494.878 W srv  update_slots: failed to find free space in the KV cache, retrying with smaller batch size, i = 0, n_batch = 256, ret = 1
+[43855] 0.09.494.970 W decode: failed to find a memory slot for batch of size 4
+[43855] 0.09.494.983 W srv  update_slots: failed to find free space in the KV cache, retrying with smaller batch size, i = 0, n_batch = 128, ret = 1
+[43855] 0.09.495.072 W decode: failed to find a memory slot for batch of size 4
+[43855] 0.09.495.087 W srv  update_slots: failed to find free space in the KV cache, retrying with smaller batch size, i = 0, n_batch = 64, ret = 1
+[43855] 0.09.495.180 W decode: failed to find a memory slot for batch of size 4
+[43855] 0.09.495.194 W srv  update_slots: failed to find free space in the KV cache, retrying with smaller batch size, i = 0, n_batch = 32, ret = 1
+[43855] 0.09.495.286 W decode: failed to find a memory slot for batch of size 4
+[43855] 0.09.495.300 W srv  update_slots: failed to find free space in the KV cache, retrying with smaller batch size, i = 0, n_batch = 16, ret = 1
+[43855] 0.09.495.401 W decode: failed to find a memory slot for batch of size 4
+[43855] 0.09.495.416 W srv  update_slots: failed to find free space in the KV cache, retrying with smaller batch size, i = 0, n_batch = 8, ret = 1
+[43855] 0.09.495.544 W decode: failed to find a memory slot for batch of size 4
+[43855] 0.09.495.578 W srv  update_slots: failed to find free space in the KV cache, retrying with smaller batch size, i = 0, n_batch = 4, ret = 1
+[43855] 0.09.495.674 W decode: failed to find a memory slot for batch of size 4
+[43855] 0.09.495.683 W srv  update_slots: failed to find free space in the KV cache, retrying with smaller batch size, i = 0, n_batch = 2, ret = 1
+[43855] 0.09.495.763 W decode: failed to find a memory slot for batch of size 2
+[43855] 0.09.495.763 W srv  update_slots: failed to find free space in the KV cache, retrying with smaller batch size, i = 0, n_batch = 1, ret = 1
+[43855] 0.09.534.495 W decode: failed to find a memory slot for batch of size 3
+[43855] 0.09.534.515 W srv  update_slots: failed to find free space in the KV cache, retrying with smaller batch size, i = 1, n_batch = 512, ret = 1
+[43855] 0.09.534.629 W decode: failed to find a memory slot for batch of size 3
+[43855] 0.09.534.630 W srv  update_slots: failed to find free space in the KV cache, retrying with smaller batch size, i = 1, n_batch = 256, ret = 1
+[43855] 0.09.534.712 W decode: failed to find a memory slot for batch of size 3
+[43855] 0.09.534.713 W srv  update_slots: failed to find free space in the KV cache, retrying with smaller batch size, i = 1, n_batch = 128, ret = 1
+[43855] 0.09.534.794 W decode: failed to find a memory slot for batch of size 3
+[43855] 0.09.534.795 W srv  update_slots: failed to find free space in the KV cache, retrying with smaller batch size, i = 1, n_batch = 64, ret = 1
+[43855] 0.09.534.876 W decode: failed to find a memory slot for batch of size 3
+[43855] 0.09.534.876 W srv  update_slots: failed to find free space in the KV cache, retrying with smaller batch size, i = 1, n_batch = 32, ret = 1
+[43855] 0.09.534.957 W decode: failed to find a memory slot for batch of size 3
+[43855] 0.09.534.957 W srv  update_slots: failed to find free space in the KV cache, retrying with smaller batch size, i = 1, n_batch = 16, ret = 1
+[43855] 0.09.535.038 W decode: failed to find a memory slot for batch of size 3
+[43855] 0.09.535.039 W srv  update_slots: failed to find free space in the KV cache, retrying with smaller batch size, i = 1, n_batch = 8, ret = 1
+[43855] 0.09.535.120 W decode: failed to find a memory slot for batch of size 3
+[43855] 0.09.535.120 W srv  update_slots: failed to find free space in the KV cache, retrying with smaller batch size, i = 1, n_batch = 4, ret = 1
+[43855] 0.09.535.202 W decode: failed to find a memory slot for batch of size 3
+[43855] 0.09.535.202 W srv  update_slots: failed to find free space in the KV cache, retrying with smaller batch size, i = 1, n_batch = 2, ret = 1
+[43855] 0.09.535.283 W decode: failed to find a memory slot for batch of size 2
+[43855] 0.09.535.284 W srv  update_slots: failed to find free space in the KV cache, retrying with smaller batch size, i = 1, n_batch = 1, ret = 1
+[43855] 0.09.535.371 W decode: failed to find a memory slot for batch of size 1
+[43855] 0.09.535.374 E srv  update_slots: Context size has been exceeded. i = 1, n_batch = 1, ret = 1
+[43855] 0.09.535.379 E srv    send_error: task id = 4, error: Context size has been exceeded.
+[43855] 0.09.535.533 W srv          stop: cancel task, id_task = 4
+[43855] 0.09.535.972 I slot      release: id  0 | task 4 | stop processing: n_tokens = 256, truncated = 0
+[43855] 0.09.535.995 I slot prompt_clear: id  0 | task -1 | clearing prompt with 256 tokens
+[43855] 0.09.536.048 E srv    send_error: task id = 2, error: Context size has been exceeded.
+[43855] 0.09.536.070 W srv          stop: cancel task, id_task = 2
+[43855] 0.09.536.331 I slot      release: id  1 | task 2 | stop processing: n_tokens = 257, truncated = 0
+[43855] 0.09.536.343 I slot prompt_clear: id  1 | task -1 | clearing prompt with 257 tokens
+[43855] 0.09.536.394 E srv    send_error: task id = 0, error: Context size has been exceeded.
+[43855] 0.09.536.413 W srv          stop: cancel task, id_task = 0
+[43855] 0.09.536.664 I slot      release: id  2 | task 0 | stop processing: n_tokens = 257, truncated = 0
+[43855] 0.09.536.678 I slot prompt_clear: id  2 | task -1 | clearing prompt with 257 tokens
+[43855] 0.09.536.721 E srv    send_error: task id = 1, error: Context size has been exceeded.
+[43855] 0.09.536.737 W srv          stop: cancel task, id_task = 1
+[43855] 0.09.536.933 I slot      release: id  3 | task 1 | stop processing: n_tokens = 257, truncated = 0
+[43855] 0.09.536.945 I slot prompt_clear: id  3 | task -1 | clearing prompt with 257 tokens
+[43855] 0.09.536.991 I srv  update_slots: all slots are idle

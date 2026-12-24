@@ -420,6 +420,10 @@ impl LogParser {
                     .get(&task)
                     .is_some_and(|call| call.slot == NO_SLOT)
                 {
+                    if !process.from_start {
+                        // It may have had a slot before this reader began. Then its release line follows and says more.
+                        return;
+                    }
                     let call = process.running.remove(&task);
                     return self.refused(port, task, now, call.and_then(|c| c.error));
                 }

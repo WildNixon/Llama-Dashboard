@@ -19,3 +19,7 @@ leaves `target/release/llama-dash` and `target/release/fake-llama-server`. The l
 ## A unit
 
 One behaviour named above, driven once with inputs the grader chose. The grader decides the inputs; the builder does not see them before the counted run.
+
+## Amendment 1, 2026-12-24 (no counted data exists)
+
+The counted run is made where the Rust target `x86_64-pc-windows-gnu` and `x86_64-w64-mingw32-gcc` are installed (question 3). The full build is `bash crates/dash-ui/build.sh`, then `cargo build --release --workspace`, then `cargo build --release --manifest-path crates/dash-lab/Cargo.toml` (question 4).

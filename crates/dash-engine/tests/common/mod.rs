@@ -61,7 +61,7 @@ impl Server {
     pub async fn run(dir: PathBuf, exe: &std::path::Path, model: &str, config: &str) -> Self {
         std::fs::write(dir.join("config.json"), config).unwrap();
         let ini = format!(
-            "version = 1\n\n[*]\nn-gpu-layers = 0\n\n[a]\nmodel = {model}\nc = 1024\nparallel = 2\n\n\
+            "version = 1\n\n[*]\nn-gpu-layers = 0\nthreads = 1\n\n[a]\nmodel = {model}\nc = 1024\nparallel = 2\n\n\
              [b]\nmodel = {model}\nc = 1024\n\n[c 3]\nmodel = {model}.missing\n"
         );
         std::fs::write(dir.join("models.ini"), ini).unwrap();

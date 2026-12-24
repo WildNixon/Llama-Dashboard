@@ -1,0 +1,3 @@
+call tiny-a - task 0 slot Some(0) at - Ok new 162 in 349.27 ms, reused 0, out 150 in 2140.68 ms, draft Some(66)/Some(79), -
+call tiny-a - task 85 slot Some(0) at - Ok new 2 in 24 ms, reused 1, out 120 in 2827.43 ms, draft Some(0)/Some(8), -
+call tiny-a - task 206 slot Some(0) at - Ok new 1 in 36.5 ms, reused 1, out 1 in 0 ms, draft None/None, -

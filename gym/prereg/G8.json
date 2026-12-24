@@ -1,44 +1,131 @@
 {
-  "status": "TEMPLATE: not registered. The grader fills every <...> and every null below, sets this to \"registered\", and commits the file before any counted data exists. gym/run.py refuses a counted run until then.",
-  "prereg_id": "G8-v1-<the question in 3-5 words>",
-  "lane": "G8",
-  "title": "Several engines, and the lab",
-  "written_at": "<ISO-8601 time with UTC offset>",
-  "written_by": "<the grader's badge id: never the builder's, never the manager who directed the build>",
-  "written_before": "<proof that no counted data existed, e.g. 'gym/series/G8.json held no point'>",
-  "supersedes": null,
-  "question": "<Does the thing under test do the task, as it ships?>",
-  "null": "the mean of each unit's values: the strongest answer that knows nothing the thing under test is meant to know",
-  "unit_of_inference": "one distinct list of values; a list seen twice counts once",
-  "statistic": "headline = percent of units answered right; delta = answers minus the null, in points, paired by unit",
-  "estimator": "paired bootstrap resampling distinct units, B = 2000, seed 0 (gym_kit.paired_bootstrap)",
-  "min_n": {"units": null, "comment": "the grader sets this before any counted data: the fewest units a verdict may rest on"},
-  "bars": [
-    {"id": "b1", "what": "headline >= threshold, in percent", "kind": "guard", "threshold": null,
-     "comment": "the grader sets the threshold before any counted data; it never moves after"},
-    {"id": "b2", "what": "the CI lower bound of the delta is above 0: the answers beat the null", "kind": "ship"}
-  ],
-  "vetoes": [
-    {"name": "padding", "what": "a repeated list counts once; a list of fewer than 3 values is skipped and counted"}
-  ],
-  "controls": [
-    {"name": "rotated_key", "expect": "the answers score at most 20 percent against the truth rotated by one unit", "void_if": "above 20"},
-    {"name": "grader_selfcheck", "expect": "the true key scores 100 and an all-wrong key 0, every run", "void_if": "either is graded wrong"},
-    {"name": "stand_in", "expect": "the artifacts come from the contract's command", "void_if": "a counted run graded the lane's stand-in"},
-    {"name": "blast_radius", "expect": "git status is clean after the run", "void_if": "the run changed the checkout"}
-  ],
-  "decision_rule": {
-    "VOID": "any control fails, or the artifact is missing (report n = 0)",
-    "MEASURING": "units < min_n.units",
-    "FAIL": "b1 fails, or the CI of the delta lies below 0",
-    "PASS": "b1 holds and the CI of the delta lies above 0",
-    "MARGINAL": "b1 holds and the CI of the delta straddles 0"
+ "status": "registered",
+ "prereg_id": "G8-v1-engines-counts-lab",
+ "lane": "G8",
+ "title": "Several engines side by side, and the lab",
+ "written_at": "2026-12-24T04:00:03+00:00",
+ "written_by": "independent grader session (no badge: this container has no crew office); not the builder, not the manager who directed the build",
+ "written_before": "gym/series/G8.json held no point, and the grader had seen no program and no builder code, only the contract, docs/API.md, docs/FAKE_LLAMA.md, dash-types and launcher.py",
+ "supersedes": null,
+ "question": "Does taking a lease switch the program that runs, are the counts exact on both builds chosen by project, and does the lab draw only what matches llama.cpp, with right numbers?",
+ "null": "none is scored: a unit is a yes-or-no behaviour. The dumb winner, a program that answers ok to everything, is caught because effects are read from the fake server, the process table and files, not from the answer",
+ "unit_of_inference": "one named behaviour, driven with inputs the grader chose; it holds when every one of its checks holds. Checks are never averaged",
+ "statistic": "units that hold; the headline (percent of units that hold) is only for the chart",
+ "min_n": {
+  "units": 5
+ },
+ "bars": [
+  {
+   "id": "b1",
+   "what": "every registered P0 unit holds",
+   "kind": "ship",
+   "threshold": 100
   },
-  "contract": {
-    "path": "",
-    "sha256": "",
-    "comment": "Once the builder's contract exists, the grader reads it and pins it here: path = \"gym/contracts/G8-artifacts.md\" (from the checkout's top), sha256 = the sha256 of that file as read. A later change to the contract is pinned by a dated amendment, never by editing this block."
+  {
+   "id": "b2",
+   "what": "every registered P1 unit holds",
+   "kind": "MARGINAL when only this one is missed"
+  }
+ ],
+ "units": [
+  {
+   "id": "G8-ENGINES",
+   "req": "ENG-01",
+   "what": "three leases on two engines: the process that runs, Server.engine and Call.engine agree each time; an unknown engine fails the lease",
+   "p": "P0"
   },
-  "constants_pinned_in_code": ["MIN_VALUES = 3", "CONTROL_MAX = 20.0", "TOLERANCE = 1e-9"],
-  "amendments": []
+  {
+   "id": "G8-COUNTS-b9524",
+   "req": "ENG-02",
+   "what": "the 100 mixed calls of G3 on this build, chosen as an engine by the project (b9524)",
+   "p": "P0"
+  },
+  {
+   "id": "G8-COUNTS-b13681",
+   "req": "ENG-02",
+   "what": "the 100 mixed calls of G3 on this build, chosen as an engine by the project (b13681)",
+   "p": "P0"
+  },
+  {
+   "id": "G8-LAB-CHECK",
+   "req": "LAB-01",
+   "what": "check accepts the right reference and refuses two wrong ones; run draws nothing for a wrong one",
+   "p": "P1"
+  },
+  {
+   "id": "G8-LAB-RUN",
+   "req": "LAB-01",
+   "what": "lab.json's attention, entropy and lens equal the grader's own forward pass over a small random model; lab.html is there",
+   "p": "P1"
+  },
+  {
+   "id": "G8-REAL-b9524",
+   "req": "ENG-02",
+   "what": "seven calls to a real llama-server of this build: rows equal the server's own timings",
+   "p": "P0",
+   "optional": true,
+   "optional_why": "only where LLAMA_REAL_B9524 and LLAMA_REAL_MODEL name files; its absence is reported and decides nothing"
+  },
+  {
+   "id": "G8-REAL-b13681",
+   "req": "ENG-02",
+   "what": "seven calls to a real llama-server of this build: rows equal the server's own timings",
+   "p": "P0",
+   "optional": true,
+   "optional_why": "only where LLAMA_REAL_B13681 and LLAMA_REAL_MODEL name files; its absence is reported and decides nothing"
+  }
+ ],
+ "live_controls": [
+  "the-other-engine",
+  "rotated-ledger",
+  "attention-turned-round"
+ ],
+ "controls": [
+  {
+   "name": "the-other-engine",
+   "expect": "the engine folder of the last lease must not read as the other one",
+   "void_if": "it holds, or did not run though no unit failed"
+  },
+  {
+   "name": "rotated-ledger",
+   "expect": "the rows compared with the ledger shifted by one call must differ",
+   "void_if": "it holds, or did not run though no unit failed"
+  },
+  {
+   "name": "attention-turned-round",
+   "expect": "the right attention with to and from exchanged must not pass",
+   "void_if": "it holds, or did not run though no unit failed"
+  },
+  {
+   "name": "grader_selfcheck",
+   "expect": "every operator accepts a true value and rejects a false one, and no check of the run would hold against a wrong expected value",
+   "void_if": "any is judged wrong"
+  },
+  {
+   "name": "stand_in",
+   "expect": "the programs come from the contract's command",
+   "void_if": "a counted run drove the lane's Python stand-in"
+  }
+ ],
+ "decision_rule": {
+  "VOID": "a control holds, or did not run though no unit failed; the self-check fails, the lane's own code breaks, or checks come for a unit not registered here (n = 0)",
+  "FAIL": "a P0 unit was driven and does not hold, however many others do",
+  "STARVED": "no P0 unit fails, but one could not be driven because this machine lacks something, or the build gave no programs; the rows say what",
+  "MEASURING": "no P0 unit fails, and some were not driven (GYM_ONLY picked a part)",
+  "MARGINAL": "every P0 unit holds and a P1 unit does not",
+  "PASS": "every registered unit holds, optional ones aside",
+  "SATURATED": "never used: a yes-or-no behaviour has no scale to be pinned on"
+ },
+ "not_covered": [
+  "Real builds, when the machine has none: the result says so.",
+  "The lab on quantised or non-Llama models (M9, PC-05), and what lab.html looks like."
+ ],
+ "contract": {
+  "path": "gym/contracts/G8-artifacts.md",
+  "sha256": "9fbca839a5decafed9e9b314c902042363ab390c3c832866568044ca58d00e69"
+ },
+ "constants_pinned_in_code": [
+  "attention within 0.002, entropy within 0.01 bit, lens within 0.005"
+ ],
+ "amendments": []
 }

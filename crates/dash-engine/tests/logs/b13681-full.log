@@ -1,0 +1,246 @@
+===== dashboard start 2026-06-15 12:00:00 =====
+0.00.001.034 I srv  llama_server: initializing ...
+0.00.010.678 I cmn  common_param: common_params_print_info: verbosity = 3 (adjust with the `-lv N` CLI arg)
+0.00.010.711 I srv  server_run_r: starting server in router mode. models will be automatically loaded on-demand
+0.00.022.064 E gguf_init_from_file: failed to open GGUF file '/tmp/claude-0/s/124942726382/scratchpad/exp/models/tiny-a.gguf.missing' (No such file or directory)
+0.00.022.101 I srv    operator(): Available models (3):
+0.00.022.107 I srv    operator():   [    preset] a
+0.00.022.111 I srv    operator():   [    preset] b
+0.00.022.116 I srv    operator():   [    preset] c 3
+0.00.022.269 W srv  server_setup: security: no API key is set and CORS allows all origins (see https://github.com/ggml-org/llama.cpp/pull/25655)
+0.00.022.292 W srv  server_setup: security: router mode enabled - do not expose to untrusted environments
+0.00.024.182 I srv  server_on_li: listening on http://localhost:32993
+0.00.044.899 I srv          load: spawning server instance with name=b on port 34113
+0.00.044.951 I srv          load: spawning server instance with args:
+0.00.044.952 I srv          load:   /tmp/claude-0/s/124942726382/scratchpad/bin/new/llama-b13681/llama-server
+0.00.044.952 I srv          load:   --host
+0.00.044.953 I srv          load:   127.0.0.1
+0.00.044.953 I srv          load:   --log-colors
+0.00.044.954 I srv          load:   off
+0.00.044.954 I srv          load:   --metrics
+0.00.044.954 I srv          load:   --port
+0.00.044.954 I srv          load:   34113
+0.00.044.954 I srv          load:   --alias
+0.00.044.954 I srv          load:   b
+0.00.044.954 I srv          load:   --ctx-size
+0.00.044.954 I srv          load:   1024
+0.00.044.955 I srv          load:   --model
+0.00.044.955 I srv          load:   /tmp/claude-0/s/124942726382/scratchpad/exp/models/tiny-a.gguf
+0.00.044.955 I srv          load:   --n-gpu-layers
+0.00.044.955 I srv          load:   0
+0.00.044.955 I srv          load:   --threads
+0.00.044.955 I srv          load:   1
+[34113] 0.00.016.674 I srv  llama_server: initializing ...
+[34113] 0.00.016.714 I cmn  common_param: common_params_print_info: verbosity = 3 (adjust with the `-lv N` CLI arg)
+[34113] 0.00.025.515 W srv  server_setup: security: no API key is set and CORS allows all origins (see https://github.com/ggml-org/llama.cpp/pull/25655)
+[34113] 0.00.028.847 I srv    load_model: loading model '/tmp/claude-0/s/124942726382/scratchpad/exp/models/tiny-a.gguf'
+[34113] 0.00.144.687 I cmn          init: llama threadpool init, n_threads = 1
+[34113] 0.00.242.986 I srv    load_model: initializing, n_slots = 4, n_ctx_slot = 1024, kv_unified = 'true'
+[34113] 0.00.243.046 I srv    load_model: prompt sharing between slots is enabled
+[34113] 0.00.244.847 I srv  server_run_i: model loaded
+[34113] 0.00.245.004 I srv  server_on_li: listening on http://localhost:34113
+[34113] 0.00.245.035 I srv    operator(): child server monitoring thread started, waiting for EOF on stdin...
+0.00.320.113 I srv          load: spawning server instance with name=a on port 38669
+0.00.320.191 I srv          load: spawning server instance with args:
+0.00.320.197 I srv          load:   /tmp/claude-0/s/124942726382/scratchpad/bin/new/llama-b13681/llama-server
+0.00.320.202 I srv          load:   --host
+0.00.320.258 I srv          load:   127.0.0.1
+0.00.320.263 I srv          load:   --log-colors
+0.00.320.268 I srv          load:   off
+0.00.320.273 I srv          load:   --metrics
+0.00.320.278 I srv          load:   --port
+0.00.320.282 I srv          load:   38669
+0.00.320.287 I srv          load:   --alias
+0.00.320.292 I srv          load:   a
+0.00.320.296 I srv          load:   --ctx-size
+0.00.320.301 I srv          load:   1024
+0.00.320.305 I srv          load:   --model
+0.00.320.310 I srv          load:   /tmp/claude-0/s/124942726382/scratchpad/exp/models/tiny-a.gguf
+0.00.320.315 I srv          load:   --n-gpu-layers
+0.00.320.320 I srv          load:   0
+0.00.320.324 I srv          load:   --parallel
+0.00.320.329 I srv          load:   2
+0.00.320.334 I srv          load:   --threads
+0.00.320.347 I srv          load:   1
+[38669] 0.00.014.030 I srv  llama_server: initializing ...
+[38669] 0.00.014.056 I cmn  common_param: common_params_print_info: verbosity = 3 (adjust with the `-lv N` CLI arg)
+[38669] 0.00.025.141 W srv  server_setup: security: no API key is set and CORS allows all origins (see https://github.com/ggml-org/llama.cpp/pull/25655)
+[38669] 0.00.031.174 I srv    load_model: loading model '/tmp/claude-0/s/124942726382/scratchpad/exp/models/tiny-a.gguf'
+[38669] 0.00.129.558 I cmn          init: llama threadpool init, n_threads = 1
+[38669] 0.00.231.265 I srv    load_model: initializing, n_slots = 2, n_ctx_slot = 512, kv_unified = 'false'
+[38669] 0.00.231.318 I srv    load_model: prompt sharing between slots is disabled: it needs --kv-unified
+[38669] 0.00.233.692 I srv  server_run_i: model loaded
+[38669] 0.00.233.871 I srv  server_on_li: listening on http://localhost:38669
+[38669] 0.00.234.112 I srv    operator(): child server monitoring thread started, waiting for EOF on stdin...
+[34113] 0.00.519.025 I slot       select: id  0 | task -1 | selected slot by LRU, n_tokens = 0, t_last = -1
+[34113] 0.00.519.134 I slot launch_slot_: id  0 | task 0 | processing task, is_child = 0
+[34113] 0.00.519.160 I slot       select: id  1 | task -1 | selected slot by LRU, n_tokens = 0, t_last = -1
+[34113] 0.00.519.660 I slot launch_slot_: id  1 | task 1 | processing task, is_child = 0
+[38669] 0.00.243.585 I slot       select: id  0 | task -1 | selected slot by LRU, n_tokens = 0, t_last = -1
+[38669] 0.00.243.622 I slot launch_slot_: id  0 | task 0 | processing task, is_child = 0
+[38669] 0.00.243.625 I slot       select: id  1 | task -1 | selected slot by LRU, n_tokens = 0, t_last = -1
+[38669] 0.00.243.631 I slot launch_slot_: id  1 | task 1 | processing task, is_child = 0
+[38669] 0.01.128.536 I slot print_timing: id  1 | task 1 | prompt eval time =     252.16 ms /    12 tokens (   21.01 ms per token,    47.59 tokens per second)
+[38669] 0.01.128.636 I slot print_timing: id  1 | task 1 |        eval time =     632.68 ms /    10 tokens (   70.30 ms per token,    14.23 tokens per second)
+[38669] 0.01.128.655 I slot print_timing: id  1 | task 1 |       total time =     884.84 ms /    22 tokens
+[38669] 0.01.128.675 I slot print_timing: id  1 | task 1 |    graphs reused =          9
+[38669] 0.01.128.689 I slot print_timing: id  1 | task 1 |   graph reallocs =          0    /     0        (same size) / (changed size)
+[38669] 0.01.129.432 I slot      release: id  1 | task 1 | stop processing: n_tokens = 21, truncated = 0
+[38669] 0.01.129.492 I slot       select: id  1 | task -1 | selected slot by LRU, n_tokens = 21, t_last = 4732244040
+[38669] 0.01.129.920 I slot launch_slot_: id  1 | task 2 | processing task, is_child = 0
+[38669] 0.01.357.583 I slot print_timing: id  0 | task 0 | prompt eval time =     251.98 ms /    14 tokens (   18.00 ms per token,    55.56 tokens per second)
+[38669] 0.01.357.589 I slot print_timing: id  0 | task 0 |        eval time =     861.92 ms /    12 tokens (   78.36 ms per token,    12.76 tokens per second)
+[38669] 0.01.357.590 I slot print_timing: id  0 | task 0 |       total time =    1113.90 ms /    26 tokens
+[38669] 0.01.357.591 I slot print_timing: id  0 | task 0 |    graphs reused =          9
+[38669] 0.01.357.592 I slot print_timing: id  0 | task 0 |   graph reallocs =          0    /     0        (same size) / (changed size)
+[38669] 0.01.357.620 I slot      release: id  0 | task 0 | stop processing: n_tokens = 25, truncated = 0
+[38669] 0.01.357.785 I slot       select: id  0 | task -1 | selected slot by LRU, n_tokens = 25, t_last = 4732472225
+[38669] 0.01.358.437 I slot launch_slot_: id  0 | task 3 | processing task, is_child = 0
+[38669] 0.01.358.464 W slot   operator(): id  0 | task 3 | need to evaluate at least 1 token for each active slot (n_past = 12, task.n_tokens() = 12)
+[38669] 0.01.358.465 W slot   operator(): id  0 | task 3 | n_past was set to 11
+[38669] 0.02.014.738 I slot print_timing: id  1 | task 2 | prompt eval time =     135.10 ms /    12 tokens (   11.26 ms per token,    88.83 tokens per second)
+[38669] 0.02.014.761 I slot print_timing: id  1 | task 2 |        eval time =     749.68 ms /    11 tokens (   74.97 ms per token,    13.34 tokens per second)
+[38669] 0.02.014.761 I slot print_timing: id  1 | task 2 |       total time =     884.78 ms /    23 tokens
+[38669] 0.02.014.763 I slot print_timing: id  1 | task 2 |    graphs reused =         16
+[38669] 0.02.014.763 I slot print_timing: id  1 | task 2 |   graph reallocs =          0    /     0        (same size) / (changed size)
+[38669] 0.02.015.254 I slot      release: id  1 | task 2 | stop processing: n_tokens = 23, truncated = 0
+[38669] 0.02.015.319 I slot       select: id  1 | task -1 | selected slot by LRU, n_tokens = 23, t_last = 4733129894
+[38669] 0.02.015.800 I slot launch_slot_: id  1 | task 5 | processing task, is_child = 0
+[38669] 0.02.015.830 E srv    send_error: task id = 5, error: request (902 tokens) exceeds the available context size (512 tokens), try increasing it
+[38669] 0.02.015.919 W srv          stop: cancel task, id_task = 5
+[38669] 0.02.016.142 I slot      release: id  1 | task 5 | stop processing: n_tokens = 23, truncated = 0
+[38669] 0.02.073.440 I slot print_timing: id  0 | task 3 | prompt eval time =     141.98 ms /     1 tokens (  141.98 ms per token,     7.04 tokens per second)
+[38669] 0.02.073.574 I slot print_timing: id  0 | task 3 |        eval time =     572.94 ms /    10 tokens (   63.66 ms per token,    15.71 tokens per second)
+[38669] 0.02.073.601 I slot print_timing: id  0 | task 3 |       total time =     714.92 ms /    11 tokens
+[38669] 0.02.073.621 I slot print_timing: id  0 | task 3 |    graphs reused =         16
+[38669] 0.02.073.640 I slot print_timing: id  0 | task 3 |   graph reallocs =          0    /     0        (same size) / (changed size)
+[38669] 0.02.073.940 I slot      release: id  0 | task 3 | stop processing: n_tokens = 21, truncated = 0
+[38669] 0.02.073.987 I slot       select: id  1 | task -1 | selected slot by LRU, n_tokens = 23, t_last = 4733130769
+[38669] 0.02.074.055 I slot launch_slot_: id  1 | task 6 | processing task, is_child = 0
+[34113] 0.02.843.854 I slot       select: id  2 | task -1 | selected slot by LRU, n_tokens = 0, t_last = -1
+[34113] 0.02.846.521 I slot launch_slot_: id  2 | task 3 | processing task, is_child = 0
+[34113] 0.02.846.562 I slot       select: id  3 | task -1 | selected slot by LRU, n_tokens = 0, t_last = -1
+[34113] 0.02.846.593 I slot launch_slot_: id  3 | task 4 | processing task, is_child = 0
+[38669] 0.03.031.649 I slot print_timing: id  1 | task 6 | prompt eval time =     147.40 ms /    14 tokens (   10.53 ms per token,    94.98 tokens per second)
+[38669] 0.03.031.860 I slot print_timing: id  1 | task 6 |        eval time =     809.99 ms /    13 tokens (   67.50 ms per token,    14.82 tokens per second)
+[38669] 0.03.031.884 I slot print_timing: id  1 | task 6 |       total time =     957.39 ms /    27 tokens
+[38669] 0.03.031.906 I slot print_timing: id  1 | task 6 |    graphs reused =         27
+[38669] 0.03.031.926 I slot print_timing: id  1 | task 6 |   graph reallocs =          0    /     0        (same size) / (changed size)
+[38669] 0.03.033.985 I slot      release: id  1 | task 6 | stop processing: n_tokens = 27, truncated = 0
+[34113] 0.09.181.976 W decode: failed to find a memory slot for batch of size 4
+[34113] 0.09.182.040 W srv        decode: failed to find free space in the KV cache, retrying with smaller batch size, off = 0, n_batch = 512, ret = 1
+[34113] 0.09.182.080 W decode: failed to find a memory slot for batch of size 4
+[34113] 0.09.182.090 W srv        decode: failed to find free space in the KV cache, retrying with smaller batch size, off = 0, n_batch = 256, ret = 1
+[34113] 0.09.182.115 W decode: failed to find a memory slot for batch of size 4
+[34113] 0.09.182.139 W srv        decode: failed to find free space in the KV cache, retrying with smaller batch size, off = 0, n_batch = 128, ret = 1
+[34113] 0.09.182.167 W decode: failed to find a memory slot for batch of size 4
+[34113] 0.09.182.190 W srv        decode: failed to find free space in the KV cache, retrying with smaller batch size, off = 0, n_batch = 64, ret = 1
+[34113] 0.09.182.218 W decode: failed to find a memory slot for batch of size 4
+[34113] 0.09.182.240 W srv        decode: failed to find free space in the KV cache, retrying with smaller batch size, off = 0, n_batch = 32, ret = 1
+[34113] 0.09.182.270 W decode: failed to find a memory slot for batch of size 4
+[34113] 0.09.182.291 W srv        decode: failed to find free space in the KV cache, retrying with smaller batch size, off = 0, n_batch = 16, ret = 1
+[34113] 0.09.182.320 W decode: failed to find a memory slot for batch of size 4
+[34113] 0.09.182.330 W srv        decode: failed to find free space in the KV cache, retrying with smaller batch size, off = 0, n_batch = 8, ret = 1
+[34113] 0.09.182.356 W decode: failed to find a memory slot for batch of size 4
+[34113] 0.09.182.378 W srv        decode: failed to find free space in the KV cache, retrying with smaller batch size, off = 0, n_batch = 4, ret = 1
+[34113] 0.09.182.431 W decode: failed to find a memory slot for batch of size 4
+[34113] 0.09.182.455 W srv        decode: failed to find free space in the KV cache, retrying with smaller batch size, off = 0, n_batch = 2, ret = 1
+[34113] 0.09.251.020 W decode: failed to find a memory slot for batch of size 2
+[34113] 0.09.251.051 W srv        decode: failed to find free space in the KV cache, retrying with smaller batch size, off = 2, n_batch = 512, ret = 1
+[34113] 0.09.251.080 W decode: failed to find a memory slot for batch of size 2
+[34113] 0.09.251.090 W srv        decode: failed to find free space in the KV cache, retrying with smaller batch size, off = 2, n_batch = 256, ret = 1
+[34113] 0.09.251.115 W decode: failed to find a memory slot for batch of size 2
+[34113] 0.09.251.125 W srv        decode: failed to find free space in the KV cache, retrying with smaller batch size, off = 2, n_batch = 128, ret = 1
+[34113] 0.09.251.149 W decode: failed to find a memory slot for batch of size 2
+[34113] 0.09.251.159 W srv        decode: failed to find free space in the KV cache, retrying with smaller batch size, off = 2, n_batch = 64, ret = 1
+[34113] 0.09.251.184 W decode: failed to find a memory slot for batch of size 2
+[34113] 0.09.251.193 W srv        decode: failed to find free space in the KV cache, retrying with smaller batch size, off = 2, n_batch = 32, ret = 1
+[34113] 0.09.251.218 W decode: failed to find a memory slot for batch of size 2
+[34113] 0.09.251.227 W srv        decode: failed to find free space in the KV cache, retrying with smaller batch size, off = 2, n_batch = 16, ret = 1
+[34113] 0.09.251.252 W decode: failed to find a memory slot for batch of size 2
+[34113] 0.09.251.260 W srv        decode: failed to find free space in the KV cache, retrying with smaller batch size, off = 2, n_batch = 8, ret = 1
+[34113] 0.09.251.285 W decode: failed to find a memory slot for batch of size 2
+[34113] 0.09.251.294 W srv        decode: failed to find free space in the KV cache, retrying with smaller batch size, off = 2, n_batch = 4, ret = 1
+[34113] 0.09.251.318 W decode: failed to find a memory slot for batch of size 2
+[34113] 0.09.251.327 W srv        decode: failed to find free space in the KV cache, retrying with smaller batch size, off = 2, n_batch = 2, ret = 1
+[34113] 0.09.251.352 W decode: failed to find a memory slot for batch of size 2
+[34113] 0.09.251.361 W srv        decode: failed to find free space in the KV cache, retrying with smaller batch size, off = 2, n_batch = 1, ret = 1
+[34113] 0.09.251.386 W decode: failed to find a memory slot for batch of size 1
+[34113] 0.09.251.405 W slot select_preem: id  3 | task 4 | KV cache is full, pausing the request to recompute it later, n_tokens = 255, n_slots_busy = 4
+[34113] 0.12.220.939 I slot print_timing: id  0 | task 0 | n_gen =    100, tg =  10.56 t/s, tg_3s =  10.66 t/s
+[34113] 0.12.221.060 I slot print_timing: id  1 | task 1 | n_gen =    100, tg =  10.56 t/s, tg_3s =  10.66 t/s
+[34113] 0.12.281.248 I slot print_timing: id  2 | task 3 | n_gen =    100, tg =  13.54 t/s, tg_3s =  13.67 t/s
+[34113] 0.14.699.749 W decode: failed to find a memory slot for batch of size 3
+[34113] 0.14.699.792 W srv        decode: failed to find free space in the KV cache, retrying with smaller batch size, off = 0, n_batch = 512, ret = 1
+[34113] 0.14.699.830 W decode: failed to find a memory slot for batch of size 3
+[34113] 0.14.699.919 W srv        decode: failed to find free space in the KV cache, retrying with smaller batch size, off = 0, n_batch = 256, ret = 1
+[34113] 0.14.699.955 W decode: failed to find a memory slot for batch of size 3
+[34113] 0.14.700.014 W srv        decode: failed to find free space in the KV cache, retrying with smaller batch size, off = 0, n_batch = 128, ret = 1
+[34113] 0.14.700.060 W decode: failed to find a memory slot for batch of size 3
+[34113] 0.14.700.104 W srv        decode: failed to find free space in the KV cache, retrying with smaller batch size, off = 0, n_batch = 64, ret = 1
+[34113] 0.14.700.142 W decode: failed to find a memory slot for batch of size 3
+[34113] 0.14.700.205 W srv        decode: failed to find free space in the KV cache, retrying with smaller batch size, off = 0, n_batch = 32, ret = 1
+[34113] 0.14.700.245 W decode: failed to find a memory slot for batch of size 3
+[34113] 0.14.700.276 W srv        decode: failed to find free space in the KV cache, retrying with smaller batch size, off = 0, n_batch = 16, ret = 1
+[34113] 0.14.700.319 W decode: failed to find a memory slot for batch of size 3
+[34113] 0.14.700.363 W srv        decode: failed to find free space in the KV cache, retrying with smaller batch size, off = 0, n_batch = 8, ret = 1
+[34113] 0.14.700.436 W decode: failed to find a memory slot for batch of size 3
+[34113] 0.14.700.512 W srv        decode: failed to find free space in the KV cache, retrying with smaller batch size, off = 0, n_batch = 4, ret = 1
+[34113] 0.14.700.558 W decode: failed to find a memory slot for batch of size 3
+[34113] 0.14.700.606 W srv        decode: failed to find free space in the KV cache, retrying with smaller batch size, off = 0, n_batch = 2, ret = 1
+[34113] 0.14.754.788 W decode: failed to find a memory slot for batch of size 1
+[34113] 0.14.754.893 W srv        decode: failed to find free space in the KV cache, retrying with smaller batch size, off = 2, n_batch = 512, ret = 1
+[34113] 0.14.754.933 W decode: failed to find a memory slot for batch of size 1
+[34113] 0.14.754.963 W srv        decode: failed to find free space in the KV cache, retrying with smaller batch size, off = 2, n_batch = 256, ret = 1
+[34113] 0.14.755.002 W decode: failed to find a memory slot for batch of size 1
+[34113] 0.14.755.040 W srv        decode: failed to find free space in the KV cache, retrying with smaller batch size, off = 2, n_batch = 128, ret = 1
+[34113] 0.14.755.081 W decode: failed to find a memory slot for batch of size 1
+[34113] 0.14.755.138 W srv        decode: failed to find free space in the KV cache, retrying with smaller batch size, off = 2, n_batch = 64, ret = 1
+[34113] 0.14.755.184 W decode: failed to find a memory slot for batch of size 1
+[34113] 0.14.755.233 W srv        decode: failed to find free space in the KV cache, retrying with smaller batch size, off = 2, n_batch = 32, ret = 1
+[34113] 0.14.755.276 W decode: failed to find a memory slot for batch of size 1
+[34113] 0.14.755.324 W srv        decode: failed to find free space in the KV cache, retrying with smaller batch size, off = 2, n_batch = 16, ret = 1
+[34113] 0.14.755.359 W decode: failed to find a memory slot for batch of size 1
+[34113] 0.14.755.427 W srv        decode: failed to find free space in the KV cache, retrying with smaller batch size, off = 2, n_batch = 8, ret = 1
+[34113] 0.14.755.486 W decode: failed to find a memory slot for batch of size 1
+[34113] 0.14.755.522 W srv        decode: failed to find free space in the KV cache, retrying with smaller batch size, off = 2, n_batch = 4, ret = 1
+[34113] 0.14.755.564 W decode: failed to find a memory slot for batch of size 1
+[34113] 0.14.755.612 W srv        decode: failed to find free space in the KV cache, retrying with smaller batch size, off = 2, n_batch = 2, ret = 1
+[34113] 0.14.755.656 W decode: failed to find a memory slot for batch of size 1
+[34113] 0.14.755.703 W srv        decode: failed to find free space in the KV cache, retrying with smaller batch size, off = 2, n_batch = 1, ret = 1
+[34113] 0.14.755.732 W decode: failed to find a memory slot for batch of size 1
+[34113] 0.14.755.773 W slot select_preem: id  2 | task 3 | KV cache is full, pausing the request to recompute it later, n_tokens = 340, n_slots_busy = 3
+[34113] 0.15.221.914 I slot print_timing: id  0 | task 0 | prompt eval time =    2323.93 ms /   202 tokens (   11.50 ms per token,    86.92 tokens per second)
+[34113] 0.15.221.995 I slot print_timing: id  0 | task 0 |        eval time =   12378.27 ms /   150 tokens (   83.08 ms per token,    12.04 tokens per second)
+[34113] 0.15.221.997 I slot print_timing: id  0 | task 0 |       total time =   14702.19 ms /   352 tokens
+[34113] 0.15.222.003 I slot print_timing: id  0 | task 0 |    graphs reused =        145
+[34113] 0.15.222.003 I slot print_timing: id  0 | task 0 |   graph reallocs =          0    /     0        (same size) / (changed size)
+[34113] 0.15.222.058 I slot      release: id  0 | task 0 | stop processing: n_tokens = 351, truncated = 0
+[34113] 0.15.222.186 I slot print_timing: id  1 | task 1 | prompt eval time =    2324.05 ms /   202 tokens (   11.51 ms per token,    86.92 tokens per second)
+[34113] 0.15.222.188 I slot print_timing: id  1 | task 1 |        eval time =   12378.37 ms /   150 tokens (   83.08 ms per token,    12.04 tokens per second)
+[34113] 0.15.222.188 I slot print_timing: id  1 | task 1 |       total time =   14702.42 ms /   352 tokens
+[34113] 0.15.222.189 I slot print_timing: id  1 | task 1 |    graphs reused =        145
+[34113] 0.15.222.189 I slot print_timing: id  1 | task 1 |   graph reallocs =          0    /     0        (same size) / (changed size)
+[34113] 0.15.222.198 I slot      release: id  1 | task 1 | stop processing: n_tokens = 351, truncated = 0
+[34113] 0.15.223.447 W decode: failed to find a memory slot for batch of size 595
+[34113] 0.15.223.534 W srv  try_clear_id: purging slot 0 with 351 tokens
+[34113] 0.15.223.597 W srv        decode: failed to find free space in the KV cache, retrying with smaller batch size, off = 0, n_batch = 1024, ret = 1
+[34113] 0.17.664.123 I slot   operator(): id  2 | task 3 | recomputed 340 tokens, resuming the request
+[34113] 0.17.664.182 I slot   operator(): id  3 | task 4 | recomputed 255 tokens, resuming the request
+[34113] 0.17.717.550 I slot print_timing: id  2 | task 3 | n_gen =    140, tg =  10.90 t/s, tg_3s =   7.36 t/s
+[34113] 0.18.263.326 I slot print_timing: id  2 | task 3 | prompt eval time =    2121.46 ms /   202 tokens (   10.50 ms per token,    95.22 tokens per second)
+[34113] 0.18.263.344 I slot print_timing: id  2 | task 3 |        eval time =   13295.18 ms /   150 tokens (   89.23 ms per token,    11.21 tokens per second)
+[34113] 0.18.263.345 I slot print_timing: id  2 | task 3 |       total time =   15416.65 ms /   352 tokens
+[34113] 0.18.263.346 I slot print_timing: id  2 | task 3 |    graphs reused =        155
+[34113] 0.18.263.347 I slot print_timing: id  2 | task 3 |   graph reallocs =          0    /     0        (same size) / (changed size)
+[34113] 0.18.263.389 I slot      release: id  2 | task 3 | stop processing: n_tokens = 351, truncated = 0
+[34113] 0.19.770.690 I slot print_timing: id  3 | task 4 | n_gen =    100, tg =   6.69 t/s, tg_3s =   6.76 t/s
+[34113] 0.20.614.629 W decode: failed to find a memory slot for batch of size 1
+[34113] 0.20.614.680 W srv  try_clear_id: purging slot 1 with 351 tokens
+[34113] 0.20.614.767 W srv        decode: failed to find free space in the KV cache, retrying with smaller batch size, off = 0, n_batch = 1024, ret = 1
+[34113] 0.21.864.590 I slot print_timing: id  3 | task 4 | prompt eval time =    2121.58 ms /   202 tokens (   10.50 ms per token,    95.21 tokens per second)
+[34113] 0.21.864.611 I slot print_timing: id  3 | task 4 |        eval time =   16896.29 ms /   150 tokens (  113.40 ms per token,     8.82 tokens per second)
+[34113] 0.21.864.612 I slot print_timing: id  3 | task 4 |       total time =   19017.87 ms /   352 tokens
+[34113] 0.21.864.613 I slot print_timing: id  3 | task 4 |    graphs reused =        239
+[34113] 0.21.864.614 I slot print_timing: id  3 | task 4 |   graph reallocs =          0    /     0        (same size) / (changed size)
+[34113] 0.21.864.641 I slot      release: id  3 | task 4 | stop processing: n_tokens = 351, truncated = 0

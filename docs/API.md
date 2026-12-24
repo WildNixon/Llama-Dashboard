@@ -35,7 +35,7 @@ llama-dash import [--dir DIR]     # profiles.json to projects/*.toml, see below
 
 `GET /`, `/api/state`, `/api/profiles`, `/api/profile/ready[?name=]`, `/api/calls[?n=]`, `/api/ping`. `POST /api/server/start`, `/api/server/stop`, `/api/models/load`, `/unload`, `/unload-all`, `/settings`, `/rescan`, `/api/profile/apply`, `/api/watched/stop`. Fields may be added, never removed or renamed. `/api/ping` still answers `{"ok": true, "app": "llama-dashboard"}`, plus `version`.
 
-`GET /` is the new page. `GET /classic` is the old `index.html`, unchanged.
+`GET /` is the new page, with its files served from the program under `Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; connect-src 'self'`. `GET /classic` is the old `index.html`, unchanged.
 
 Differences on purpose:
 
@@ -43,7 +43,7 @@ Differences on purpose:
 2. `stats.tps_avg` is the last finished call's speed.
 3. A failed reading keeps the last values and sets `activity: "not_answering"`.
 4. `/api/profile/apply` also runs a short test generation on each model. No output, or slower than `min_tps`, is "not ready". Readiness itself never generates; it reports the last test.
-5. A profile name may be written `project/profile`. A bare name works when only one project has it; otherwise the error lists the choices.
+5. A profile name may be written `project/profile`. A bare name works when only one project has it; otherwise the error lists the choices. This holds for every path that takes a profile, `/api/profile/ready?name=` too.
 
 ## Calls
 
@@ -96,7 +96,7 @@ One holder at a time.
 | `POST /api/lease/renew` | `{id}` | `{ok, lease}`; `ok: false` when it is over |
 | `POST /api/lease/release` | `{id}` | `{ok}`. Ends the run. Models stay loaded until someone needs the card |
 | `POST /api/lease/allow` | `{id}` | the user's Allow, for this one lease |
-| `POST /api/lease/deny` | `{id}` | `refused` |
+| `POST /api/lease/deny` | `{id}` | `refused`. Works on any lease that is still waiting: `queued` or `needs_allow` |
 
 - States: `queued → needs_allow → preparing → active → released | expired | failed`, or `refused`. `needs_allow` is skipped when the project has `allow_unattended = true`.
 - Expiry: no renew and no call by the holder for `ttl_s`. A call in progress keeps it alive.
@@ -110,7 +110,7 @@ One holder at a time.
 
 ## Runs
 
-A lease or an applied profile opens a run; its end closes it. `GET /api/runs?project=&n=`, `GET /api/runs/{id}` → `{ok, run}`, `GET /api/runs/{id}/report` → a self-contained HTML page, also written to `logs/runs/` when the run ends. `GET /api/runs/compare?a=&b=` → `Compare`. The old JSON run record is still written by `profile/apply`.
+A lease or an applied profile opens a run; its end closes it. `GET /api/runs?project=&n=` → `{ok, runs: [Run]}`, newest first, `GET /api/runs/{id}` → `{ok, run}`, `GET /api/runs/{id}/report` → a self-contained HTML page, also written to `logs/runs/` when the run ends. `GET /api/runs/compare?a=&b=` → `Compare`. The old JSON run record is still written by `profile/apply`.
 
 A run left open by a crash of the dashboard is continued if the server and lease are still there, otherwise closed as `abandoned`.
 
