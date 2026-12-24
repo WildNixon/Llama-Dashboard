@@ -1,1 +1,6 @@
 start_llama_dash.bat text eol=crlf
+
+# For the language bar on GitHub: tools that build and check the program, not the program itself.
+.claude/** linguist-vendored
+scripts/foundry/** linguist-vendored
+gym/** linguist-vendored
