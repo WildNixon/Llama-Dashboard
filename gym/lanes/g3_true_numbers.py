@@ -19,7 +19,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dash_rig as R  # noqa: E402
 from dash_rig import Miss, sse, together, wait, words  # noqa: E402
 
-LANE, TITLE, GRADER_VERSION = "G3", "True numbers: every call once, honest states, nothing lost", "g3-v1"
+LANE, TITLE, GRADER_VERSION = "G3", "True numbers: every call once, honest states, nothing lost", "g3-v2"
 CTX = 1024  # alpha: one slot; beta: four slots of the same size
 INI = {"alpha": ["c = %d" % CTX, "parallel = 1"], "beta": ["c = %d" % (4 * CTX), "parallel = 4"]}
 
@@ -98,8 +98,7 @@ def compare(rows, want):
             bad.append("%s task %s (%s): expected 1 row, saw %d" % (k[0], k[1], t["kind"], len(rs)))
             continue
         r = rs[0]
-        # A refused prompt did no work: 0 new tokens. The prompt's own length is let through (see GRADER-QUESTIONS).
-        got = (r["prompt_tokens"] if t["kind"] != "refused" else 0, r["reused_tokens"], r["out_tokens"])
+        got = (r["prompt_tokens"], r["reused_tokens"], r["out_tokens"])  # a refused prompt did no work: 0, 0, 0
         if got != (t["new"], t["reused"], t["out"]):
             bad.append("%s task %s (%s): expected new, reused, out = %s, saw %s" % (k[0], k[1], t["kind"], (t["new"], t["reused"], t["out"]), got))
         if r["status"] not in t["status"]:
@@ -157,7 +156,7 @@ def counts(build):
                 run.need("the fake refuses it", "eq", 400, g.status)
                 r = wait(lambda: next((r for r in w.calls("n=20") if r["model"] == "alpha" and r["task"] == g.task), None), 6, "the refused call has a row")
                 run.check("seconds from the refusal to its row", "le", 2.0, time.time() - g.t1)
-                run.check("status and output", "eq", ["rejected", 0, 0], [r["status"], r["out_tokens"], r["reused_tokens"]])
+                run.check("status, new, output and reused tokens", "eq", ["rejected", 0, 0, 0], [r["status"], r["prompt_tokens"], r["out_tokens"], r["reused_tokens"]])
                 run.check("the reason has the server's own text", "hasi", "exceeds the available context size", r["reason"])
                 time.sleep(0.35)
             w.set_fake(no_output=["beta"])

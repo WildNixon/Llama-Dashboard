@@ -17,11 +17,11 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dash_rig as R  # noqa: E402
 from dash_rig import Miss, call, together, wait, words  # noqa: E402
 
-LANE, TITLE, GRADER_VERSION = "G1", "Foundations: tests without a card, a faithful fake server, a Windows build", "g1-v2"
+LANE, TITLE, GRADER_VERSION = "G1", "Foundations: tests without a card, a faithful fake server, a Windows build", "g1-v3"
 
 # What a finished or refused request writes, as text to find it by. The shape of the rest is compared with the real log.
 ANCHORS = {"prompt time": r"prompt eval time", "output time": r"(?<!prompt )eval time", "total time": r"total time",
-           "release": r"release: ", "refusal": r"exceeds the available context", "launch": r"launch_slot_"}
+           "release": r"release: ", "refusal": r"exceeds the available context", "launch": r"launch_slot_", "draft": r"draft acceptance"}
 PLANTED = """[50001] slot launch_slot_: id  0 | task 0 | processing task, is_child = 0
 [50001] prompt eval time =      12.34 ms /    10 tokens (    1.23 ms per token,   810.37 tokens per second)
 [50001]        eval time =     100.00 ms /    16 tokens (    6.25 ms per token,   160.00 tokens per second)
@@ -113,10 +113,9 @@ def fake_scenario(build):
                 x = last(w, g.task)
                 run.check("%s: words in the answer" % name, "eq", out, len(g.text.split()))
                 run.check("%s: ledger reused, out" % name, "eq", [reused, out], [x["reused"], x["out"]])
-                run.check("%s: ledger prompt is the prompt's words, all or only the new ones" % name, "in", [n, n - reused], x["prompt"])
+                run.check("%s: ledger prompt is the new tokens" % name, "eq", n - reused, x["prompt"])
                 run.check("%s: ledger times lie inside the request" % name, "eq", True, g.t0 - 0.5 <= x["started"] <= x["ended"] <= g.t1 + 0.5)
             run.control("repeat-counted-as-new-" + b, "eq", [0, 16], [last(w, a2.task)["reused"], last(w, a2.task)["out"]], [29, 16])
-            run.note("%s: the ledger's prompt counts %s" % (b, "every token" if last(w, a2.task)["prompt"] == 30 else "new tokens only"))
             tot = call("GET", w.router + "/metrics?model=alpha&autoload=false").text
             m = re.search(r"tokens_predicted_total\s+([\d.e+]+)", tot)
             run.check("tokens_predicted_total in /metrics", "eq", float(sum(x[4] for x in plan)), float(m.group(1)) if m else None)
@@ -181,6 +180,9 @@ def fake_scenario(build):
             for f in files:
                 with open(f, encoding="utf-8", errors="replace") as fh:
                     text += fh.read() + "\n"
+            w.set_fake(draft_accept=0.5)
+            w.gen("alpha", words("drafts" + b, 9), 30)
+            w.set_fake(draft_accept=0)
             real, mine = shapes(text), shapes(w.log_text())
             run.check("kinds of request line in the real sample", "ge", 4, sum(bool(v) for v in real.values()))
             for k in ANCHORS:

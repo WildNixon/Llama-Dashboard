@@ -122,7 +122,7 @@
  ],
  "contract": {
   "path": "gym/contracts/G8-artifacts.md",
-  "sha256": "31a830402a5d852e8ad26661e621da05ad4ab2a1f97ba5b22ed20e58d7c129e9"
+  "sha256": "87ea7b87750e4a9e2dd40d60558de44dc75ebffb92bc2049bd1c970dab3dfec0"
  },
  "constants_pinned_in_code": [
   "attention within 0.002, entropy within 0.01 bit, lens within 0.005"
@@ -136,6 +136,15 @@
    "at": "2026-12-24T04:17:32+00:00",
    "by": "independent grader session",
    "before_data": "gym/series/G8.json held no point: no counted data existed"
+  },
+  {
+   "id": "A2",
+   "at": "2026-12-24T04:32:19+00:00",
+   "by": "independent grader session",
+   "before_data": "gym/series/G8.json held no point: no counted data existed",
+   "reason": "the contract's amendment 2: how the lab is built",
+   "what": "contract pinned again; a refused call's prompt_tokens must be 0; grader g8-v3. No bar moved",
+   "contract_sha256_before": "31a830402a5d852e8ad26661e621da05ad4ab2a1f97ba5b22ed20e58d7c129e9"
   }
  ]
 }

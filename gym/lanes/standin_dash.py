@@ -762,7 +762,7 @@ class Dash:
                 c = {"id": len(self.calls) + 1, "time": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(ts)), "ts": ts, "model": r["model"], "profile": run and run["profile"], "prompt_tokens": pt, "prompt_s": ps,
                      "out_tokens": r["out"], "gen_s": gs, "total_s": gs, "gen_tps": round(r["out"] / gs, 1) if r["out"] else None, "project": g.get("project") or (run and run["project"]), "run_id": run and run["id"],
                      "engine": self.engine, "task": r["task"], "status": r["status"], "reason": {"rejected": "Too long: the request exceeds the available context size", "error": "HTTP 500 no output"}.get(r["status"]),
-                     "reused_tokens": r["reused"], "n_ctx": self.ctx_of(r["model"]), "ttft_ms": g.get("ttft") or (ps * 1e3 if r["status"] != "rejected" else None), "ttft_exact": bool(g.get("ttft")), "draft_tokens": None, "draft_accepted": None,
+                     "reused_tokens": r["reused"], "n_ctx": self.ctx_of(r["model"]), "ttft_ms": g.get("ttft") or (ps * 1e3 if r["status"] != "rejected" else None), "ttft_exact": bool(g.get("ttft")), "draft_tokens": r["draft"] or (0 if "draft_zero" in BUGS else None), "draft_accepted": r["draft_accepted"] or (0 if "draft_zero" in BUGS else None),
                      "source": "gateway" if g else "log", "caught_up": late}
                 self.seen = i + 1
                 if "merge_calls" in BUGS and self.calls and self.calls[-1]["model"] == c["model"] and c["ts"] - self.calls[-1]["ts"] < 0.03:
@@ -1150,7 +1150,11 @@ def serve(D):
                 return
             if p == "/":
                 import standin_page
-                return self.send(200, standin_page.page(BUGS).encode(), ctype="text/html; charset=utf-8")
+                csp = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; connect-src 'self'"
+                return self.send(200, standin_page.page(BUGS)[0].encode(), ctype="text/html; charset=utf-8", extra={"Content-Security-Policy": csp})
+            if p in ("/page.js", "/page.css"):
+                import standin_page
+                return self.send(200, standin_page.page(BUGS)[1 if p.endswith("js") else 2].encode(), ctype="text/javascript" if p.endswith("js") else "text/css")
             if p == "/classic":
                 with open(os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "index.html"), "rb") as fh:
                     return self.send(200, fh.read(), ctype="text/html; charset=utf-8")

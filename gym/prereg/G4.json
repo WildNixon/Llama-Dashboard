@@ -92,7 +92,7 @@
   {
    "id": "G4-DENY",
    "req": "PROJ-03",
-   "what": "Deny gives refused",
+   "what": "Deny gives refused, on a waiting and on a queued lease",
    "p": "P0"
   },
   {
@@ -167,5 +167,14 @@
   "RACE: 15 clients x 2 leases, 5 projects",
   "lease answer within 2.0 s"
  ],
- "amendments": []
+ "amendments": [
+  {
+   "id": "A1",
+   "at": "2026-12-24T04:32:19+00:00",
+   "by": "independent grader session",
+   "before_data": "gym/series/G4.json held no point: no counted data existed",
+   "reason": "docs/API.md: deny also works on a queued lease; /api/profile/ready lists the choices for a bare name in two projects",
+   "what": "both are checked in G4-DENY and G4-NAMES; grader g4-v2. No bar moved"
+  }
+ ]
 }
