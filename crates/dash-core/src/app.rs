@@ -243,11 +243,13 @@ impl App {
 
     /// Reads what an action may have changed, then sends it out. Bounded, so a hung server cannot hold up the answer.
     pub async fn refresh(&self) {
-        let _ = tokio::time::timeout(Duration::from_millis(2500), async {
-            self.process_pass().await;
-            self.models_pass().await;
-        })
-        .await;
+        let app = self.arc();
+        // On a task of its own: a pass that has seen a crash must also see to what follows from it.
+        let look = tokio::spawn(async move {
+            app.process_pass().await;
+            app.models_pass().await;
+        });
+        let _ = tokio::time::timeout(Duration::from_millis(2500), look).await;
         self.publish();
     }
 
