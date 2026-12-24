@@ -1,1 +1,22 @@
 //! Supervisor, projects, leases, readers. See docs/API.md.
+pub mod app;
+pub mod bench;
+pub mod config;
+mod db;
+pub mod gateway;
+pub mod holding;
+pub mod leases;
+mod live;
+mod logs;
+pub mod projects;
+mod readers;
+mod recovery;
+mod runs;
+mod server;
+pub mod settings;
+mod setup;
+pub mod supervisor;
+pub mod tools;
+pub mod util;
+
+pub use app::{App, Fail, No, Options};

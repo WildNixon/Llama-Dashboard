@@ -1,0 +1,255 @@
+//! The router's model list, and each loaded model's slots and counters.
+use crate::{app::App, live::Reading, util};
+use dash_engine::client::{Client, RouterModel};
+use dash_types::{Model, Phase};
+use std::{sync::Arc, time::Duration};
+
+/// Past this a server counts as not answering, though we go on waiting for its answer.
+const PATIENCE: Duration = Duration::from_millis(1500);
+/// b9524 answers `/slots` only between batches. Waiting is better than asking again: each question joins its queue.
+const LONGEST: Duration = Duration::from_secs(10);
+
+struct Busy(Arc<App>, String);
+
+impl Busy {
+    fn take(app: &App, key: &str) -> Option<Self> {
+        crate::app::lock(&app.being_read).insert(key.into()).then(|| Self(app.arc(), key.into()))
+    }
+}
+
+impl Drop for Busy {
+    fn drop(&mut self) {
+        crate::app::lock(&self.0.being_read).remove(&self.1);
+    }
+}
+
+fn entry(m: &RouterModel) -> Option<Model> {
+    let path = m.path.clone()?;
+    let size = std::fs::metadata(&path).ok().map(|f| f.len());
+    Some(Model {
+        id: m.id.clone(),
+        path,
+        size,
+        status: if m.failed { "failed".into() } else { m.status.clone() },
+        exit_code: m.exit_code,
+        missing: size.is_none(),
+        ctx: m.ctx_per_slot,
+        slots_conf: m.slots,
+        vision: m.vision,
+        port: m.port.filter(|p| *p > 0),
+        load_progress: m.load_progress,
+        ..Model::default()
+    })
+}
+
+impl App {
+    pub(crate) async fn models_pass(&self) {
+        let _one_at_a_time = self.models_gate.lock().await;
+        let defaults = self.ini().map(|i| i.defaults()).unwrap_or_default();
+        let (phase, pid) = {
+            let mut l = self.live();
+            l.defaults = defaults;
+            (l.phase, l.pid)
+        };
+        if phase == Phase::Running {
+            let list = tokio::time::timeout(Duration::from_secs(2), self.router.models()).await;
+            if self.live().pid != pid {
+                return;
+            }
+            match list {
+                Ok(Ok(raw)) => self.take_models(raw, pid).await,
+                // The last values stay, marked as not answering.
+                _ => {
+                    let mut l = self.live();
+                    l.responsive = false;
+                    let now = util::now();
+                    let loaded: Vec<String> =
+                        l.models.iter().filter(|m| m.status == "loaded").map(|m| m.id.clone()).collect();
+                    for id in loaded {
+                        l.readings.entry(id).or_default().failed(now);
+                    }
+                    if l.models.is_empty() {
+                        drop(l);
+                        self.list_from_ini();
+                    }
+                }
+            }
+        } else {
+            self.list_from_ini();
+        }
+        let mut l = self.live();
+        l.read_at = util::now();
+        l.ready = true;
+    }
+
+    /// Not running: what models.ini would offer.
+    fn list_from_ini(&self) {
+        let Ok(ini) = self.ini() else { return };
+        let died = self.live().died_loading.clone();
+        let models = ini
+            .models()
+            .into_iter()
+            .map(|m| {
+                let size = std::fs::metadata(&m.path).ok().map(|f| f.len());
+                Model {
+                    status: if died.contains(&m.id) { "failed".into() } else { "unloaded".into() },
+                    id: m.id,
+                    path: m.path,
+                    size,
+                    missing: size.is_none(),
+                    ctx: m.settings.ctx,
+                    slots_conf: m.settings.slots,
+                    vision: m.mmproj.is_some(),
+                    ..Model::default()
+                }
+            })
+            .collect();
+        self.live().models = models;
+    }
+
+    async fn take_models(&self, raw: Vec<RouterModel>, pid: Option<u32>) {
+        let now = util::now();
+        let mut models: Vec<Model> = raw.iter().filter_map(entry).collect();
+        self.reap_dead_loaders(&mut models, now).await;
+        let need_build = self.live().build.is_none();
+        let build = if need_build { self.build_name().await } else { None };
+        let reads: Vec<_> = {
+            let mut l = self.live();
+            if l.pid != pid || l.phase != Phase::Running {
+                return;
+            }
+            l.responsive = true;
+            if build.is_some() {
+                l.build = build;
+            }
+            for m in &mut models {
+                let Some(until) = l.unloading.get(&m.id).copied() else { continue };
+                if ["loaded", "loading"].contains(&m.status.as_str()) && now < until {
+                    m.status = "unloading".into();
+                } else {
+                    l.unloading.remove(&m.id);
+                }
+            }
+            l.args = raw.into_iter().map(|m| (m.id, m.args)).collect();
+            let ports: Vec<_> = models.iter().filter(|m| m.status == "loaded").map(|m| (m.id.clone(), m.port)).collect();
+            // A reload gives a model a new port, and old figures would be wrong for it.
+            l.readings.retain(|k, r| {
+                k.starts_with(crate::live::WATCH_KEY) || ports.iter().any(|(id, p)| id == k && *p == r.port)
+            });
+            ports.into_iter().map(|(id, port)| (l.readings.contains_key(&id), id, port)).collect()
+        };
+        let mut first = vec![];
+        for (seen, id, port) in reads {
+            let app = self.arc();
+            let task = tokio::spawn(async move {
+                app.read_server(&id.clone(), Client::new(app.cfg.router_url()), Some(id), port).await;
+            });
+            if !seen {
+                first.push(task);
+            }
+        }
+        // A model is shown as loaded together with its first figures, when it gives them soon.
+        if !first.is_empty() {
+            let all = futures_util::future::join_all(first);
+            let _ = tokio::time::timeout(Duration::from_millis(900), all).await;
+        }
+        let mut l = self.live();
+        if l.pid == pid && l.phase == Phase::Running {
+            l.models = models;
+        }
+    }
+
+    async fn build_name(&self) -> Option<String> {
+        let props = tokio::time::timeout(Duration::from_secs(1), self.router.props(None)).await.ok()?.ok()?;
+        props.get("build_info")?.as_str().map(str::to_string)
+    }
+
+    /// b9524 can leave a model on `loading` for ever after its process died. A loading model whose own port stays
+    /// closed for 3 s has no process behind it: clear it with an unload and show it as failed.
+    async fn reap_dead_loaders(&self, models: &mut [Model], now: f64) {
+        for m in models {
+            if m.status != "loading" {
+                let mut l = self.live();
+                l.closed_since.retain(|k, _| k.0 != m.id);
+                if m.status == "unloaded" && l.died_loading.contains(&m.id) {
+                    m.status = "failed".into();
+                }
+                continue;
+            }
+            let Some(port) = m.port else { continue };
+            let key = (m.id.clone(), port);
+            if util::port_open(&self.cfg.host, port, Duration::from_millis(200)).await {
+                self.live().closed_since.remove(&key);
+                continue;
+            }
+            let first = *self.live().closed_since.entry(key).or_insert(now);
+            if now - first >= 3.0 {
+                let _ = tokio::time::timeout(Duration::from_secs(5), self.router.unload(&m.id)).await;
+                self.live().died_loading.insert(m.id.clone());
+                m.status = "failed".into();
+                self.log(&format!("model {} died while loading; cleared", m.id));
+            }
+        }
+    }
+
+    /// Slots and counters of one server or one model behind the router.
+    pub(crate) async fn read_server(&self, key: &str, client: Client, model: Option<String>, port: Option<u16>) {
+        let Some(_busy) = Busy::take(self, key) else { return };
+        let model = model.as_deref();
+        let slots = async {
+            let read = client.slots(model, LONGEST);
+            tokio::pin!(read);
+            let answer = match tokio::time::timeout(PATIENCE, &mut read).await {
+                Ok(a) => a,
+                Err(_) => {
+                    self.reading(key, port, |r| r.failed(util::now()));
+                    self.publish();
+                    read.await
+                }
+            };
+            let Ok(raw) = answer else {
+                self.reading(key, port, |r| r.failed(util::now()));
+                return;
+            };
+            // Work the first speed out before showing it, instead of showing 0 until the next reading.
+            let mut next = self.reading_of(key, port);
+            if !next.slots(&raw, util::now()) {
+                self.reading(key, port, |r| _ = r.slots(&raw, util::now()));
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            if let Ok(again) = client.slots(model, PATIENCE).await {
+                next.slots(&again, util::now());
+            }
+            self.reading(key, port, move |r| {
+                let counters = r.counters.clone();
+                *r = next;
+                if let Some(m) = counters {
+                    r.metrics(m);
+                }
+            });
+        };
+        let metrics = async {
+            if let Ok(m) = client.metrics(model, LONGEST).await {
+                self.counters(key, port, &m);
+                self.reading(key, port, |r| r.metrics(m));
+            }
+        };
+        tokio::join!(slots, metrics);
+    }
+
+    fn reading_of(&self, key: &str, port: Option<u16>) -> Reading {
+        let l = self.live();
+        l.readings.get(key).filter(|r| r.port == port).cloned().unwrap_or_default()
+    }
+
+    fn reading(&self, key: &str, port: Option<u16>, change: impl FnOnce(&mut Reading)) {
+        let mut l = self.live();
+        let r = l.readings.entry(key.into()).or_default();
+        if r.port != port {
+            *r = Reading::default();
+        }
+        change(r);
+        r.port = port;
+    }
+}

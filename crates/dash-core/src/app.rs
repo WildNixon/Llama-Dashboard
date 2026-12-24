@@ -1,0 +1,398 @@
+//! The program's one shared object: what it owns, how it starts and how state goes out.
+use crate::{
+    config::Config,
+    db::Db,
+    leases::Book,
+    live::{Active, Live, WATCH_KEY},
+    logs::LogReader,
+    projects::Registry,
+    supervisor::{Cut, Supervisor},
+    util,
+};
+use dash_engine::{client::Client, ini::Ini};
+use dash_platform::Platform;
+use dash_types::*;
+use std::{
+    future::Future,
+    path::{Path, PathBuf},
+    sync::{
+        Arc, Mutex, MutexGuard, Weak,
+        atomic::{AtomicBool, AtomicUsize},
+    },
+    time::Duration,
+};
+use tokio::sync::watch;
+use tokio_util::sync::CancellationToken;
+
+pub struct Options {
+    pub dir: PathBuf,
+    /// Seconds to wait before each restart after a crash. Its length is the number of tries.
+    pub restart_waits_s: Vec<f64>,
+}
+
+impl Options {
+    pub fn new(dir: impl Into<PathBuf>) -> Self {
+        Self { dir: dir.into(), restart_waits_s: vec![2.0, 10.0, 30.0] }
+    }
+}
+
+/// Why an action did not succeed, in words for the user, with the end of the server's log when that helps.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Fail {
+    pub error: String,
+    pub log: Vec<String>,
+    /// Stop, or the asker, cut it short.
+    pub cancelled: bool,
+}
+
+impl<S: Into<String>> From<S> for Fail {
+    fn from(s: S) -> Self {
+        Self { error: s.into(), ..Self::default() }
+    }
+}
+
+pub type Act<T = ()> = Result<T, Fail>;
+
+/// Why a request was not carried out.
+#[derive(Debug, Clone, PartialEq)]
+pub enum No {
+    /// The same request with `confirm` will go ahead.
+    Confirm(String),
+    NotFound(String),
+    Fail(Fail),
+}
+
+impl<T: Into<Fail>> From<T> for No {
+    fn from(f: T) -> Self {
+        Self::Fail(f.into())
+    }
+}
+
+pub struct App {
+    pub cfg: Config,
+    pub dir: PathBuf,
+    pub logs: PathBuf,
+    pub sys: Arc<dyn Platform>,
+    pub router: Client,
+    pub projects: Registry,
+    pub db: Db,
+    pub booted: f64,
+    pub(crate) options: Options,
+    pub(crate) sup: Supervisor,
+    pub(crate) live: Mutex<Live>,
+    pub(crate) book: Mutex<Book>,
+    /// Withdraws the setup of the lease with this id.
+    pub(crate) lease_token: Mutex<(String, CancellationToken)>,
+    pub(crate) bench_token: Mutex<CancellationToken>,
+    pub(crate) log_reader: tokio::sync::Mutex<LogReader>,
+    /// Servers whose slots are being read right now, so a slow one is not asked twice.
+    pub(crate) being_read: Mutex<std::collections::HashSet<String>>,
+    pub(crate) models_gate: tokio::sync::Mutex<()>,
+    pub(crate) process_gate: tokio::sync::Mutex<()>,
+    pub(crate) gateway: crate::gateway::Gateway,
+    pub(crate) awake: AtomicBool,
+    pub(crate) in_gateway: AtomicUsize,
+    publishing: Mutex<()>,
+    tx: watch::Sender<Arc<State>>,
+    pub(crate) me: Weak<App>,
+}
+
+pub(crate) fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+impl App {
+    /// Reads the files, finds a running server, catches up on the log and starts the readers.
+    /// The config is passed in because the caller needed its port first.
+    pub async fn boot(options: Options, cfg: Config, problems: Vec<String>, sys: Arc<dyn Platform>) -> anyhow::Result<Arc<Self>> {
+        let dir = options.dir.clone();
+        let logs = dir.join("logs");
+        std::fs::create_dir_all(&logs)?;
+        let db = Db::open(&dir.join("dash.db"))?;
+        let app = Arc::new_cyclic(|me: &Weak<App>| {
+            let unwinder = me.clone();
+            Self {
+                router: Client::new(cfg.router_url()),
+                projects: Registry::new(&dir),
+                sup: Supervisor::start(move || {
+                    let app = unwinder.upgrade();
+                    async move {
+                        if let Some(app) = app {
+                            app.unwind().await;
+                        }
+                    }
+                }),
+                log_reader: tokio::sync::Mutex::new(LogReader::new(logs.join("llama-server.log"))),
+                cfg,
+                dir,
+                logs,
+                sys,
+                db,
+                booted: util::now(),
+                options,
+                live: Mutex::default(),
+                book: Mutex::default(),
+                lease_token: Mutex::default(),
+                bench_token: Mutex::default(),
+                being_read: Mutex::default(),
+                models_gate: Default::default(),
+                process_gate: Default::default(),
+                gateway: Default::default(),
+                awake: AtomicBool::new(false),
+                in_gateway: AtomicUsize::new(0),
+                publishing: Mutex::default(),
+                tx: watch::channel(Arc::new(State { ok: true, ..State::default() })).0,
+                me: me.clone(),
+            }
+        });
+        app.trim_own_log();
+        for p in problems {
+            app.log(&p);
+            app.live().notice(&p.clone(), p);
+        }
+        if let Err(e) = app.ensure_models_ini() {
+            app.log(&format!("could not create models.ini: {e}"));
+        }
+        app.import_old_calls().await;
+        app.adopt_at_boot().await;
+        app.restore_runs().await;
+        app.open_log().await;
+        app.restore_leases().await;
+        app.hardware_pass().await;
+        app.watched_pass().await;
+        app.refresh().await;
+        app.restore_after_bench().await;
+        app.start_readers();
+        Ok(app)
+    }
+
+    /// For the pieces that spawn work which outlives the call.
+    pub(crate) fn arc(&self) -> Arc<App> {
+        self.me.upgrade().expect("the app is alive while its methods run")
+    }
+
+    pub(crate) fn live(&self) -> MutexGuard<'_, Live> {
+        lock(&self.live)
+    }
+
+    pub(crate) fn book(&self) -> MutexGuard<'_, Book> {
+        lock(&self.book)
+    }
+
+    /// Runs a blocking call on the operating system away from the async threads.
+    pub(crate) async fn os<T: Send + 'static>(&self, f: impl FnOnce(&dyn Platform) -> T + Send + 'static) -> Option<T> {
+        let sys = self.sys.clone();
+        tokio::task::spawn_blocking(move || f(&*sys)).await.ok()
+    }
+
+    pub fn state(&self) -> Arc<State> {
+        self.tx.borrow().clone()
+    }
+
+    pub fn subscribe(&self) -> watch::Receiver<Arc<State>> {
+        self.tx.subscribe()
+    }
+
+    /// Sends out the state as it is now.
+    pub fn publish(&self) {
+        // Held across building and sending, so an older state never follows a newer one.
+        let _turn = lock(&self.publishing);
+        let projects = self.projects.load();
+        let lease = self.book().view();
+        let state = self.live().state(&self.cfg, &projects, lease, util::now());
+        self.tx.send_replace(Arc::new(state));
+    }
+
+    pub(crate) fn step(&self, text: impl Into<String>) {
+        self.live().step = text.into();
+        self.publish();
+    }
+
+    /// Reads what an action may have changed, then sends it out. Bounded, so a hung server cannot hold up the answer.
+    pub async fn refresh(&self) {
+        let _ = tokio::time::timeout(Duration::from_millis(2500), async {
+            self.process_pass().await;
+            self.models_pass().await;
+        })
+        .await;
+        self.publish();
+    }
+
+    /// Runs one action in the supervisor's queue and brings the state up to date before answering.
+    pub(crate) async fn act<T: Send + 'static>(
+        &self,
+        own: CancellationToken,
+        action: impl Future<Output = Act<T>> + Send + 'static,
+    ) -> Act<T> {
+        let app = self.arc();
+        let done = self.sup.submit(own, async move {
+            let r = action.await;
+            app.live().step.clear();
+            r
+        });
+        let r = settle(done.await);
+        self.refresh().await;
+        r
+    }
+
+    /// After an action was cut short: nothing may be left half started.
+    async fn unwind(&self) {
+        let half_started = {
+            let mut l = self.live();
+            l.step.clear();
+            l.applying = None;
+            (l.phase == Phase::Starting).then_some(l.pid)
+        };
+        if let Some(pid) = half_started {
+            self.live().server_gone(Phase::Stopped, "");
+            if let Some(pid) = pid {
+                self.os(move |s| s.kill(pid, true)).await;
+            }
+            self.clear_pid();
+        }
+    }
+
+    pub(crate) fn ini_path(&self) -> PathBuf {
+        self.dir.join("models.ini")
+    }
+
+    pub(crate) fn server_log(&self) -> PathBuf {
+        self.logs.join("llama-server.log")
+    }
+
+    pub(crate) fn log_end(&self) -> Vec<String> {
+        util::tail(&self.server_log(), 15, 65536)
+    }
+
+    pub(crate) fn ini(&self) -> Result<Ini, String> {
+        Ini::read(&self.ini_path()).map_err(|e| format!("models.ini could not be read: {e:#}"))
+    }
+
+    pub(crate) fn ensure_models_ini(&self) -> Result<(), String> {
+        let path = self.ini_path();
+        if path.exists() {
+            return Ok(());
+        }
+        let made = Ini::create(Path::new(&self.cfg.models_dir), self.cfg.default_ctx, self.cfg.default_gpu_layers)
+            .and_then(|ini| ini.write(&path));
+        made.map_err(|e| format!("{e:#}"))
+    }
+
+    /// A line in the dashboard's own log, and on the screen when there is one.
+    pub fn log(&self, msg: &str) {
+        use std::io::Write;
+        let line = format!("{} {msg}\n", util::stamp_spaced(util::now()));
+        let file = std::fs::OpenOptions::new().create(true).append(true).open(self.logs.join("launcher.log"));
+        if let Ok(mut f) = file {
+            let _ = f.write_all(line.as_bytes());
+        }
+        let _ = std::io::stdout().write_all(line.as_bytes());
+    }
+
+    /// Our own log is small, but a program that runs for years still needs a limit.
+    fn trim_own_log(&self) {
+        let path = self.logs.join("launcher.log");
+        if std::fs::metadata(&path).is_ok_and(|m| m.len() > 5_000_000) {
+            let _ = std::fs::rename(&path, self.logs.join("launcher.log.old"));
+        }
+    }
+
+    /// A write nobody waits for.
+    pub(crate) fn store(&self, f: impl FnOnce(&mut dash_data::store::Store) -> anyhow::Result<()> + Send + 'static) {
+        let me = self.me.clone();
+        self.db.send(f, move |e| {
+            if let Some(app) = me.upgrade() {
+                app.store_failed(&e);
+            }
+        });
+    }
+
+    pub(crate) fn store_failed(&self, e: &str) {
+        self.log(&format!("dash.db: {e}"));
+        self.live().notice("db", format!("dash.db could not be written ({e}). Check the disk. Some history is lost."));
+    }
+
+    pub(crate) fn set_active(&self, active: Option<Active>) {
+        let path = self.logs.join("active_profile.json");
+        let done = match &active {
+            Some(a) => serde_json::to_string(a).map_err(Into::into).and_then(|t| util::write_whole(&path, &t)),
+            None => match std::fs::remove_file(&path) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+                _ => Ok(()),
+            },
+        };
+        if let Err(e) = done {
+            self.log(&format!("active_profile.json: {e}"));
+        }
+        let mut l = self.live();
+        l.active = active;
+        l.last_check = None;
+    }
+
+    pub(crate) fn pid_path(&self) -> PathBuf {
+        self.logs.join("router.pid")
+    }
+
+    pub(crate) fn clear_pid(&self) {
+        let _ = std::fs::remove_file(self.pid_path());
+    }
+
+    /// Every reader is a task of its own, so one that is slow or fails holds up nobody else.
+    fn start_readers(self: &Arc<Self>) {
+        self.every(Duration::from_secs(1), |a| async move { a.models_pass().await });
+        self.every(Duration::from_secs(1), |a| async move { a.process_pass().await });
+        self.every(Duration::from_secs(1), |a| async move { a.hardware_pass().await });
+        self.every(Duration::from_secs(1), |a| async move { a.watched_pass().await });
+        self.every(Duration::from_millis(250), |a| async move { a.log_pass().await });
+        self.every(Duration::from_secs(1), |a| async move { a.beat().await });
+        self.every(Duration::from_secs(5), |a| async move { a.diagnose().await });
+        self.every(Duration::from_secs(6 * 3600), |a| async move { a.clean_up().await });
+    }
+
+    fn every<Fut>(self: &Arc<Self>, period: Duration, pass: impl Fn(Arc<App>) -> Fut + Send + 'static)
+    where
+        Fut: Future<Output = ()> + Send + 'static,
+    {
+        let me = Arc::downgrade(self);
+        tokio::spawn(async move {
+            let mut clock = tokio::time::interval(period);
+            clock.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            loop {
+                clock.tick().await;
+                let Some(app) = me.upgrade() else { return };
+                // On a task of its own, so a fault in one pass is logged and the next still comes.
+                if let Err(e) = tokio::spawn(pass(app.clone())).await {
+                    app.log(&format!("a reader failed: {e}"));
+                }
+            }
+        });
+    }
+
+    /// About once a second: what needs a clock.
+    async fn beat(self: Arc<Self>) {
+        let now = util::now();
+        self.keep_leases(now);
+        self.watch_the_run(now).await;
+        self.keep_awake_if_needed().await;
+        let log = util::tail(&self.server_log(), 120, 65536);
+        self.live().log = log;
+        self.publish();
+    }
+
+    /// Key under which a watched port's readings are kept.
+    pub(crate) fn watch_key(port: u16) -> String {
+        format!("{WATCH_KEY}{port}")
+    }
+}
+
+pub(crate) fn settle<T>(r: Result<Act<T>, Cut>) -> Act<T> {
+    match r {
+        Ok(r) => r,
+        Err(Cut::Cancelled) => {
+            Err(Fail { error: "This was stopped before it finished.".into(), log: vec![], cancelled: true })
+        }
+        Err(Cut::Broke) => {
+            Err("Internal error: the action failed unexpectedly. See logs/launcher.log and try again.".into())
+        }
+    }
+}
