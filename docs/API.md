@@ -50,6 +50,7 @@ Differences on purpose:
 `GET /api/calls?n=&project=&model=&status=&run=&before=`: newest `n` (default 200, most 5000), oldest first. `before` is a call id, for paging.
 
 - Calls come from the llama-server log. **Every request that reached a model gives exactly one row**, also when several run at once, and also when it ended while the dashboard was closed (`caught_up`). Restarting the dashboard never repeats a row.
+- `tokens_known`: false when a cancelled or failed call's token counts could not be read from the log. Its three counts are then 0 and mean nothing: show "not known", and leave the row out of every sum, average, speed and finding. `Summary.unknown_tokens` counts such rows of a run. A missing field reads as true.
 - `reused_tokens` = tokens held at the end + 1 − new prompt tokens − output tokens, never below 0.
 - Times of caught-up calls are worked out from the log's own clock.
 - A refused prompt is a row with `status: "rejected"` and the reason, within 2 s.

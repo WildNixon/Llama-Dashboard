@@ -27,3 +27,7 @@ llama.cpp on a processor rounds compressed models' working values to 8 bits, so 
 ## Amendment 2, 2026-12-24 (no counted data exists)
 
 `dash-lab` is built by `cargo build --release --manifest-path crates/dash-lab/Cargo.toml` (question 4).
+
+## Amendment 3, 2026-12-24 (no counted data exists; a dry run showed the need)
+
+DATA-01 on two engines is read as in G3's amendment of the same day: `tokens_known`.

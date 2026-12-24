@@ -21,3 +21,12 @@ leaves `target/release/llama-dash` and `target/release/fake-llama-server`. The l
 ## A unit
 
 One behaviour named above, driven once with inputs the grader chose. The grader decides the inputs; the builder does not see them before the counted run.
+
+## Amendment 1, 2026-12-24 (no counted data exists; a dry run showed the need)
+
+When a client leaves in mid-answer, neither real build logs how many prompt or output tokens that call had: only the sum it held, on the `release` line (seen in `crates/dash-engine/tests/logs/*-hard.log`). The split cannot be had from the log, and 0 would be false. So:
+
+- Such a call still gives exactly one row, `status` `cancelled`, with the right model, task and end time.
+- Its row has `tokens_known` false, unless its counts are exact. A row with `tokens_known` true must equal the ledger in all three counts. Every call that is not cancelled or failed must have `tokens_known` true.
+- The page and the report never show a count of a row with `tokens_known` false as a number: they say it is not known.
+

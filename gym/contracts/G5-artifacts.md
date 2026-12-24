@@ -20,3 +20,7 @@ leaves `target/release/llama-dash` and `target/release/fake-llama-server`. The l
 ## A unit
 
 One behaviour named above, driven once with inputs the grader chose. The grader decides the inputs; the builder does not see them before the counted run.
+
+## Amendment 1, 2026-12-24 (no counted data exists; a dry run showed the need)
+
+A report's sums are over the rows with `tokens_known` true (see G3's amendment of the same day). `Summary.unknown_tokens` is the number of the run's other rows, and the page says how many calls the sums leave out when it is not 0. `Summary.calls` still counts every row.
