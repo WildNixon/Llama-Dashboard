@@ -26,7 +26,7 @@
   {
    "id": "G3-COUNTS-b9524",
    "req": "DATA-01",
-   "what": "100 mixed calls (short, long, streamed, parallel, repeated, refused, disconnected, cut by a full context) give exactly the ledger's 100 rows, with equal new, reused and output tokens and the right status (b9524)",
+   "what": "100 mixed calls (short, long, streamed, parallel, repeated, refused, disconnected, cut by a full context) give exactly the ledger's 100 rows, with the right status and equal new, reused and output tokens; only a call whose client left may say tokens_known false (b9524)",
    "p": "P0"
   },
   {
@@ -62,7 +62,7 @@
   {
    "id": "G3-COUNTS-b13681",
    "req": "DATA-01",
-   "what": "100 mixed calls (short, long, streamed, parallel, repeated, refused, disconnected, cut by a full context) give exactly the ledger's 100 rows, with equal new, reused and output tokens and the right status (b13681)",
+   "what": "100 mixed calls (short, long, streamed, parallel, repeated, refused, disconnected, cut by a full context) give exactly the ledger's 100 rows, with the right status and equal new, reused and output tokens; only a call whose client left may say tokens_known false (b13681)",
    "p": "P0"
   },
   {
@@ -117,6 +117,7 @@
  "live_controls": [
   "rotated-ledger",
   "one-call-lost",
+  "not-known-as-an-excuse",
   "idle-in-the-prompt-b9524",
   "idle-in-the-prompt-b13681"
  ],
@@ -129,6 +130,11 @@
   {
    "name": "one-call-lost",
    "expect": "the rows without one of them must differ",
+   "void_if": "it holds, or did not run though no unit failed"
+  },
+  {
+   "name": "not-known-as-an-excuse",
+   "expect": "the rows with every count set to not known must differ",
    "void_if": "it holds, or did not run though no unit failed"
   },
   {
@@ -163,7 +169,7 @@
  ],
  "contract": {
   "path": "gym/contracts/G3-artifacts.md",
-  "sha256": "eac9ff000585c210c67858bcc40a04f8ceda1100409fefc46cbc4d2cae167095"
+  "sha256": "41305bd808bb35e39921816439c81b47d532bb4880fa5986f80e6422532003c2"
  },
  "constants_pinned_in_code": [
   "CTX = 1024",
@@ -179,6 +185,15 @@
    "before_data": "gym/series/G3.json held no point: no counted data existed",
    "reason": "ANSWERS.md, 6: prompt_tokens of a refused call is 0",
    "what": "that is now checked, where it was let through; grader g3-v2. No bar moved"
+  },
+  {
+   "id": "A2",
+   "at": "2026-12-24T04:49:13+00:00",
+   "by": "independent grader session",
+   "before_data": "gym/series/G3.json held no point: no counted data existed",
+   "reason": "the contract's amendment 1: tokens_known. Checked by the grader in the real logs b9524-hard and b13681-hard: a call cut in mid-answer logs only one sum, so its split cannot be had",
+   "what": "contract pinned again; such a call may say tokens_known false with three zeros, any other may not (control not-known-as-an-excuse), and a known row must still equal the ledger. This narrows what is compared for cut calls only; made after a dry run; grader g3-v3. No bar moved",
+   "contract_sha256_before": "eac9ff000585c210c67858bcc40a04f8ceda1100409fefc46cbc4d2cae167095"
   }
  ]
 }

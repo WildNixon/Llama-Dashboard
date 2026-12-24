@@ -19,7 +19,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dash_rig as R  # noqa: E402
 from dash_rig import Miss, sse, together, wait, words  # noqa: E402
 
-LANE, TITLE, GRADER_VERSION = "G3", "True numbers: every call once, honest states, nothing lost", "g3-v2"
+LANE, TITLE, GRADER_VERSION = "G3", "True numbers: every call once, honest states, nothing lost", "g3-v3"
 CTX = 1024  # alpha: one slot; beta: four slots of the same size
 INI = {"alpha": ["c = %d" % CTX, "parallel = 1"], "beta": ["c = %d" % (4 * CTX), "parallel = 4"]}
 
@@ -99,7 +99,12 @@ def compare(rows, want):
             continue
         r = rs[0]
         got = (r["prompt_tokens"], r["reused_tokens"], r["out_tokens"])  # a refused prompt did no work: 0, 0, 0
-        if got != (t["new"], t["reused"], t["out"]):
+        known = r.get("tokens_known") is not False
+        if not known and t["kind"] != "cut":  # amendment 1: only a call that was cut short may be "not known"
+            bad.append("%s task %s (%s): expected tokens_known true for a call that was not cut short, saw false" % (k[0], k[1], t["kind"]))
+        elif not known and got != (0, 0, 0):
+            bad.append("%s task %s (%s): expected 0, 0, 0 beside tokens_known false, saw %s" % (k[0], k[1], t["kind"], got))
+        elif known and got != (t["new"], t["reused"], t["out"]):
             bad.append("%s task %s (%s): expected new, reused, out = %s, saw %s" % (k[0], k[1], t["kind"], (t["new"], t["reused"], t["out"]), got))
         if r["status"] not in t["status"]:
             bad.append("%s task %s (%s): expected status %s, saw %s (%s)" % (k[0], k[1], t["kind"], t["status"][0], r["status"], r["reason"]))
@@ -129,6 +134,8 @@ def check_counts(run, w, sent, engine=None):
     run.check("rows that differ from the ledger (%d rows)" % len(want), "eq", [], bad[:8] + (["%d more" % (len(bad) - 8)] if len(bad) > 8 else []))
     fake_rows = [{"model": k[0], "task": k[1], "prompt_tokens": t["new"], "reused_tokens": t["reused"], "out_tokens": t["out"], "status": t["status"][0], "reason": ""} for k, t in want.items()]
     run.control("rotated-ledger", "eq", [], compare(rows if not bad else fake_rows, rotate(want)))
+    lazy = [dict(r, tokens_known=False, prompt_tokens=0, reused_tokens=0, out_tokens=0) for r in (rows if not bad else fake_rows)]
+    run.control("not-known-as-an-excuse", "eq", [], compare(lazy, want))
     run.control("one-call-lost", "eq", [], compare((rows if not bad else fake_rows)[1:], want))
     run.check("reuse was exercised: calls with reused tokens", "ge", 5, sum(t["reused"] > 0 for t in want.values()))
     return rows
@@ -343,7 +350,7 @@ def honest_grade(result, run_dir):
 
 
 def selftest():
-    return R.selftest(LANE, drive, [("merge_calls", "G3-COUNTS-b9524"), ("idle_when_slow", "G3-STATES-b9524"), ("late_ts", "G3-CAUGHT-UP-b13681"), ("repeat_rows", "G3-KILLED-b9524"), ("no_rotate", "G3-ROTATED")])
+    return R.selftest(LANE, drive, [("merge_calls", "G3-COUNTS-b9524"), ("zero_known", "G3-COUNTS-b13681"), ("idle_when_slow", "G3-STATES-b9524"), ("late_ts", "G3-CAUGHT-UP-b13681"), ("repeat_rows", "G3-KILLED-b9524"), ("no_rotate", "G3-ROTATED")])
 
 
 if __name__ == "__main__":

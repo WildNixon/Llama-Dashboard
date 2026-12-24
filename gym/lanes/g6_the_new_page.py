@@ -20,7 +20,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dash_rig as R  # noqa: E402
 from dash_rig import MIB, Miss, toml_project, wait, words  # noqa: E402
 
-LANE, TITLE, GRADER_VERSION = "G6", "The new page: every action, phone and keyboard, charts", "g6-v2"
+LANE, TITLE, GRADER_VERSION = "G6", "The new page: every action, phone and keyboard, charts", "g6-v3"
 LONG = "Qwen2.5-VL-3B-Instruct-with-a-rather-long-name-Q4_K_M"
 VIEWS = ("now", "projects", "calls", "history", "tools")
 m = lambda i, ctx=1024, slots=1, **k: dict({"id": i, "ctx": ctx, "slots": slots}, **k)  # noqa: E731
@@ -250,6 +250,15 @@ def looks(run):
     w.gen(LONG, words("refused", 1200), 3)
     w.ask("asks", "main")
     b = Browser(w)
+    with run.unit("G6-NOT-KNOWN"):
+        g = w.gen(LONG, words("leaves", 10), 500, stream=True, cut=4)
+        c = wait(lambda: next((c for c in w.calls("n=5") if c["task"] == g.task and c["model"] == LONG), None), 6, "a call whose client left has a row")
+        run.check("its status", "eq", "cancelled", c["status"])
+        b.view("calls")
+        if c.get("tokens_known") is False:
+            b.shows(r"not known|unknown")
+        else:
+            b.shows(r"cancel")
     with run.unit("G6-PHONE"):
         b.js("phone width", "await page.setViewportSize({width: 390, height: 844}); await page.waitForTimeout(400)")
         for v in VIEWS:
@@ -354,10 +363,10 @@ def drive(run):
     probe = subprocess.run(["node", "-e", "require('playwright')"], capture_output=True, text=True) if shutil.which("node") else None
     if probe is None or probe.returncode:
         def none(run):
-            for x in u("POLICY SERVER SETTINGS PROFILES LEASES COMPARE SPEED-LIMIT TOOLS PHONE CONTRAST FOCUS KEYBOARD HISTORY GAPS"):
+            for x in u("POLICY SERVER SETTINGS PROFILES LEASES COMPARE SPEED-LIMIT TOOLS NOT-KNOWN PHONE CONTRAST FOCUS KEYBOARD HISTORY GAPS"):
                 run.blocked(x, "this machine has no Node with Playwright")
         return [(none, u("SERVER"))]
-    return [(buttons, u("POLICY SERVER SETTINGS PROFILES LEASES")), (tools, u("COMPARE SPEED-LIMIT TOOLS")), (looks, u("PHONE CONTRAST FOCUS KEYBOARD")), (charts, u("HISTORY GAPS"))]
+    return [(buttons, u("POLICY SERVER SETTINGS PROFILES LEASES")), (tools, u("COMPARE SPEED-LIMIT TOOLS")), (looks, u("NOT-KNOWN PHONE CONTRAST FOCUS KEYBOARD")), (charts, u("HISTORY GAPS"))]
 
 
 def collect(run_dir, root, mode):

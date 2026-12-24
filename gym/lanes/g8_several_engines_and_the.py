@@ -19,7 +19,7 @@ import g3_true_numbers as G3  # noqa: E402
 import tiny_gguf as T  # noqa: E402
 from dash_rig import Miss, toml_project, wait, words  # noqa: E402
 
-LANE, TITLE, GRADER_VERSION = "G8", "Several engines side by side, and the lab", "g8-v3"
+LANE, TITLE, GRADER_VERSION = "G8", "Several engines side by side, and the lab", "g8-v4"
 PAIR = [{"id": "alpha", "role": "one", "ctx": G3.CTX, "slots": 1}, {"id": "beta", "role": "many", "ctx": G3.CTX, "slots": 4}]
 
 
