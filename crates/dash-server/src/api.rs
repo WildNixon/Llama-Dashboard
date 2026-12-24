@@ -30,6 +30,8 @@ pub struct Shared {
     pub http: reqwest::Client,
 }
 
+const MAX_TTL_S: u64 = 86_400;
+
 type Asked = Query<HashMap<String, String>>;
 
 pub fn router(s: Shared) -> Router {
@@ -410,10 +412,17 @@ fn lease_answer(r: Result<dash_types::Lease, No>) -> Response {
 
 async fn lease_ask(State(s): State<Shared>, body: Bytes) -> Response {
     let b = read!(Body::new(&body));
+    let ttl_s = read!(b.number("ttl_s")).unwrap_or(600);
+    // More is a mistake, most likely milliseconds, and would keep the card for days when the program dies.
+    if ttl_s > MAX_TTL_S {
+        return *bad(format!(
+            "ttl_s is in seconds and at most {MAX_TTL_S}, which is one day. Ask for less and renew the lease while you need it."
+        ));
+    }
     let ask = LeaseAsk {
         project: read!(b.text("project")),
         profile: read!(b.text("profile")),
-        ttl_s: read!(b.number("ttl_s")).unwrap_or(600),
+        ttl_s,
         wait: b.0.get("wait").and_then(Value::as_bool) != Some(false),
         name: read!(b.text_or_none("name")).unwrap_or_default(),
     };

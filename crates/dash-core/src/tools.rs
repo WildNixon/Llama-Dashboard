@@ -253,8 +253,15 @@ impl App {
         if !days.is_finite() || days <= 0.0 {
             return;
         }
-        let before = util::now() - days * 86400.0;
-        self.store(move |s| s.delete_older_than(before));
+        let now = util::now();
+        let before = match self
+            .db
+            .run(move |s| s.delete_old(now, days * 86400.0))
+            .await
+        {
+            Ok(t) => t,
+            Err(e) => return self.store_failed(&format!("{e:#}")),
+        };
         let dir = self.logs.join("runs");
         let removed = tokio::task::spawn_blocking(move || {
             let mut n = 0;

@@ -28,6 +28,8 @@ pub struct Config {
     pub die_load: Vec<String>,
     pub no_output: Vec<String>,
     pub slow_start_ms: u64,
+    /// How long a model's process runs before it opens its port.
+    pub late_port_ms: u64,
     /// Whether /slots waits while a prompt is being read.
     pub slots_block: bool,
     /// Share of drafted tokens that is accepted. 0: no drafting.
@@ -101,6 +103,7 @@ impl Config {
             die_load: list("die_load"),
             no_output: list("no_output"),
             slow_start_ms: number("slow_start_ms", 0.0) as u64,
+            late_port_ms: number("late_port_ms", 0.0) as u64,
             slots_block: match text("slots_block").as_deref() {
                 Some("true" | "1") => true,
                 Some("false" | "0") => false,

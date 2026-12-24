@@ -49,6 +49,9 @@ pub async fn run(options: &Options) -> i32 {
     let config = Config::read();
 
     say_hello(config.build);
+    if router.is_some() {
+        tokio::time::sleep(Duration::from_millis(config.late_port_ms)).await;
+    }
     let listener = match crate::bind(host, port, config.build, false).await {
         Ok(listener) => listener,
         Err(code) => return code,

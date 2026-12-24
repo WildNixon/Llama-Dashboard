@@ -107,6 +107,9 @@ impl App {
         } || holder.is_some_and(|h| lock(&self.passes).under_way(&h, steady, silence));
         let ended = {
             let mut book = self.book();
+            if let Some(by) = self.clock_moved(now - steady) {
+                book.clock_moved(by, now);
+            }
             if busy {
                 book.heard(now);
             }
@@ -117,6 +120,17 @@ impl App {
         }
         self.check_holder();
         self.pass_on();
+    }
+
+    /// By how many seconds the PC's clock was set since the last time, when it was. Small corrections add up.
+    fn clock_moved(&self, ahead: f64) -> Option<f64> {
+        let mut known = lock(&self.clock_ahead);
+        let by = ahead - *known.get_or_insert(ahead);
+        if by.abs() < 2.0 {
+            return None;
+        }
+        *known = Some(ahead);
+        Some(by)
     }
 
     /// Follows up a lease that has just lost the card: its setup is withdrawn and its run closed.
@@ -137,6 +151,15 @@ impl App {
         self.save_leases();
     }
 
+    /// The token that cancels a new holder's setup. The one before has lost the card, so its setup ends here if it has
+    /// not already.
+    fn new_token(&self, id: &str) -> CancellationToken {
+        let token = CancellationToken::new();
+        let old = std::mem::replace(&mut *lock(&self.lease_token), (id.into(), token.clone()));
+        old.1.cancel();
+        token
+    }
+
     /// Ends whatever lease there is. Returns once the book says so; the run closes in the background.
     pub(crate) fn end_lease(&self, status: LeaseStatus, why: &str) {
         let ended = self.book().end(status, why, util::now());
@@ -151,10 +174,15 @@ impl App {
         if self.live().benching() {
             return;
         }
-        let grant = self.book().next(util::now());
-        let Some(grant) = grant else { return };
-        let token = CancellationToken::new();
-        *lock(&self.lease_token) = (grant.lease.id.clone(), token.clone());
+        let (grant, token) = {
+            let mut book = self.book();
+            let Some(grant) = book.next(util::now()) else {
+                return;
+            };
+            // While the book is held, so that nobody can end the lease before its setup can be cancelled.
+            let token = self.new_token(&grant.lease.id);
+            (grant, token)
+        };
         self.save_leases();
         self.publish();
         let app = self.arc();
@@ -181,6 +209,7 @@ impl App {
         let t = self
             .projects
             .resolve(&g.lease.profile, Some(&g.lease.project))?;
+        self.book().set_target(&g.lease.id, &t);
         self.open_run(&g.lease, &g.name, &t).await;
         let plan = self.plan(&t)?;
         let (app, id) = (self.arc(), g.lease.id.clone());
@@ -326,6 +355,7 @@ impl App {
             );
         }
         let app = self.arc();
+        let stops = self.book().stops();
         let r = self
             .act(CancellationToken::new(), async move {
                 let started = app.start_server(app.plain_start()).await?;
@@ -335,6 +365,8 @@ impl App {
                         "The server was started without this profile.",
                     );
                 }
+                app.book().end_hold(stops);
+                app.save_leases();
                 Ok(started)
             })
             .await?;
@@ -348,6 +380,7 @@ impl App {
         {
             return Err(Self::need_confirm(&h, "Stopping ends its run."));
         }
+        self.book().hold(util::now());
         let app = self.arc();
         // Cancelled first, so nothing it was doing can bring the lease or the server back.
         let stopping = self
@@ -360,6 +393,7 @@ impl App {
             LeaseStatus::Released
         };
         self.end_lease(status, "Stop was pressed.");
+        self.save_leases();
         let r = settle(stopping.await);
         self.live().step.clear();
         self.refresh().await;
@@ -427,11 +461,7 @@ impl App {
         if !confirm {
             return Err(Self::need_confirm(&h, "Unloading may break its next call."));
         }
-        let profile = self
-            .projects
-            .resolve(&h.profile, Some(&h.project))
-            .map(|t| t.profile)
-            .unwrap_or_default();
+        let profile = self.target_of(&h).map(|t| t.profile).unwrap_or_default();
         if used
             .iter()
             .any(|id| profile.models.iter().any(|m| m.id == ***id))
@@ -499,12 +529,12 @@ impl App {
                 None => {
                     let (lease, pushed) =
                         book.take(&t.project, &t.profile.name, IMPLICIT_TTL_S, util::now());
+                    book.set_target(&lease.id, &t);
+                    let token = self.new_token(&lease.id);
                     drop(book);
                     if let Some(old) = pushed {
                         self.lease_ended(&old);
                     }
-                    let token = CancellationToken::new();
-                    *lock(&self.lease_token) = (lease.id.clone(), token.clone());
                     (Some(lease), token)
                 }
             }
@@ -582,8 +612,16 @@ impl App {
 
     pub(crate) fn holder_target(&self) -> Option<(Lease, Result<Target, String>)> {
         let h = self.book().holder().cloned()?;
-        let t = self.projects.resolve(&h.profile, Some(&h.project));
+        let t = self.target_of(&h);
         Some((h, t))
+    }
+
+    /// The holder's profile as its file says now. While the file cannot be used, for example because someone is just
+    /// editing it, what it said when the card was given still counts.
+    pub(crate) fn target_of(&self, holder: &Lease) -> Result<Target, String> {
+        self.projects
+            .resolve(&holder.profile, Some(&holder.project))
+            .or_else(|e| self.book().target(&holder.id).ok_or(e))
     }
 }
 

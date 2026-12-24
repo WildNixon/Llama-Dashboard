@@ -127,7 +127,7 @@ impl App {
             .holder()
             .filter(|h| h.project == project)
             .cloned();
-        let target = holder.and_then(|h| self.projects.resolve(&h.profile, Some(project)).ok());
+        let target = holder.and_then(|h| self.target_of(&h).ok());
         let models = target.map(|t| t.profile.models).unwrap_or_default();
         // A model's own id wins over a role of the same name.
         if models.iter().any(|m| m.id == model) {

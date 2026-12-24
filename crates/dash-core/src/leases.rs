@@ -1,4 +1,5 @@
 //! Who may use the card. Pure: every change takes the time and returns what happened; `app` acts on it.
+use crate::projects::Target;
 use dash_types::{Lease, LeaseState, LeaseStatus};
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
@@ -14,7 +15,11 @@ struct Entry {
     lease: Lease,
     /// Free to start by itself: the project allows it, or the user pressed Allow.
     allowed: bool,
+    /// Was allowed until the user pressed Stop.
+    held: bool,
     name: String,
+    /// The profile and its project as they were when the card was given.
+    target: Option<Target>,
     /// Last renewal or call by the holder.
     heard: f64,
 }
@@ -27,6 +32,8 @@ pub struct Book {
     past: VecDeque<Lease>,
     /// Numbers handed out; part of each id.
     count: u64,
+    /// Presses of Stop.
+    stops: u64,
 }
 
 pub struct Ask<'a> {
@@ -85,7 +92,9 @@ impl Book {
         Entry {
             lease,
             allowed: a.unattended,
+            held: false,
             name: a.name.into(),
+            target: None,
             heard: now,
         }
     }
@@ -225,14 +234,35 @@ impl Book {
         (lease, pushed)
     }
 
+    /// After Stop the user wants the card free: everyone waiting now needs an Allow of their own.
+    pub fn hold(&mut self, now: f64) {
+        self.stops += 1;
+        for e in self.queue.iter_mut().filter(|e| e.allowed) {
+            (e.allowed, e.held) = (false, true);
+            e.lease.status = LeaseStatus::NeedsAllow;
+            e.lease.since = now;
+            e.lease.message = "You pressed Stop. Waiting for you to press Allow or Start.".into();
+        }
+    }
+
+    pub fn stops(&self) -> u64 {
+        self.stops
+    }
+
+    /// Start: those held by a Stop are free again. Not when Stop was pressed once more since `stops` was read.
+    pub fn end_hold(&mut self, stops: u64) {
+        if stops != self.stops {
+            return;
+        }
+        for e in self.queue.iter_mut().filter(|e| e.held) {
+            e.let_go();
+        }
+    }
+
     /// The user's Allow. None for an unknown id; an error in words when it is over or already granted.
     pub fn allow(&mut self, id: &str) -> Option<Result<(), String>> {
         if let Some(e) = self.queue.iter_mut().find(|e| e.lease.id == id) {
-            e.allowed = true;
-            if e.lease.status == LeaseStatus::NeedsAllow {
-                e.lease.status = LeaseStatus::Queued;
-                e.lease.message = String::new();
-            }
+            e.let_go();
             return Some(Ok(()));
         }
         let l = self.find(id)?;
@@ -319,6 +349,18 @@ impl Book {
         }
     }
 
+    pub fn set_target(&mut self, id: &str, t: &Target) {
+        if let Some(e) = self.entry(id) {
+            e.target = Some(t.clone());
+        }
+    }
+
+    /// What the holder was given.
+    pub fn target(&self, id: &str) -> Option<Target> {
+        let e = self.holder.as_ref().filter(|e| e.lease.id == id)?;
+        e.target.clone()
+    }
+
     pub fn set_run(&mut self, id: &str, run: i64) {
         if let Some(e) = self.entry(id) {
             e.lease.run_id = Some(run);
@@ -338,6 +380,15 @@ impl Book {
         } else {
             None
         }
+    }
+
+    /// The PC's clock was set by so many seconds. The holder's time goes on as if it had not been.
+    pub fn clock_moved(&mut self, by: f64, now: f64) {
+        let Some(e) = &mut self.holder else { return };
+        // It may have been heard after the clock was set and before we noticed.
+        e.heard = (e.heard + by).min(now);
+        let most = now + e.lease.ttl_s as f64;
+        e.lease.expires = e.lease.expires.map(|t| (t + by).min(most));
     }
 
     /// Ends an active lease that nobody has renewed or used.
@@ -379,9 +430,13 @@ impl Book {
                 self.queue.insert(0, e);
             }
         }
-        if let Some(l) = self.holder.as_mut().map(|e| &mut e.lease) {
-            let grace = now + grace_s.min(l.ttl_s as f64);
-            l.expires = l.expires.map(|t| t.max(grace));
+        if let Some(e) = &mut self.holder {
+            e.heard = e.heard.min(now);
+            let l = &mut e.lease;
+            let ttl = l.ttl_s as f64;
+            let grace = now + grace_s.min(ttl);
+            // Never more than its time: the clock may have been set back while the dashboard was closed.
+            l.expires = l.expires.map(|t| t.clamp(grace, now + ttl));
         }
         self.number();
     }
@@ -432,6 +487,14 @@ impl Book {
 }
 
 impl Entry {
+    fn let_go(&mut self) {
+        (self.allowed, self.held) = (true, false);
+        if self.lease.status == LeaseStatus::NeedsAllow {
+            self.lease.status = LeaseStatus::Queued;
+            self.lease.message = String::new();
+        }
+    }
+
     fn hear(&mut self, at: f64) {
         self.heard = self.heard.max(at);
         if self.lease.status == LeaseStatus::Active {
@@ -495,6 +558,25 @@ mod tests {
     }
 
     #[test]
+    fn a_stop_holds_who_waits_and_only_a_later_start_ends_it() {
+        let mut b = Book::default();
+        let ids = ["a", "b", "shy"].map(|p| b.ask(&ask(p, p != "shy", true), 0.0).0.id);
+        let stops = b.stops();
+        b.hold(1.0);
+        assert!(b.next(1.0).is_none());
+        b.end_hold(stops);
+        assert!(b.next(1.0).is_none(), "Stop came after that Start");
+        assert_eq!(b.allow(&ids[1]), Some(Ok(())));
+        assert_eq!(b.next(2.0).unwrap().lease.id, ids[1]);
+        b.release(&ids[1], 3.0);
+        assert!(b.next(3.0).is_none());
+        b.end_hold(b.stops());
+        assert_eq!(b.next(4.0).unwrap().lease.id, ids[0]);
+        b.release(&ids[0], 5.0);
+        assert!(b.next(5.0).is_none(), "never allowed at all");
+    }
+
+    #[test]
     fn asking_again_and_not_waiting() {
         let mut b = Book::default();
         let (a, _) = b.ask(&ask("a", true, true), 0.0);
@@ -529,6 +611,30 @@ mod tests {
         assert_eq!(b.expire(1028.0).unwrap().status, LeaseStatus::Expired);
         assert!(b.renew(&a.id, 1029.0).unwrap().is_err());
         assert!(b.renew("zz", 1029.0).is_none());
+    }
+
+    #[test]
+    fn a_clock_that_is_set_neither_ends_nor_stretches_a_lease() {
+        for by in [-86_400.0, 86_400.0] {
+            let mut b = Book::default();
+            let (a, _) = b.ask(&ask("a", true, true), 100_000.0);
+            b.next(100_000.0);
+            b.ready(&a.id, 100_000.0);
+            // 4 s later by any other clock. In between it was heard once, by the new time.
+            let now = 100_004.0 + by;
+            b.heard(now - 1.0);
+            b.clock_moved(by, now);
+            assert!(b.expire(now + 5.0).is_none(), "{by}");
+            assert!(b.expire(now + 10.1).is_some(), "{by}");
+        }
+        // Set back while the dashboard was closed.
+        let mut b = Book::default();
+        let (a, _) = b.ask(&ask("a", true, true), 100_000.0);
+        b.next(100_000.0);
+        b.ready(&a.id, 100_000.0);
+        b.resume(5000.0, 60.0);
+        b.heard(5001.0);
+        assert!(b.expire(5011.0).is_some());
     }
 
     #[test]

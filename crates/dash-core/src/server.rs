@@ -507,11 +507,10 @@ impl App {
         let begun = Instant::now();
         let mut closed_since: Option<Instant> = None;
         loop {
-            let found =
-                match tokio::time::timeout(Duration::from_secs(3), self.router.models()).await {
-                    Ok(Ok(all)) => all.into_iter().find(|m| m.id == id),
-                    _ => None,
-                };
+            let all = tokio::time::timeout(Duration::from_secs(3), self.router.models());
+            let all = all.await.ok().and_then(Result::ok).unwrap_or_default();
+            let up = crate::readers::models::up(all.iter().map(|m| m.status.as_str()));
+            let found = all.into_iter().find(|m| m.id == id);
             let died = self.live().died_loading.contains(id);
             let (status, failed) = found
                 .as_ref()
@@ -537,7 +536,9 @@ impl App {
                 let since = *closed_since.get_or_insert_with(Instant::now);
                 if open {
                     closed_since = None;
-                } else if since.elapsed() > Duration::from_secs(4) {
+                } else if since.elapsed() > Duration::from_secs(4)
+                    && self.a_process_is_missing(up).await
+                {
                     let _ =
                         tokio::time::timeout(Duration::from_secs(5), self.router.unload(id)).await;
                     return Err(self.with_log(format!(

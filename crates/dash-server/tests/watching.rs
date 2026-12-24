@@ -226,3 +226,23 @@ async fn trouble_with_the_database_is_said_once_and_again_when_it_is_over() {
     let log = d.read("logs/launcher.log");
     assert!(log.contains("dash.db can be written again"), "{log}");
 }
+
+/// The page shows the speed of the last call beside the activity, so the two belong together.
+#[tokio::test]
+async fn the_speed_of_a_call_comes_with_its_end() {
+    let d = Dash::new(json!({})).await;
+    d.act("/api/server/start", json!({})).await;
+    d.load(A).await;
+    for (n, tps) in (1..).zip([100, 300, 100, 300, 100, 300]) {
+        d.fake(json!({"gen_tps": tps}));
+        d.generate(A, 5, 60).await;
+        let s = d
+            .state_where("idle", 3, |s| {
+                let m = find(&s["models"], "id", A);
+                m["activity"] == "idle" && m["stats"]["tokens_out"] == n * 60
+            })
+            .await;
+        let shown = find(&s["models"], "id", A)["stats"]["tps_avg"].as_f64();
+        assert!((shown.unwrap() > 180.0) == (tps == 300), "{tps}: {shown:?}");
+    }
+}

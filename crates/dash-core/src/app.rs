@@ -111,6 +111,8 @@ pub struct App {
     own_log: Mutex<()>,
     troubles: Mutex<Troubles>,
     pub(crate) awake: AtomicBool,
+    /// How far the PC's clock is ahead of `util::steady`.
+    pub(crate) clock_ahead: Mutex<Option<f64>>,
     pub(crate) passes: Mutex<crate::gateway::Passes>,
     publishing: Mutex<()>,
     tx: watch::Sender<Arc<State>>,
@@ -169,6 +171,7 @@ impl App {
                 own_log: Mutex::default(),
                 troubles: Mutex::default(),
                 awake: AtomicBool::new(false),
+                clock_ahead: Mutex::default(),
                 passes: Mutex::default(),
                 publishing: Mutex::default(),
                 tx: watch::channel(Arc::new(State {
@@ -186,6 +189,7 @@ impl App {
         if let Err(e) = app.ensure_models_ini() {
             app.log(&format!("could not create models.ini: {e}"));
         }
+        app.store(|s| s.note_newest());
         app.import_old_calls().await;
         app.adopt_at_boot().await;
         app.restore_runs().await;
