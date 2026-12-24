@@ -93,15 +93,21 @@ pub fn ensure_fits(needs: &Needs, free: u64, place: &str) -> Result<()> {
     if needs.total() > free {
         bail!(
             "This needs about {} but only {} is free {place}. Close other programs, unload models, or choose a smaller or more compressed file.",
-            gigabytes(needs.total()),
-            gigabytes(free)
+            amount(needs.total()),
+            amount(free)
         );
     }
     Ok(())
 }
 
-pub fn gigabytes(bytes: u64) -> String {
-    format!("{:.2} GB", bytes as f64 / (1u64 << 30) as f64)
+/// Gigabytes, or megabytes for small amounts.
+pub fn amount(bytes: u64) -> String {
+    let megabytes = bytes as f64 / (1u64 << 20) as f64;
+    if megabytes < 1000.0 {
+        format!("{megabytes:.0} MB")
+    } else {
+        format!("{:.2} GB", megabytes / 1024.0)
+    }
 }
 
 #[cfg(test)]

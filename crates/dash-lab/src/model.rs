@@ -278,7 +278,7 @@ impl ShortConv {
 
 enum Mixer {
     Attention(Box<Attention>),
-    ShortConv(ShortConv),
+    ShortConv(Box<ShortConv>),
 }
 
 struct FeedForward {
@@ -361,7 +361,7 @@ impl Model {
                 let attention = Attention::load(f, &config, &prefix, *kv_heads, &device)?;
                 Mixer::Attention(Box::new(attention))
             } else {
-                Mixer::ShortConv(ShortConv::load(f, &config, &prefix, &device)?)
+                Mixer::ShortConv(Box::new(ShortConv::load(f, &config, &prefix, &device)?))
             };
             layers.push(Layer {
                 norm: Norm::load(f, &format!("{prefix}.attn_norm"), eps, &device)?,

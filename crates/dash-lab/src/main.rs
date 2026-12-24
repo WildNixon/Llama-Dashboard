@@ -8,7 +8,7 @@ use clap::{Args, Parser, Subcommand};
 use dash_lab::check::{Comparison, Reference, compare};
 use dash_lab::config::ModelConfig;
 use dash_lab::gguf::GgufFile;
-use dash_lab::memory::{self, gigabytes};
+use dash_lab::memory::{self, amount};
 use dash_lab::model::{Arithmetic, Model, Trace};
 use dash_lab::report::{self, Report};
 use dash_lab::server::Server;
@@ -99,7 +99,10 @@ fn main() -> ExitCode {
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("dash-lab: {e:#}");
+            eprintln!("dash-lab: {e}");
+            for cause in e.chain().skip(1) {
+                eprintln!("  Cause: {cause}");
+            }
             ExitCode::FAILURE
         }
     }
@@ -114,7 +117,7 @@ fn run(input: &Input, out: &std::path::Path) -> Result<()> {
         Ok(checked) => checked,
         Err(e) if out.join("lab.html").exists() => {
             return Err(e.context(format!(
-                "Nothing was drawn. The lab.html already in {} is from an earlier run",
+                "Nothing was drawn. The lab.html already in {} is from an earlier run.",
                 out.display()
             )));
         }
@@ -293,18 +296,18 @@ fn print_comparison(comparison: &Comparison, vocab: &Vocab) {
 fn ensure_memory(needs: &memory::Needs, device: &Device) -> Result<()> {
     let line = format!(
         "Memory needed: about {} ({} for the weights, {} for the work)",
-        gigabytes(needs.total()),
-        gigabytes(needs.weights),
-        gigabytes(needs.work)
+        amount(needs.total()),
+        amount(needs.weights),
+        amount(needs.work)
     );
     if device.is_cpu() {
         let free = memory::free_on_this_machine();
-        println!("{line}; {} is free.", gigabytes(free));
+        println!("{line}; {} is free.", amount(free));
         return memory::ensure_fits(needs, free, "on this machine");
     }
     #[cfg(feature = "cuda")]
     if let Some(free) = memory::free_on_the_card() {
-        println!("{line}; {} is free on the graphics card.", gigabytes(free));
+        println!("{line}; {} is free on the graphics card.", amount(free));
         return memory::ensure_fits(needs, free, "on the graphics card");
     }
     println!(
