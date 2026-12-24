@@ -156,7 +156,7 @@ Rules look at the last 15 minutes and the current state. Keys: `spill`, `slow_ou
 - Measures the profile as it is, then each change **alone**, then puts the original setup back, also after a cancel or failure.
 - Default tests: context at 75%, `cache-type-k` and `v` at `q8_0` together, `spec-type = ngram-mod`, and 2 slots.
 - Uses fixed prompts, greedy, prompt cache off. First sample of each is thrown away.
-- Recommends a change only if its lowest sample beats the baseline's highest **and** speed is at least 5% better, or it removes a spill. Otherwise the advice is to keep the current settings.
+- Recommends a change only if its lowest sample beats the baseline's highest **and** speed is at least 5% better, or it removes a spill without costing more than 5% speed. Otherwise the advice is to keep the current settings.
 - Never writes a setting.
 
 ## Gateway

@@ -1,6 +1,6 @@
 {
  "v": 1,
- "head": "988ee43f1d61342d7de52f56839f02bf617532ab9bf9f627844170fe4f51c5f6",
+ "head": "cda4d58daf4bdf8f0a0d0e0a24ead18e8f00b9e6b125ed04521202033860575f",
  "nodes": {
   "M1": {
    "type": "milestone"
@@ -27,6 +27,9 @@
    "type": "milestone"
   },
   "M9": {
+   "type": "milestone"
+  },
+  "M10": {
    "type": "milestone"
   },
   "D1": {
@@ -169,11 +172,39 @@
    ]
   },
   {
-   "from": "M8",
+   "from": "M10",
    "out": "done",
    "to": "M9",
    "in": "after",
-   "why": "the PC proves the finished program"
+   "why": "the PC proves the program that ships"
+  },
+  {
+   "from": "M5",
+   "out": "done",
+   "to": "M10",
+   "in": "after",
+   "why": "clean up what is finished, once"
+  },
+  {
+   "from": "M6",
+   "out": "done",
+   "to": "M10",
+   "in": "after",
+   "why": "clean up what is finished, once"
+  },
+  {
+   "from": "M7",
+   "out": "done",
+   "to": "M10",
+   "in": "after",
+   "why": "clean up what is finished, once"
+  },
+  {
+   "from": "M8",
+   "out": "done",
+   "to": "M10",
+   "in": "after",
+   "why": "clean up what is finished, once"
   }
  ]
 }
