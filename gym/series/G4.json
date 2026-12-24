@@ -24,6 +24,16 @@
    "commit": "ec5f4c52c4f0b957fcf4bc453e443a8a10c647f5",
    "run_dir": "out/gym/G4/20261224-130014-7e71",
    "ts": 1798117236.754651
+  },
+  {
+   "run_id": "20261224-150126-13e5",
+   "verdict": "PASS",
+   "n": 21,
+   "why": "all 21 registered behaviours hold (163 checks), and 1 controls failed as they must",
+   "headline": 100.0,
+   "commit": "a5632e6d5ca8f1b89c9ecaeb50df1e1904c2283c",
+   "run_dir": "out/gym/G4/20261224-150126-13e5",
+   "ts": 1798124508.68212
   }
  ]
 }
