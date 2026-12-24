@@ -13,6 +13,7 @@ use dash_engine::{client::Client, ini::Ini};
 use dash_platform::Platform;
 use dash_types::*;
 use std::{
+    collections::VecDeque,
     future::Future,
     path::{Path, PathBuf},
     sync::{
@@ -74,6 +75,9 @@ impl<T: Into<Fail>> From<T> for No {
     }
 }
 
+/// Lines of our own log that the page shows.
+const EVENTS_KEPT: usize = 60;
+
 pub struct App {
     pub cfg: Config,
     pub dir: PathBuf,
@@ -98,6 +102,8 @@ pub struct App {
     pub(crate) models_gate: tokio::sync::Mutex<()>,
     pub(crate) process_gate: tokio::sync::Mutex<()>,
     pub(crate) gateway: crate::gateway::Gateway,
+    /// What went into our own log last, for the page.
+    events: Mutex<VecDeque<(String, String)>>,
     pub(crate) awake: AtomicBool,
     pub(crate) in_gateway: AtomicUsize,
     publishing: Mutex<()>,
@@ -152,6 +158,7 @@ impl App {
                 models_gate: Default::default(),
                 process_gate: Default::default(),
                 gateway: Default::default(),
+                events: Default::default(),
                 awake: AtomicBool::new(false),
                 in_gateway: AtomicUsize::new(0),
                 publishing: Mutex::default(),
@@ -222,7 +229,8 @@ impl App {
         let _turn = lock(&self.publishing);
         let projects = self.projects.load();
         let lease = self.book().view();
-        let state = self.live().state(&self.cfg, &projects, lease, util::now());
+        let mut state = self.live().state(&self.cfg, &projects, lease, util::now());
+        state.events = lock(&self.events).iter().cloned().collect();
         self.tx.send_replace(Arc::new(state));
     }
 
@@ -313,7 +321,16 @@ impl App {
     /// A line in the dashboard's own log, and on the screen when there is one.
     pub fn log(&self, msg: &str) {
         use std::io::Write;
-        let line = format!("{} {msg}\n", util::stamp_spaced(util::now()));
+        let stamp = util::stamp_spaced(util::now());
+        let line = format!("{stamp} {msg}\n");
+        {
+            let clock = stamp.split_once(' ').map_or("", |(_, clock)| clock);
+            let mut events = lock(&self.events);
+            events.push_back((clock.into(), msg.into()));
+            while events.len() > EVENTS_KEPT {
+                events.pop_front();
+            }
+        }
         let file = std::fs::OpenOptions::new()
             .create(true)
             .append(true)

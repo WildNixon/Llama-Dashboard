@@ -304,6 +304,7 @@ fn read(r: &Row) -> rusqlite::Result<Call> {
         total_s: r.get(15)?,
         gen_tps: r.get(16)?,
         reused_tokens: tokens(17)?,
+        cached_tokens: None,
         n_ctx: maybe(18)?,
         ttft_ms: r.get(19)?,
         ttft_exact: r.get(20)?,
@@ -312,7 +313,8 @@ fn read(r: &Row) -> rusqlite::Result<Call> {
         source: from_word(r.get(23)?),
         caught_up: r.get(24)?,
         tokens_known: r.get(25)?,
-    })
+    }
+    .with_cached())
 }
 
 /// A line launcher.py wrote, or `None` when it is not a usable call.

@@ -44,6 +44,7 @@ fn entry(m: &RouterModel) -> Option<Model> {
         vision: m.vision,
         port: m.port.filter(|p| *p > 0),
         load_progress: m.load_progress,
+        memory: m.memory.clone(),
         ..Model::default()
     })
 }
@@ -127,7 +128,8 @@ impl App {
         self.reap_dead_loaders(&mut models, now).await;
         self.know_build().await;
         let reads: Vec<_> = {
-            let mut l = self.live();
+            let mut guard = self.live();
+            let l = &mut *guard;
             if l.pid != pid || l.phase != Phase::Running {
                 return;
             }
@@ -149,10 +151,14 @@ impl App {
                 .map(|m| (m.id.clone(), m.port))
                 .collect();
             // A reload gives a model a new port, and old figures would be wrong for it.
-            l.readings.retain(|k, r| {
+            let same = |k: &str, r: Option<&Reading>| {
                 k.starts_with(crate::live::WATCH_KEY)
-                    || ports.iter().any(|(id, p)| id == k && *p == r.port)
-            });
+                    || ports
+                        .iter()
+                        .any(|(id, p)| id == k && r.is_none_or(|r| *p == r.port))
+            };
+            l.recent.retain(|k, _| same(k, l.readings.get(k)));
+            l.readings.retain(|k, r| same(k, Some(r)));
             ports
                 .into_iter()
                 .map(|(id, port)| (l.readings.contains_key(&id), id, port))
@@ -289,10 +295,23 @@ impl App {
         let metrics = async {
             if let Ok(m) = client.metrics(model, LONGEST).await {
                 self.counters(key, port, &m);
+                let waiting = m.deferred;
                 self.reading(key, port, |r| r.metrics(m));
+                let mut l = self.live();
+                l.recent
+                    .entry(key.into())
+                    .or_default()
+                    .queued(waiting, util::now());
             }
         };
         tokio::join!(slots, metrics);
+        if model.is_some() {
+            let mut guard = self.live();
+            let l = &mut *guard;
+            if let Some(r) = l.readings.get(key) {
+                l.recent.entry(key.into()).or_default().add(&r.stats);
+            }
+        }
         self.publish();
     }
 

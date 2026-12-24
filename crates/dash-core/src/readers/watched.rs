@@ -79,7 +79,7 @@ impl App {
         // Its own pace: a server that hangs must not hold back the other ports.
         let _ = tokio::time::timeout(Duration::from_millis(600), read).await;
         let l = self.live();
-        out.stats = l.readings.get(&key).map(|r| r.stats.clone());
+        out.stats = l.stats(&key, util::now());
         if out.model.is_none() {
             out.model = l
                 .watched

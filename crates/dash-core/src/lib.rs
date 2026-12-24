@@ -10,6 +10,7 @@ mod live;
 mod logs;
 pub mod projects;
 mod readers;
+mod recent;
 mod recovery;
 mod runs;
 mod server;

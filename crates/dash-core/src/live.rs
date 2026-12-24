@@ -1,5 +1,5 @@
 //! Everything known right now, and how it becomes the `State` the page sees.
-use crate::{config::Config, projects::Loaded, util};
+use crate::{config::Config, projects::Loaded, recent::Recent, util};
 use dash_engine::client::Metrics;
 use dash_types::*;
 use serde::{Deserialize, Serialize};
@@ -80,6 +80,8 @@ pub struct Live {
     /// Command line of each model, as the router gives it.
     pub args: HashMap<String, Vec<String>>,
     pub readings: HashMap<String, Reading>,
+    /// By the same keys.
+    pub recent: HashMap<String, Recent>,
     pub defaults: ModelSettings,
     pub gpus: Option<Vec<Gpu>>,
     pub gpus_at: f64,
@@ -155,6 +157,7 @@ impl Live {
         self.closed_since.clear();
         self.died_loading.clear();
         self.readings.retain(|k, _| k.starts_with(WATCH_KEY));
+        self.recent.retain(|k, _| k.starts_with(WATCH_KEY));
         self.args.clear();
         self.tests.clear();
         self.progress.clear();
@@ -171,7 +174,13 @@ impl Live {
         if let Some(t) = c.gen_tps.filter(|_| c.out_tokens > 1) {
             self.last_tps.insert(c.model.clone(), t);
         }
-        self.calls.push_back(c);
+        let ours = self.started_at.is_some_and(|t| c.ts >= t);
+        if let Some(n) = c.draft_tokens.filter(|_| ours) {
+            let sum = &mut self.recent.entry(c.model.clone()).or_default().drafted;
+            sum.0 += n;
+            sum.1 += c.draft_accepted.unwrap_or(0);
+        }
+        self.calls.push_back(c.with_cached());
         while self.calls.len() > CALLS_KEPT {
             self.calls.pop_front();
         }
@@ -199,14 +208,26 @@ impl Live {
             })
     }
 
-    fn model_state(&self, m: &Model, bandwidth: Option<f64>) -> Model {
+    /// A model's figures, with what only the last minutes and the calls can tell.
+    pub fn stats(&self, key: &str, now: f64) -> Option<Stats> {
+        let r = self.readings.get(key)?;
+        let mut s = r.stats.clone();
+        if let Some(recent) = self.recent.get(key) {
+            s.waits = recent.waits(now);
+            if r.counters.as_ref().is_none_or(|c| c.drafted.is_none()) {
+                (s.drafted, s.draft_accepted) = recent.drafted;
+            }
+        }
+        Some(s)
+    }
+
+    fn model_state(&self, m: &Model, bandwidth: Option<f64>, now: f64) -> Model {
         let mut m = m.clone();
         let last = self.last_tps.get(&m.id).copied();
         if m.status != "loaded" {
             return m;
         }
-        if let Some(r) = self.readings.get(&m.id) {
-            let mut s = r.stats.clone();
+        if let (Some(r), Some(mut s)) = (self.readings.get(&m.id), self.stats(&m.id, now)) {
             s.tps_avg = last.unwrap_or(0.0);
             for slot in s
                 .slots
@@ -247,7 +268,7 @@ impl Live {
         let mut models: Vec<Model> = self
             .models
             .iter()
-            .map(|m| self.model_state(m, bandwidth))
+            .map(|m| self.model_state(m, bandwidth, now))
             .collect();
         models.sort_by_key(|m| m.id.to_lowercase());
         let running = self.phase == Phase::Running;
@@ -324,6 +345,7 @@ impl Live {
                 .map(|(_, t)| t.clone())
                 .chain(self.log_problem.clone())
                 .collect(),
+            events: vec![],
         }
     }
 }
@@ -363,6 +385,11 @@ impl Reading {
                     }
                 }
             }
+            let phase = match activity {
+                Activity::Reading => SlotPhase::Reading,
+                Activity::Generating => SlotPhase::Writing,
+                _ => SlotPhase::Idle,
+            };
             let done = (s.prompt_processed + s.prompt_cached).min(s.prompt_total);
             let reading = activity == Activity::Reading;
             out.push(Slot {
@@ -379,6 +406,9 @@ impl Reading {
                 prompt_done: done,
                 prompt_progress: (reading && s.prompt_total > 0)
                     .then(|| done as f64 / s.prompt_total as f64),
+                phase,
+                cached: s.prompt_cached.min(s.ctx_used),
+                params: s.params.clone(),
             });
         }
         self.decoded = kept;
@@ -412,6 +442,10 @@ impl Reading {
         st.tokens_out = m.out_tokens as u64;
         st.tokens_in = m.prompt_tokens as u64;
         st.deferred = m.deferred;
+        st.ctx_peak = m.most_held as u64;
+        st.busy_per_decode = util::round(m.busy_per_decode, 2);
+        st.drafted = m.drafted.unwrap_or(0.0) as u64;
+        st.draft_accepted = m.draft_accepted.unwrap_or(0.0) as u64;
         self.counters = Some(m);
     }
 }
