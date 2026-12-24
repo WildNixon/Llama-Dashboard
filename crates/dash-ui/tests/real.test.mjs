@@ -22,7 +22,8 @@ async function story(how) {
   const press = async (name, id, done, asks = false) => {
     // The page hears of a change a moment after this test does.
     await until(`${name} ${id ?? ""} can be used`, async () => (await act(name, id).getAttribute("aria-disabled")) !== "true");
-    if (how === "mouse") await act(name, id).click();
+    // Nor does a person: a button that has just come to where another one was takes no click for a moment.
+    if (how === "mouse") { await page.waitForTimeout(450); await act(name, id).click(); }
     else { await tabTo(name, id); await page.keyboard.press("Enter"); }
     if (asks) { await act("confirm").waitFor(); await act("confirm").focus(); await page.keyboard.press("Enter"); }
     if (done) await until(`${name} ${id ?? ""}: ${await page.locator("main").innerText().catch(() => "")}`.slice(0, 1500), done);

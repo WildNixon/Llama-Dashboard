@@ -33,3 +33,10 @@ It takes `POST /api/fit` (the model against other programs) and the measured mem
 3. Does not fit alone: "Does not fit: about 1.2 GB short, even with nothing else loaded." In red.
 
 The model being edited is not in its own way when it is loaded. An unknown figure is named as unknown, never guessed. The bar shows the figures of the sentence.
+
+## Clicks that cannot go wrong
+
+- A button whose meaning flips (Start and Stop, Load and Unload) takes no second press at that spot for 700 ms after the flip. Pressed later, it counts. Other buttons are not held up.
+- A button that slid to where another one was less than 400 ms ago takes no press.
+- What the user chose stays chosen. When the program stops listing it, the page names it as missing, keeps what was typed and blocks Save.
+- "Go ahead?" agrees to end the lease it names and no other.

@@ -16,6 +16,7 @@ mod projects;
 mod queue;
 mod room;
 mod scale;
+mod still;
 mod tools;
 mod top;
 mod words;
@@ -36,6 +37,7 @@ fn Page() -> impl IntoView {
     provide_context(app);
     app.follow();
     top::follow_title();
+    still::keep_still();
     let on_hash = window_event_listener(leptos::ev::hashchange, move |_| {
         let view = Screen::from_hash(&hash_now());
         if app.view.get_untracked() != view {

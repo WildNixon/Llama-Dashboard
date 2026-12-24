@@ -18,7 +18,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dash_rig as R  # noqa: E402
 from dash_rig import call, together, wait, words  # noqa: E402
 
-LANE, TITLE, GRADER_VERSION = "G2", "Same as today, in Rust: old paths, quick Stop, models outlive the dashboard", "g2-v2"
+LANE, TITLE, GRADER_VERSION = "G2", "Same as today, in Rust: old paths, quick Stop, models outlive the dashboard", "g2-v3"
 
 OLD = {  # every field launcher.py gives, by place
     "": "ok ready time server models gpu watched log profile calls defaults events",
@@ -288,6 +288,35 @@ def crash_and_adopt(run):
             run.check("exit code when another program holds the dashboard's port", "eq", 2, rc)
 
 
+def foreign(run):
+    """Servers of the same name that the dashboard did not start and that nobody asked it to watch."""
+    w = run.world("foreign")
+    with run.unit("G2-NOT-OURS"):
+        away, here = w.single("beta", R.free_port()), w.single("beta", w.rport)
+        r = w.api("/api/server/start")
+        run.check("start on a port that another llama-server holds", "eq", [False, True], [r["ok"], "in use" in r["error"]])
+        w.post("/api/server/stop", {"confirm": True})
+        time.sleep(2)
+        run.check("Stop leaves both alone", "eq", [True, True], [R.alive(p.pid) for p in (away, here)])
+        w.end_dash()
+        w.start_dash()
+        time.sleep(1.5)
+        w.post("/api/server/stop", {"confirm": True})
+        run.check("so does a dashboard that starts beside them", "eq", [True, True], [R.alive(p.pid) for p in (away, here)])
+        here.kill()
+        here.wait()
+        w.up("alpha")
+        pid = w.state()["server"]["pid"]
+        os.kill(pid, signal.SIGKILL)
+        wait(lambda: w.state()["server"]["phase"] == "crashed", 10, "the crash of our own server is noticed")
+        w.up("alpha")
+        w.ok("/api/models/unload-all")
+        w.ok("/api/server/stop")
+        time.sleep(1)
+        run.check("the other one lives through our crash, start, unload and stop", "eq", [True, 200], [R.alive(away.pid), call("GET", "http://127.0.0.1:%s/health" % away.args[away.args.index("--port") + 1], timeout=3).status])
+        run.check("and ours is gone", "eq", [], [p for p in w.pids() if p != away.pid])
+
+
 def profiles(run):
     fleet = R.free_port()
     prof = {"small": {"description": "two small models", "refuse_if_shiro_running": True, "models": [{"id": "alpha", "role": "writer", "ctx": 2048, "slots": 1}, {"id": "beta", "role": "grader", "ctx": 3072, "slots": 2}]},
@@ -445,7 +474,7 @@ def stuck(run):
 def drive(run):
     return [(basics, ["G2-" + x for x in "STOPPED GUARD PAGES START LOAD ACTIVITY FIELDS EVICT UNLOAD BAD-MODEL STOP".split()]),
             (crash_and_adopt, ["G2-" + x for x in "CRASH ADOPT-SIGKILL ADOPT-SIGTERM WATCHED RESCAN PORTS".split()]),
-            (profiles, ["G2-PROFILE-APPLY", "G2-PROFILE-AGAIN", "G2-PROFILE-BLOCK"]), (settings, ["G2-SETTINGS", "G2-SETTINGS-PROFILE"]),
+            (foreign, ["G2-NOT-OURS"]), (profiles, ["G2-PROFILE-APPLY", "G2-PROFILE-AGAIN", "G2-PROFILE-BLOCK"]), (settings, ["G2-SETTINGS", "G2-SETTINGS-PROFILE"]),
             (stuck, ["G2-STOP-STUCK-APPLY", "G2-STOP-STUCK-RELOAD"])]
 
 
@@ -462,7 +491,7 @@ def honest_grade(result, run_dir):
 
 
 def selftest():
-    return R.selftest(LANE, drive, [("stop_waits", "G2-STOP-STUCK-APPLY"), ("kills_on_exit", "G2-ADOPT-SIGTERM"), ("origin_ok", "G2-GUARD"), ("rename", "G2-FIELDS")])
+    return R.selftest(LANE, drive, [("stop_waits", "G2-STOP-STUCK-APPLY"), ("kills_on_exit", "G2-ADOPT-SIGTERM"), ("origin_ok", "G2-GUARD"), ("rename", "G2-FIELDS"), ("adopts_any", "G2-NOT-OURS")])
 
 
 if __name__ == "__main__":

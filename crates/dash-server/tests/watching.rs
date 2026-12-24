@@ -227,7 +227,8 @@ async fn trouble_with_the_database_is_said_once_and_again_when_it_is_over() {
     assert!(log.contains("dash.db can be written again"), "{log}");
 }
 
-/// The page shows the speed of the last call beside the activity, so the two belong together.
+/// The page shows the speed of the last call beside the activity. The speed comes from the log, whose last line
+/// can arrive a moment after the model's own counters, above all on Windows.
 #[tokio::test]
 async fn the_speed_of_a_call_comes_with_its_end() {
     let d = Dash::new(json!({})).await;
@@ -236,13 +237,13 @@ async fn the_speed_of_a_call_comes_with_its_end() {
     for (n, tps) in (1..).zip([100, 300, 100, 300, 100, 300]) {
         d.fake(json!({"gen_tps": tps}));
         d.generate(A, 5, 60).await;
-        let s = d
-            .state_where("idle", 3, |s| {
-                let m = find(&s["models"], "id", A);
-                m["activity"] == "idle" && m["stats"]["tokens_out"] == n * 60
-            })
-            .await;
-        let shown = find(&s["models"], "id", A)["stats"]["tps_avg"].as_f64();
-        assert!((shown.unwrap() > 180.0) == (tps == 300), "{tps}: {shown:?}");
+        d.state_where("idle, with the speed of this call", 2, |s| {
+            let m = find(&s["models"], "id", A);
+            let fast = m["stats"]["tps_avg"].as_f64().map(|t| t > 180.0);
+            m["activity"] == "idle"
+                && m["stats"]["tokens_out"] == n * 60
+                && fast == Some(tps == 300)
+        })
+        .await;
     }
 }

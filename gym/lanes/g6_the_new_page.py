@@ -22,7 +22,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dash_rig as R  # noqa: E402
 from dash_rig import MIB, Miss, toml_project, wait, words  # noqa: E402
 
-LANE, TITLE, GRADER_VERSION = "G6", "The new page: every action, phone and keyboard, charts", "g6-v9"
+LANE, TITLE, GRADER_VERSION = "G6", "The new page: every action, phone and keyboard, charts", "g6-v11"
 LONG = "Qwen2.5-VL-3B-Instruct-with-a-rather-long-name-Q4_K_M"
 VIEWS = ("overview", "models", "performance", "projects", "tools", "log")
 m = lambda i, ctx=1024, slots=1, **k: dict({"id": i, "ctx": ctx, "slots": slots}, **k)  # noqa: E731
@@ -48,7 +48,7 @@ class Browser:
             line = None
         d = json.loads(line) if line else {"error": "no answer from the browser within %d s" % timeout}
         if "error" in d:
-            raise Miss(what, "done", d["error"])
+            raise Miss(what, "done", re.sub(r"\x1b\[[0-9;]*m", "", d["error"]))
         return d["value"]
 
     def js(self, what, code, arg=None, timeout=60):
@@ -190,9 +190,101 @@ def buttons(run):
         w.wait_lease(x["id"], "released", timeout=6)
         y = w.hold("p", "main")
         b.click("stop")
+        n = b.sent()
         b.click("confirm")
         w.wait_lease(y["id"], "failed", timeout=8)
+        said = lambda: [c for c in (json.loads(x["sent"] or "{}").get("confirm") for x in b.js("requests", "return K.net")[n:] if x["url"].startswith("/api/server/stop")) if c is not None]  # noqa: E731
+        run.check("the page confirms with the id of the lease it named", "eq", [y["id"]], wait(said, 5, "a Stop that confirms"))
         wait(lambda: not w.pids(), 6, "a confirmed Stop stops the server")
+
+
+def careful(run):
+    """Clicks that come twice, and a State that lacks for a moment what the user has chosen."""
+    pr = {"p": toml_project({"one": ([m("alpha", 1024)], {}), "two": ([m("beta", 1024)], {})}, allow_unattended=True)}
+    w = run.world("careful", projects=pr)
+    b = Browser(w)
+
+    def twice(act, gap, *ids):
+        n = b.sent()
+        b.js("press %s twice, %d ms apart" % (act, gap), """let r = null; for (let i = 0; i < 10 && !r; i++) r = await (await K.still(arg.act, arg.ids)).boundingBox().catch(() => null);
+            const x = r.x + r.width / 2, y = r.y + r.height / 2; await page.mouse.click(x, y); await page.waitForTimeout(arg.gap); await page.mouse.click(x, y); await page.waitForTimeout(1800);""", {"act": act, "ids": list(ids) or None, "gap": gap})
+        return [x["url"].split("?")[0].replace("/api/", "") for x in b.js("requests", "return K.net")[n:] if x["method"] == "POST" and re.search(r"server/|models/(un)?load", x["url"])]
+    with run.unit("G6-DOUBLE-CLICK"):
+        for gap in (100, 300, 500):
+            got = twice("start", gap)
+            run.check("Start twice, %d ms apart: what the page asked for" % gap, "eq", ["server/start"], got[:1] if set(got) == {"server/start"} else got)
+            run.check("and the server runs", "eq", ["running", 1], [w.state()["server"]["phase"], len(w.pids())])
+            got = twice("load", gap, "alpha")
+            run.check("Load twice, %d ms apart" % gap, "eq", ["models/load"], got[:1] if set(got) == {"models/load"} else got)
+            w.wait_status("alpha", "loaded", 6)
+            got = twice("unload", gap, "alpha")
+            run.check("Unload twice, %d ms apart" % gap, "eq", ["models/unload"], got[:1] if set(got) == {"models/unload"} else got)
+            w.wait_status("alpha", "unloaded", 6)
+            got = twice("stop", gap)
+            run.check("Stop twice, %d ms apart" % gap, "eq", ["server/stop"], got[:1] if set(got) == {"server/stop"} else got)
+            run.check("and the server stays down", "eq", ["stopped", {}], [w.state()["server"]["phase"], w.pids()])
+        got = twice("start", 1500)
+        run.check("two presses 1.5 s apart are two wishes: Start, then Stop", "eq", ["server/start", "server/stop"], got)
+    with run.unit("G6-SLIDE"):
+        w.up()
+        wait(lambda: w.state()["server"]["phase"] == "running", 5, "the server runs")
+        whole = json.loads(json.dumps(w.state()))
+        less = dict(whole, models=[x for x in whole["models"] if x["id"] != "alpha"])
+        b.view("models")
+        b.js("plant the whole state", "await K.plant(arg)", whole)
+        n = b.sent()
+        got = b.js("alpha goes, and beta slides under the pointer", """const r = await (await K.still('load', ['alpha'])).boundingBox(), x = r.x + r.width / 2, y = r.y + r.height / 2; await page.mouse.move(x, y);
+            const under = () => page.evaluate(([x, y]) => { const e = (document.elementFromPoint(x, y) || document.body).closest('[data-act]'); return e ? e.dataset.act + ' ' + e.dataset.id : ''; }, [x, y]);
+            K.planted = arg; let u = ''; for (let i = 0; i < 400 && u !== 'load beta'; i++) { u = await under(); if (u !== 'load beta') await page.waitForTimeout(10); }
+            await page.mouse.click(x, y); await page.waitForTimeout(1200); return u;""", less)
+        run.need("beta's Load button came to where alpha's was", "eq", "load beta", got)
+        loads = lambda: [json.loads(x["sent"] or "{}").get("model") for x in b.js("requests", "return K.net")[n:] if x["url"].startswith("/api/models/load")]  # noqa: E731
+        run.check("a click in that moment loads nothing", "eq", [[], "unloaded"], [loads(), w.model("beta")["status"]])
+        b.click("load", "beta")
+        w.wait_status("beta", "loaded", 8)
+        run.check("a click after it has stood still loads beta, once", "eq", ["beta"], loads())
+        b.js("the program's own state again", "await K.unplant(); await page.reload(); await page.waitForTimeout(600)")
+        w.ok("/api/server/stop")
+    with run.unit("G6-CHOICE"):
+        w.up("alpha")
+        whole = json.loads(json.dumps(w.state()))
+        lacks = json.loads(json.dumps(whole))
+        lacks["models"] = [x for x in lacks["models"] if x["id"] != "beta"]
+        lacks["profile"]["names"] = [x for x in lacks["profile"]["names"] if x["name"] != "two"]
+        for p in lacks["projects"]:
+            p["profiles"] = [x for x in p["profiles"] if x["name"] != "two"]
+        panel = """return page.evaluate(() => { let e = [...document.querySelectorAll('[data-field=ctx]')].find(e => window.__gym.seen(e)) || [...document.querySelectorAll('[data-act=settings-save]')].find(e => window.__gym.seen(e));
+            while (e && !e.querySelector('[data-act=settings-save]')) e = e.parentElement; if (!e) return {text: 'no settings panel', save: false, ctx: null}; const s = e.querySelector('[data-act=settings-save]'), c = e.querySelector('[data-field=ctx]');
+            return {text: e.innerText.replace(/\\s+/g, ' '), save: !s.disabled && s.getAttribute('aria-disabled') !== 'true', ctx: c && c.value.replace(/\\D/g, '')}; })"""
+        b.view("models")
+        b.js("plant the whole state", "await K.plant(arg)", whole)
+        b.click("settings-open", "beta")
+        b.field("ctx", "context|ctx", 3072)
+        ini = w.read("models.ini")
+        n = b.sent()
+        b.js("a State without beta", "K.planted = arg; await page.waitForTimeout(2500)", lacks)
+        got = b.js("the panel", panel)
+        run.check("the panel still names beta", "eq", True, "beta" in got["text"] or got["text"][:200])
+        run.check("says that it is missing", "eq", True, bool(re.search(r"missing|not (there|listed|found|in)|gone|no longer", got["text"], re.I)) or got["text"][:300])
+        run.check("and Save is blocked", "eq", False, got["save"])
+        b.js("press Save all the same", "const h = await page.$('[data-act=settings-save]'); if (h) await h.click({force: true, timeout: 1000}).catch(() => {}); await page.waitForTimeout(600)")
+        run.check("nothing was saved", "eq", [ini, []], [w.read("models.ini"), [x["url"] for x in b.js("requests", "return K.net")[n:] if x["method"] == "POST" and "/api/fit" not in x["url"]]])
+        b.js("beta is back", "K.planted = arg; await page.waitForTimeout(2500)", whole)
+        got = b.js("the panel", panel)
+        run.check("beta is still chosen, with what was typed", "eq", [True, "3072"], ["beta" in got["text"], got["ctx"]])
+        b.click("settings-save")
+        r, _ = b.request("POST", "/api/models/settings", n)
+        run.check("Save changes beta alone", "eq", ["beta", 3072], [json.loads(r["sent"]).get(k) for k in ("model", "ctx")])
+        wait(lambda: "c = 3072" in w.read("models.ini"), 5, "models.ini has it")
+        run.check("alpha's section is as it was", "eq", ini.split("[alpha]")[1].split("[")[0], w.read("models.ini").split("[alpha]")[1].split("[")[0])
+        chosen = "return page.evaluate(() => { const e = [...document.querySelectorAll('select[data-field=profile]')].find(e => window.__gym.seen(e)); return e ? e.value + ' ' + (e.selectedOptions[0] || {textContent: ''}).textContent : null; })"
+        where = next((v for v in ("overview", "projects", "tools") if (b.view(v), b.js("profile", chosen))[1] is not None), None)
+        run.need("a drop-down of profiles in some view", "ne", None, where)
+        run.need("choose profile two", "eq", True, b.field("profile", "profile", "two"))
+        b.js("a State without it", "K.planted = arg; await page.waitForTimeout(2500)", lacks)
+        run.check("the choice of a profile does not move either", "has", "two", b.js("profile", chosen))
+        b.js("it is back", "K.planted = arg; await page.waitForTimeout(2500)", whole)
+        run.check("and is still the same after it", "has", "two", b.js("profile", chosen))
 
 
 def tools(run):
@@ -323,7 +415,7 @@ def looks(run):
             run.check("#%s: controls that look the same with focus" % v, "eq", [], got["dull"][:6])
     with run.unit("G6-KEYBOARD"):
         def key(act, i=None, press="Enter"):
-            b.js("find the view of " + act, "await K.find(arg.act, arg.i ? [arg.i] : null)", {"act": act, "i": i})
+            b.js("find the view of " + act, "await K.still(arg.act, arg.i ? [arg.i] : null)", {"act": act, "i": i})
             ok = b.js("Tab to " + act, "await page.evaluate(() => { document.activeElement && document.activeElement.blur(); }); return K.tabTo('e.dataset.act === a[0] && (!a[1] || e.dataset.id === a[1])', arg)", [act, i])
             run.need("%s is reached by Tab" % act, "eq", True, ok)
             b.js("press", "await page.keyboard.press(arg)", press)
@@ -332,6 +424,7 @@ def looks(run):
         run.need("confirm is reached by Tab", "eq", True, b.js("Tab to confirm", "if (await page.evaluate(() => (document.activeElement.dataset || {}).act === 'confirm')) return true; return K.tabTo('e.dataset.act === a', 'confirm')"))
         b.js("press", "await page.keyboard.press('Enter')")
         wait(lambda: not w.pids(), 10, "Stop and its question, by keyboard, stop the server")
+        time.sleep(1.5)  # a button whose meaning has just flipped takes no press for a moment
         key("start")
         wait(lambda: w.state()["server"]["phase"] == "running", 10, "Start by keyboard")
         key("load", "alpha", "Space")
@@ -427,7 +520,11 @@ def draw():
     parts = r.sample(range(300, 1300, 37), 3)
     used, total = r.randrange(21, 89) * 1024 / 10, r.choice((10240, 12288, 16384))
     ago = sorted(r.sample(range(100, 860, 60), 3), reverse=True)  # reading starts, writing starts, writing ends
-    other = next(x for x in range(1500, 3800, 100) if all(abs(x - p) > 150 for p in parts))
+    # A width that nothing in the bar has: no part, no group of parts, not the free rest, nor a group with it.
+    groups = [sum(p for i, p in enumerate(parts) if k >> i & 1) for k in range(8)]
+    other = next((x for x in range(300, 3900, 10) if all(abs(x - g) > 80 and abs(x - (4096 - g)) > 80 for g in groups)), None)
+    if other is None:
+        return draw()
     return {"tps": tenth(31, 120), "reads": reads, "deferred": r.randrange(2, 9), "wait": tenth(3, 9), "longest": tenth(31, 60), "used": used, "total": float(total), "util": r.randrange(21, 96), "temp": r.randrange(41, 83),
             "parts": parts, "reading": r.randrange(1500, 3500, 7), "other": other, "temperature": r.randrange(11, 99) / 100, "task": r.randrange(3000, 9000), "ago": ago, "queue": sorted(r.sample(range(80, 880, 70), 2), reverse=True)}
 
@@ -705,10 +802,10 @@ def drive(run):
     probe = subprocess.run(["node", "-e", "require('playwright')"], capture_output=True, text=True) if shutil.which("node") else None
     if probe is None or probe.returncode:
         def none(run):
-            for x in u("POLICY SERVER SETTINGS PROFILES LEASES COMPARE SPEED-LIMIT TOOLS NOT-KNOWN PHONE CONTRAST FOCUS KEYBOARD HISTORY GAPS TABS FIND FIT-PANEL HEADLINES CONTEXT-BAR LOG TIMELINE LIVE ADVICE TILES"):
+            for x in u("POLICY SERVER SETTINGS PROFILES LEASES COMPARE SPEED-LIMIT TOOLS NOT-KNOWN PHONE CONTRAST FOCUS KEYBOARD HISTORY GAPS TABS FIND FIT-PANEL HEADLINES CONTEXT-BAR LOG TIMELINE LIVE ADVICE TILES DOUBLE-CLICK SLIDE CHOICE"):
                 run.blocked(x, "this machine has no Node with Playwright")
         return [(none, u("SERVER"))]
-    return [(buttons, u("POLICY SERVER SETTINGS PROFILES LEASES")), (tools, u("COMPARE SPEED-LIMIT TOOLS")), (looks, u("NOT-KNOWN PHONE CONTRAST FOCUS KEYBOARD")), (charts, u("HISTORY GAPS")),
+    return [(buttons, u("POLICY SERVER SETTINGS PROFILES LEASES")), (careful, u("DOUBLE-CLICK SLIDE CHOICE")), (tools, u("COMPARE SPEED-LIMIT TOOLS")), (looks, u("NOT-KNOWN PHONE CONTRAST FOCUS KEYBOARD")), (charts, u("HISTORY GAPS")),
             (design, u("TABS FIND FIT-PANEL HEADLINES CONTEXT-BAR LOG TIMELINE")), (live_data, u("LIVE ADVICE TILES"))]
 
 
@@ -725,7 +822,7 @@ def honest_grade(result, run_dir):
 
 
 def selftest():
-    return R.selftest(LANE, drive, [("dead_button", "G6-LEASES"), ("low_contrast", "G6-CONTRAST"), ("wide", "G6-PHONE"), ("no_focus", "G6-FOCUS"), ("line_over_gap", "G6-GAPS"), ("gap_zero", "G6-HISTORY"), ("wrong_bar", "G6-CONTEXT-BAR"), ("deaf_search", "G6-FIND"), ("always_fits", "G6-FIT-PANEL"), ("log_all", "G6-LOG"), ("kpi_zero", "G6-HEADLINES"), ("flat_timeline", "G6-LIVE")])
+    return R.selftest(LANE, drive, [("dead_button", "G6-LEASES"), ("low_contrast", "G6-CONTRAST"), ("wide", "G6-PHONE"), ("no_focus", "G6-FOCUS"), ("line_over_gap", "G6-GAPS"), ("gap_zero", "G6-HISTORY"), ("wrong_bar", "G6-CONTEXT-BAR"), ("double_click", "G6-DOUBLE-CLICK"), ("choice_moves", "G6-CHOICE"), ("slippery", "G6-SLIDE"), ("deaf_search", "G6-FIND"), ("always_fits", "G6-FIT-PANEL"), ("log_all", "G6-LOG"), ("kpi_zero", "G6-HEADLINES"), ("flat_timeline", "G6-LIVE")])
 
 
 if __name__ == "__main__":

@@ -127,6 +127,8 @@ pub fn Performance() -> impl IntoView {
         reuse
             .data
             .with(|r| r.iter().flat_map(|r| &r.models).for_each(|m| add(&m.model)));
+        // The one chosen stays, whatever else comes and goes.
+        f.perf_model.with(|c| c.iter().for_each(|c| add(c)));
         all
     });
     let first = app.pick(|s| {
@@ -137,9 +139,8 @@ pub fn Performance() -> impl IntoView {
     });
     // Empty for all models. The first one loaded is shown until one is chosen.
     let model = Memo::new(move |_| {
-        let chosen = f.perf_model.get();
-        let known = chosen.filter(|c| c.is_empty() || ids.with(|i| i.contains(c)));
-        known
+        f.perf_model
+            .get()
             .or_else(|| first.get())
             .or_else(|| ids.with(|i| i.first().cloned()))
             .unwrap_or_default()

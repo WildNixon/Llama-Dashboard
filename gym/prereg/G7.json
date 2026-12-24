@@ -12,7 +12,7 @@
  "unit_of_inference": "one named behaviour, driven with inputs the grader chose; it holds when every one of its checks holds. Checks are never averaged",
  "statistic": "units that hold; the headline (percent of units that hold) is only for the chart",
  "min_n": {
-  "units": 21
+  "units": 23
  },
  "bars": [
   {
@@ -103,7 +103,7 @@
   {
    "id": "G7-BENCH-BETTER",
    "req": "DIAG-03",
-   "what": "one change made four times as fast is recommended; the setup is back",
+   "what": "one change made four times as fast is recommended; the setup is back; Bench.keep, pasted into the project's file, gives the tested setup, for a context and for the cache types",
    "p": "P0"
   },
   {
@@ -119,6 +119,12 @@
    "p": "P0"
   },
   {
+   "id": "G7-BENCH-REFUSES",
+   "req": "DIAG-03",
+   "what": "a speed test refuses settings that are not on its list, such as log-file, also hidden in a name or value, and then runs nothing",
+   "p": "P0"
+  },
+  {
    "id": "G7-REUSE",
    "req": "DIAG-04",
    "what": "/api/reuse equals the ledger, by project and model",
@@ -128,6 +134,12 @@
    "id": "G7-GW-RULES",
    "req": "DIAG-05",
    "what": "409, 404 and 403 as written; refused requests reach no model",
+   "p": "P0"
+  },
+  {
+   "id": "G7-GW-PATHS",
+   "req": "DIAG-05",
+   "what": "only what is below /v1/ is passed on: paths that climb out of it, plain or percent-encoded, are refused and reach no router",
    "p": "P0"
   },
   {
@@ -243,6 +255,30 @@
    "before_data": "gym/series/G7.json held no point: no counted data existed",
    "reason": "docs/API.md, Findings, now says when slow_prompt speaks: 500 new tokens and reads of 1 s or more against earlier calls. The lane's prompts took 0.7 s, so the program was right to be silent",
    "what": "the 0.7 s prompts must now give no slow_prompt, and 6 further prompts of 1000 tokens at 500 tok/s (2 s) must; grader g7-v5. No bar moved"
+  },
+  {
+   "id": "A5",
+   "at": "2026-12-24T06:34:04+00:00",
+   "by": "independent grader session",
+   "before_data": "gym/series/G7.json held no point: no counted data existed",
+   "reason": "behaviours from the server's review, told to the grader by the contract's owner without the code",
+   "what": "units G7-GW-PATHS and G7-BENCH-REFUSES added; min_n is 23; grader g7-v6. No bar moved"
+  },
+  {
+   "id": "A6",
+   "at": "2026-12-24T06:38:52+00:00",
+   "by": "independent grader session",
+   "before_data": "gym/series/G7.json held no point: no counted data existed",
+   "reason": "G7-BENCH-KEEP recommended a change by chance when the machine was busy",
+   "what": "its samples last 0.8 s, where they lasted 0.4; the bar is unchanged. No bar moved"
+  },
+  {
+   "id": "A7",
+   "at": "2026-12-24T07:15:57+00:00",
+   "by": "independent grader session",
+   "before_data": "gym/series/G7.json held no point: no counted data existed",
+   "reason": "docs/API.md after the reviews of server and page: Bench.keep and keep_where",
+   "what": "G7-BENCH-BETTER pastes the text into the project's file and checks what llama-server gets; grader g7-v7. No bar moved"
   }
  ]
 }

@@ -108,10 +108,17 @@ fn FitTool() -> impl IntoView {
     let model = Signal::derive(move || Some(f.tool_model.get()).filter(|m| !m.is_empty()));
     let profile = Signal::derive(move || Some(f.tool_profile.get()).filter(|p| !p.is_empty()));
     let missing = |chosen: Signal<Option<String>>, what: &'static str| {
-        Signal::derive(move || {
-            chosen
-                .with(Option::is_none)
-                .then(|| format!("There is no {what} to choose yet."))
+        let there = app.pick(move |s| {
+            chosen.with(|c| {
+                c.as_ref().is_none_or(|c| match what {
+                    "model" => s.models.iter().any(|m| m.id == *c),
+                    _ => profile_of(s, c).is_some(),
+                })
+            })
+        });
+        Signal::derive(move || match chosen.get() {
+            None => Some(format!("There is no {what} to choose yet.")),
+            Some(c) => (!there.get()).then(|| words::gone(&c)),
         })
     };
     let run_model = move |_| {
@@ -287,7 +294,11 @@ fn BenchTool() -> impl IntoView {
                 let model = f.tool_model.get();
                 let key = f.tool_profile.get();
                 let Some(p) = profile_of(s, &key) else {
-                    return Some("No profile to test. Add one in the projects folder.".to_owned());
+                    return Some(if key.is_empty() {
+                        "No profile to test. Add one in the projects folder.".to_owned()
+                    } else {
+                        words::gone(&key)
+                    });
                 };
                 let ids: Vec<&str> = p.models.iter().map(|m| m.id.as_str()).collect();
                 (!ids.contains(&model.as_str())).then(|| {
