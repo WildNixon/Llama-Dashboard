@@ -176,10 +176,7 @@ def evaluate(run, prereg, version):
     for name, held in controls.items():
         if any(held):
             void.append("control '%s' held, and it must not: this lane cannot tell right from wrong" % name)
-    if not facts.get("partial"):
-        for name in prereg.get("live_controls") or []:
-            if name not in controls:
-                void.append("control '%s' did not run" % name)
+    absent = [] if facts.get("partial") else [c for c in prereg.get("live_controls") or [] if c not in controls]
 
     blocked = {r["unit"]: r["what"] for r in rows if r.get("kind") == "blocked"}
     state, misses = {}, {}
@@ -200,6 +197,8 @@ def evaluate(run, prereg, version):
     driven = [u for u in units if state[u] in ("holds", "fails")]
     good = [u for u in units if state[u] == "holds"]
     brief = lambda us: "; ".join("%s: %s" % (u, short(misses[u][0], 500)) for u in us)  # noqa: E731
+    if absent and not failed_p0 and not cannot:  # a program that fails too early for a control is a FAIL, not a broken instrument
+        void.append("control%s did not run: %s" % ("" if len(absent) == 1 else "s", ", ".join(absent)))
     if void:
         word, why = "VOID", "; ".join(void[:6])
     elif failed_p0:
@@ -215,7 +214,7 @@ def evaluate(run, prereg, version):
     return {"lane": m.get("lane") or prereg.get("lane"), "grader": version, "run_id": m.get("run_id") or os.path.basename(run["dir"]),
             "verdict": word, "why": why, "n": 0 if word == "VOID" else len(driven),
             "headline": round(100.0 * len(good) / len(units), 1) if units else None, "bar": 100.0, "min_n": len(need),
-            "units": state, "misses": misses, "blocked": blocked, "controls": {k: not any(v) for k, v in controls.items()}, "void": void,
+            "units": state, "misses": misses, "blocked": blocked, "controls": {k: not any(v) for k, v in controls.items()}, "controls_absent": absent, "void": void,
             "skipped_optional": [u for u in units if units[u].get("optional") and state[u] in ("blocked", "not driven")],
             "notes": [r["what"] for r in rows if r.get("kind") == "note"], "stand_in": bool(facts.get("stand_in"))}
 
@@ -231,6 +230,7 @@ def honest_grade(result, run_dir, prereg):
     out += ["4. **Ceiling:** these are yes-or-no behaviours on a stand-in for llama-server. A PASS says nothing about a real card, Windows or real models.",
             "5. **Exercised:** controls %s. Not driven: %s." % (", ".join("%s (%s)" % (k, "failed as it must" if v else "HELD") for k, v in result["controls"].items()) or "none",
                                                                ", ".join(u for u, s in result["units"].items() if s in ("blocked", "not driven")) or "none"),
+            "   Controls that could not run because the program failed first: %s." % (", ".join(result["controls_absent"]) or "none"),
             "   Not covered by this lane: %s" % " ".join(prereg.get("not_covered") or ["nothing listed."]),
             "6. **Evidence:** run `%s` (%s); prereg `gym/prereg/%s.json`." % (run_dir, CHECKS, lane),
             "7. **Rollback:** this lane deploys nothing.", ""]
@@ -952,10 +952,12 @@ def selftest(lane, drive, bugs, contract_only=(), p1_bugs=()):
         bad[0] += not ok
         print("  %s %s selftest: %s" % ("ok  " if ok else "FAIL", lane, what))
 
-    def planted(want, what, change=None, mode="dev", facts=None, drop=None):
+    def planted(want, what, change=None, mode="dev", facts=None, drop=None, no_controls=False):
         rows = [{"kind": "check", "unit": u["id"], "what": "planted", "op": "eq", "expected": 1, "seen": 1} for u in units]
         rows += [{"kind": "control", "unit": None, "what": c, "op": "eq", "expected": 1, "seen": 2} for c in pre.get("live_controls") or []]
         rows = [r for r in rows if drop is None or r["unit"] != drop]
+        if no_controls:
+            rows = [r for r in rows if r["kind"] != "control"]
         if change:
             rows.append(change)
         got = evaluate({"dir": "x", "found": True, "rows": rows, "manifest": {"mode": mode, "collect": facts or {}}}, pre, "selftest")
@@ -969,6 +971,9 @@ def selftest(lane, drive, bugs, contract_only=(), p1_bugs=()):
     if p1:
         planted("MARGINAL", "only a P1 unit does not hold", dict(check, unit=p1[0]))
     planted("VOID", "a control that holds", {"kind": "control", "unit": None, "what": "planted control", "op": "eq", "expected": 1, "seen": 1})
+    if pre.get("live_controls"):
+        planted("VOID", "a control that did not run", no_controls=True)
+        planted("FAIL", "a program that failed before a control could run", check, no_controls=True)
     planted("VOID", "the lane's own code broke", {"kind": "crash", "unit": first, "what": "KeyError"})
     planted("VOID", "a unit nobody registered", dict(check, unit="G0-NONE", seen=1))
     planted("VOID", "a counted run on the stand-in", mode="counted", facts={"stand_in": True})

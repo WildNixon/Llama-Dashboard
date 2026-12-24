@@ -152,12 +152,12 @@
   {
    "name": "entropy-in-nats",
    "expect": "the same entropy in nats must not pass for bits",
-   "void_if": "it holds"
+   "void_if": "it holds, or did not run though no unit failed"
   },
   {
    "name": "one-byte-more",
    "expect": "the server's own bytes with one space more must not pass for equal",
-   "void_if": "it holds"
+   "void_if": "it holds, or did not run though no unit failed"
   },
   {
    "name": "grader_selfcheck",
@@ -171,7 +171,7 @@
   }
  ],
  "decision_rule": {
-  "VOID": "a control holds or did not run, the self-check fails, the lane's own code breaks, or checks come for a unit not registered here (n = 0)",
+  "VOID": "a control holds, or did not run though no unit failed; the self-check fails, the lane's own code breaks, or checks come for a unit not registered here (n = 0)",
   "FAIL": "a P0 unit was driven and does not hold, however many others do",
   "STARVED": "no P0 unit fails, but one could not be driven because this machine lacks something, or the build gave no programs; the rows say what",
   "MEASURING": "no P0 unit fails, and some were not driven (GYM_ONLY picked a part)",

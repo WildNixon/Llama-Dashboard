@@ -154,12 +154,12 @@
   {
    "name": "repeat-counted-as-new-*",
    "expect": "the ledger's real row for a repeated prompt must not match the counts of an unrepeated one",
-   "void_if": "it holds"
+   "void_if": "it holds, or did not run though no unit failed"
   },
   {
    "name": "wrong-shape-*",
    "expect": "an invented release line must not match the real sample's shapes",
-   "void_if": "it holds"
+   "void_if": "it holds, or did not run though no unit failed"
   },
   {
    "name": "grader_selfcheck",
@@ -173,7 +173,7 @@
   }
  ],
  "decision_rule": {
-  "VOID": "a control holds or did not run, the self-check fails, the lane's own code breaks, or checks come for a unit not registered here (n = 0)",
+  "VOID": "a control holds, or did not run though no unit failed; the self-check fails, the lane's own code breaks, or checks come for a unit not registered here (n = 0)",
   "FAIL": "a P0 unit was driven and does not hold, however many others do",
   "STARVED": "no P0 unit fails, but one could not be driven because this machine lacks something, or the build gave no programs; the rows say what",
   "MEASURING": "no P0 unit fails, and some were not driven (GYM_ONLY picked a part)",

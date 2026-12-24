@@ -124,17 +124,17 @@
   {
    "name": "rotated-ledger",
    "expect": "the rows compared with the ledger shifted by one call must differ",
-   "void_if": "it holds"
+   "void_if": "it holds, or did not run though no unit failed"
   },
   {
    "name": "one-call-lost",
    "expect": "the rows without one of them must differ",
-   "void_if": "it holds"
+   "void_if": "it holds, or did not run though no unit failed"
   },
   {
    "name": "idle-in-the-prompt-*",
    "expect": "one 'idle' put among the readings of the prompt phase must be noticed",
-   "void_if": "it holds"
+   "void_if": "it holds, or did not run though no unit failed"
   },
   {
    "name": "grader_selfcheck",
@@ -148,7 +148,7 @@
   }
  ],
  "decision_rule": {
-  "VOID": "a control holds or did not run, the self-check fails, the lane's own code breaks, or checks come for a unit not registered here (n = 0)",
+  "VOID": "a control holds, or did not run though no unit failed; the self-check fails, the lane's own code breaks, or checks come for a unit not registered here (n = 0)",
   "FAIL": "a P0 unit was driven and does not hold, however many others do",
   "STARVED": "no P0 unit fails, but one could not be driven because this machine lacks something, or the build gave no programs; the rows say what",
   "MEASURING": "no P0 unit fails, and some were not driven (GYM_ONLY picked a part)",
