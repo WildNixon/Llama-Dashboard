@@ -3,7 +3,7 @@ use crate::{answer, api::Shared};
 use axum::{
     body::{Body, Bytes},
     extract::{OriginalUri, Path, State},
-    http::{HeaderMap, HeaderName, Method, StatusCode, header},
+    http::{HeaderMap, HeaderName, Method, StatusCode, Uri, header},
     response::Response,
 };
 use dash_core::{
@@ -12,6 +12,7 @@ use dash_core::{
     util,
 };
 use futures_util::{Stream, StreamExt};
+use reqwest::Url;
 use serde_json::Value;
 use std::{
     pin::Pin,
@@ -59,6 +60,41 @@ fn with_model(app: &App, project: &str, body: Bytes) -> (Bytes, String) {
     }
 }
 
+/// The server's address for a gateway path. None for a path that is not plainly below `/v1/`: the HTTP client works out
+/// `..`, and the server may read percent signs again, so nothing that either could take for another path goes on.
+fn target(router: &str, uri: &Uri) -> Option<Url> {
+    let rest = uri.path().strip_prefix("/gw/")?.split_once('/')?.1;
+    let plain = |part: &str| {
+        decoded(part).is_some_and(|d| {
+            !matches!(d.as_slice(), b"." | b"..")
+                && !d
+                    .iter()
+                    .any(|b| matches!(b, b'/' | b'\\' | b'%') || b.is_ascii_control())
+        })
+    };
+    if !rest.starts_with("v1/") || !rest.split('/').all(plain) {
+        return None;
+    }
+    let mut url = Url::parse(&format!("{router}/{rest}")).ok()?;
+    url.set_query(uri.query());
+    url.path().starts_with("/v1/").then_some(url)
+}
+
+/// With its percent signs read. None when one is not followed by two digits.
+fn decoded(part: &str) -> Option<Vec<u8>> {
+    let mut out = vec![];
+    let mut bytes = part.bytes();
+    while let Some(b) = bytes.next() {
+        out.push(if b == b'%' {
+            let mut digit = || (bytes.next()? as char).to_digit(16);
+            (digit()? * 16 + digit()?) as u8
+        } else {
+            b
+        });
+    }
+    Some(out)
+}
+
 pub async fn forward(
     State(s): State<Shared>,
     Path((project, _)): Path<(String, String)>,
@@ -67,6 +103,12 @@ pub async fn forward(
     headers: HeaderMap,
     body: Body,
 ) -> Response {
+    let Some(to) = target(&s.app.cfg.router_url(), &uri) else {
+        return answer::error(
+            404,
+            "Only plain paths below /gw/<project>/v1/ are passed on. Use the dashboard's own API for anything else.",
+        );
+    };
     let pass = match s.app.enter_gateway(&project) {
         Ok(p) => p,
         Err(Closed::UnknownProject(e)) => return answer::error(404, e),
@@ -81,11 +123,6 @@ pub async fn forward(
         );
     };
     let (body, model) = with_model(&s.app, &project, body);
-    let path = uri.path_and_query().map_or("", |p| p.as_str());
-    let rest = path
-        .strip_prefix("/gw/")
-        .and_then(|p| p.split_once('/'))
-        .map_or("", |(_, rest)| rest);
     let is_call = method == Method::POST && !model.is_empty();
     let begun = Instant::now();
     let call = GatewayCall {
@@ -96,7 +133,7 @@ pub async fn forward(
     };
     let sent = s
         .http
-        .request(method, format!("{}/{rest}", s.app.cfg.router_url()))
+        .request(method, to)
         .headers(passed(&headers))
         .body(body)
         .send()
@@ -256,6 +293,21 @@ fn has_output(v: &Value) -> bool {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_path_keeps_its_letters() {
+        let to = |p: &str| {
+            let uri: Uri = format!("/gw/one/{p}").parse().unwrap();
+            target("http://h:1", &uri).map(|u| u.to_string())
+        };
+        let same = |p: &str| assert_eq!(to(p), Some(format!("http://h:1/{p}")));
+        same("v1/chat/completions");
+        same("v1/models/a%20b?x=%2e%2e/&y=1");
+        same("v1/a..b/...");
+        for p in ["v1/a%2", "v1/%zz", "v1/a%00", "v1", "v2/x", "v1x/y"] {
+            assert_eq!(to(p), None, "{p}");
+        }
+    }
 
     #[test]
     fn the_first_piece_with_output() {

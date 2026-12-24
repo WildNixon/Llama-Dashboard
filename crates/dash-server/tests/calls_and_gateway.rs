@@ -495,3 +495,59 @@ async fn end_times_do_not_depend_on_when_the_log_is_read() {
     })
     .await;
 }
+
+/// One request with its path exactly as given; a normal client would tidy it up first. Returns the status.
+async fn raw(d: &Dash, path: &str, body: Value) -> u16 {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let mut c = tokio::net::TcpStream::connect(("127.0.0.1", d.port))
+        .await
+        .unwrap();
+    let body = body.to_string();
+    let head = format!(
+        "POST {path} HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        d.port,
+        body.len()
+    );
+    c.write_all((head + &body).as_bytes()).await.unwrap();
+    let mut answer = String::new();
+    c.read_to_string(&mut answer).await.unwrap();
+    answer.split(' ').nth(1).unwrap().parse().unwrap()
+}
+
+#[tokio::test]
+async fn the_gateway_passes_nothing_but_v1() {
+    let d = Dash::new(json!({})).await;
+    d.project("one", "allow_unattended = true", "");
+    d.leased("one", json!({})).await;
+    let model = json!({"model": A});
+    for path in [
+        "v1/../models/unload",
+        "v1/%2e%2e/models/unload",
+        "v1/%2E./models/unload",
+        "v1/x/../../models/unload",
+        "v1/..%2fmodels/unload",
+        "v1/..%5cmodels%5cunload",
+        "v1/%252e%252e/models/unload",
+        "v1/..\\models\\unload",
+        "v1/./models/unload",
+        "models/unload",
+        "%76%31/../models/unload",
+    ] {
+        assert_eq!(
+            raw(&d, &format!("/gw/one/{path}"), model.clone()).await,
+            404,
+            "{path}"
+        );
+    }
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(d.model(A).await["status"], "loaded");
+    // What is allowed stays as it is, also with a query.
+    let ask = json!({"model": "writer", "prompt": "a", "max_tokens": 3});
+    for path in ["v1/completions", "v1/completions?a=../b"] {
+        assert_eq!(
+            raw(&d, &format!("/gw/one/{path}"), ask.clone()).await,
+            200,
+            "{path}"
+        );
+    }
+}
