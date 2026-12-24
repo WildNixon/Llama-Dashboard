@@ -1,0 +1,214 @@
+//! Fit, probe, projects, import and the speed test.
+mod common;
+use common::*;
+use serde_json::{Value, json};
+
+#[tokio::test]
+async fn fit_and_probe() {
+    let d = Dash::new(json!({})).await;
+    d.project("one", "", "");
+    let f = d
+        .act("/api/fit", json!({"model": A, "ctx": 4096, "slots": 1}))
+        .await;
+    let m = &f["models"][0];
+    assert_eq!((&m["id"], &m["ctx_mib"]), (&json!(A), &json!(128.0)), "{f}");
+    assert!(f["verdict"].is_string());
+    let f = d.act("/api/fit", json!({"profile": "small"})).await;
+    assert_eq!(f["models"].as_array().unwrap().len(), 2);
+    d.fails("/api/fit", json!({"model": "nope"}), "models.ini")
+        .await;
+    assert_eq!(d.post("/api/fit", json!({})).await.0, 400);
+
+    let ask = json!({"model": A, "prompt": "one two three", "n_predict": 6, "top": 5});
+    d.fails("/api/probe", ask.clone(), "not running").await;
+    d.act("/api/server/start", json!({})).await;
+    d.fails("/api/probe", ask.clone(), "not loaded").await;
+    assert_eq!(
+        d.model(A).await["status"],
+        "unloaded",
+        "a probe loaded a model"
+    );
+    d.load(A).await;
+    let p = d.act("/api/probe", ask).await;
+    let tokens = p["tokens"].as_array().unwrap();
+    assert_eq!(tokens.len(), 6, "{p}");
+    assert!(
+        tokens
+            .iter()
+            .all(|t| t["top"].as_array().unwrap().len() <= 5 && t["entropy"].as_f64() >= Some(0.0))
+    );
+}
+
+#[tokio::test]
+async fn projects_change_without_a_restart() {
+    let d = Dash::new(json!({})).await;
+    d.project("one", "", "");
+    let projects = async || d.ok("/api/projects").await["projects"].clone();
+    assert!(find(&projects().await, "id", "one")["error"].is_null());
+    d.write("projects/one.toml", "name = [broken");
+    let p = projects().await;
+    assert!(find(&p, "id", "one")["error"].is_string());
+    assert_eq!(
+        find(&p, "id", "default")["profiles"]
+            .as_array()
+            .unwrap()
+            .len(),
+        4
+    );
+    d.project("one", "", "");
+    d.act("/api/projects/import", json!({})).await;
+    assert!(d.path("projects/imported.toml").is_file());
+    let before = d.read("projects/imported.toml");
+    d.fails("/api/projects/import", json!({}), "").await;
+    assert_eq!(d.read("projects/imported.toml"), before);
+}
+
+#[tokio::test]
+async fn a_slow_or_silent_model_is_not_ready() {
+    let d = Dash::new(json!({})).await;
+    d.project("one", "", "");
+    let toml = d
+        .read("projects/one.toml")
+        .replace("slots = 1", "slots = 1, min_tps = 100");
+    d.write("projects/one.toml", &toml);
+    d.fake(json!({"gen_tps": 20}));
+    let r = d
+        .fails("/api/profile/apply", json!({"name": "one/p"}), "")
+        .await;
+    assert!(
+        r["error"].to_string().contains("tok/s") && r["record"]["ready"] == false,
+        "{r}"
+    );
+    d.fake(json!({"no_output": [A]}));
+    d.fails("/api/profile/apply", json!({"name": "one/p"}), A)
+        .await;
+    let ready = d.ok("/api/profile/ready").await;
+    assert_eq!(ready["ready"], false);
+    d.fake(json!({}));
+    assert_eq!(
+        d.act("/api/profile/apply", json!({"name": "one/p"})).await["record"]["ready"],
+        true
+    );
+}
+
+async fn bench_is(d: &Dash, status: &str) -> Value {
+    d.until(&format!("the speed test is {status}"), 50, async || {
+        d.ok("/api/bench").await["bench"]["status"] == status
+    })
+    .await;
+    d.ok("/api/bench").await["bench"].clone()
+}
+
+fn bench(more: Value) -> Value {
+    let mut b =
+        json!({"profile": "small", "model": A, "n_predict": 20, "repeats": 1, "prompt": "a b c"});
+    b.as_object_mut()
+        .unwrap()
+        .extend(more.as_object().unwrap().clone());
+    b
+}
+
+#[tokio::test]
+async fn a_speed_test_puts_everything_back() {
+    let mut d = Dash::new(json!({})).await;
+    assert!(d.ok("/api/bench").await["bench"].is_null());
+    d.act("/api/profile/apply", json!({"name": "small2"})).await;
+    let files = (d.read("models.ini"), d.read("profiles.json"));
+    assert_eq!(
+        d.post("/api/bench/start", bench(json!({}))).await.0,
+        409,
+        "it takes the card from a setup"
+    );
+    d.act("/api/bench/start", bench(json!({"confirm": true})))
+        .await;
+    d.fails(
+        "/api/bench/start",
+        bench(json!({"confirm": true})),
+        "already running",
+    )
+    .await;
+    d.fails("/api/models/load", json!({"model": B}), "speed test")
+        .await;
+    let b = bench_is(&d, "done").await;
+    let results = b["results"].as_array().unwrap();
+    assert_eq!(
+        (results.len() as u64, &b["done"]),
+        (b["total"].as_u64().unwrap(), &b["total"])
+    );
+    assert!(
+        results.len() == 5
+            && results[0]["change"].is_null()
+            && !b["advice"].as_str().unwrap().is_empty(),
+        "{b}"
+    );
+    assert!(
+        results
+            .iter()
+            .all(|r| r["tps"].as_f64() > Some(10.0) && r["error"].is_null()),
+        "{b}"
+    );
+    let s = d.state().await;
+    assert_eq!(
+        (&s["profile"]["active"], &s["server"]["phase"]),
+        (&json!("small2"), &json!("running"))
+    );
+    assert_eq!(
+        (d.slots(A).await, d.model(C).await["status"].clone()),
+        (vec![8192], json!("loaded"))
+    );
+    assert_eq!(
+        (d.read("models.ini"), d.read("profiles.json")),
+        files,
+        "a speed test wrote a setting"
+    );
+    assert_eq!(d.ok("/api/profile/ready").await["ready"], true);
+
+    // Cancelled halfway.
+    d.act("/api/bench/start", bench(json!({"confirm": true})))
+        .await;
+    d.until("one is measured", 30, async || {
+        d.ok("/api/bench").await["bench"]["done"].as_u64() >= Some(1)
+    })
+    .await;
+    d.act("/api/bench/cancel", json!({})).await;
+    bench_is(&d, "cancelled").await;
+    assert_eq!(
+        (d.slots(A).await, &d.state().await["profile"]["active"]),
+        (vec![8192], &json!("small2"))
+    );
+    d.fails("/api/bench/cancel", json!({}), "No speed test")
+        .await;
+
+    // The dashboard dies in the middle of one.
+    d.act("/api/bench/start", bench(json!({"confirm": true})))
+        .await;
+    d.until("one is measured", 30, async || {
+        d.ok("/api/bench").await["bench"]["done"].as_u64() >= Some(1)
+    })
+    .await;
+    d.relaunch().await;
+    d.state_where("the original setup is back", 20, |s| {
+        s["profile"]["active"] == "small2"
+            && s["server"]["phase"] == "running"
+            && s["server"]["step"] == ""
+            && find(&s["models"], "id", C)["status"] == "loaded"
+    })
+    .await;
+    assert_eq!(d.slots(A).await, [8192]);
+}
+
+#[tokio::test]
+async fn a_speed_test_from_a_stopped_server_leaves_it_stopped() {
+    let d = Dash::new(json!({})).await;
+    d.fails(
+        "/api/bench/start",
+        bench(json!({"model": C})),
+        "has no model",
+    )
+    .await;
+    let tests = json!({"tests": [{"setting": "ctx", "value": "2048"}]});
+    d.act("/api/bench/start", bench(tests)).await;
+    let b = bench_is(&d, "done").await;
+    assert_eq!(b["results"].as_array().unwrap().len(), 2);
+    assert_eq!(d.state().await["server"]["phase"], "stopped");
+}

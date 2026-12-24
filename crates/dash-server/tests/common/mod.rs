@@ -1,0 +1,498 @@
+//! Runs the real `llama-dash` in a folder of its own, against real fake-llama-server processes.
+#![allow(dead_code)]
+use serde_json::{Value, json};
+use std::{
+    collections::HashSet,
+    net::{TcpListener, TcpStream},
+    path::{Path, PathBuf},
+    process::{Child, Command, Stdio},
+    sync::{Mutex, OnceLock},
+    time::{Duration, Instant},
+};
+
+pub const A: &str = "model-a";
+pub const B: &str = "model-b";
+pub const C: &str = "model-c";
+
+/// The fake server, built once if this test run has not built it.
+pub fn fake() -> &'static Path {
+    static PATH: OnceLock<PathBuf> = OnceLock::new();
+    PATH.get_or_init(|| {
+        let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+        let built = Command::new(cargo)
+            .args(["build", "-q", "-p", "fake-llama"])
+            .status();
+        assert!(
+            built.is_ok_and(|s| s.success()),
+            "fake-llama could not be built"
+        );
+        Path::new(env!("CARGO_BIN_EXE_llama-dash")).with_file_name("fake-llama-server")
+    })
+}
+
+pub fn free_port() -> u16 {
+    static GIVEN: Mutex<Option<HashSet<u16>>> = Mutex::new(None);
+    loop {
+        let port = TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        if GIVEN.lock().unwrap().get_or_insert_default().insert(port) {
+            return port;
+        }
+    }
+}
+
+pub fn port_open(port: u16) -> bool {
+    TcpStream::connect(("127.0.0.1", port)).is_ok()
+}
+
+pub fn alive(pid: u64) -> bool {
+    // A zombie has ended; it only waits for its parent.
+    std::fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|s| !s.contains(") Z "))
+}
+
+pub fn kill(pid: u64) {
+    let _ = Command::new("kill").args(["-9", &pid.to_string()]).status();
+}
+
+/// Processes whose command line names this folder: everything a test started, and nothing else.
+fn started_in(dir: &Path) -> Vec<u64> {
+    let dir = dir.display().to_string();
+    let mut out = vec![];
+    for e in std::fs::read_dir("/proc").unwrap().flatten() {
+        let Ok(pid) = e.file_name().to_string_lossy().parse::<u64>() else {
+            continue;
+        };
+        let line = std::fs::read(e.path().join("cmdline")).unwrap_or_default();
+        if String::from_utf8_lossy(&line).contains(&dir) {
+            out.push(pid);
+        }
+    }
+    out
+}
+
+pub struct Dash {
+    pub dir: tempfile::TempDir,
+    pub port: u16,
+    pub router: u16,
+    pub watched: [u16; 2],
+    pub child: Option<Child>,
+    pub others: Vec<Child>,
+    pub http: reqwest::Client,
+}
+
+impl Drop for Dash {
+    fn drop(&mut self) {
+        for c in self.child.iter_mut().chain(&mut self.others) {
+            let _ = c.kill();
+            let _ = c.wait();
+        }
+        started_in(self.dir.path()).into_iter().for_each(kill);
+    }
+}
+
+impl Dash {
+    /// A folder like the user's, and the dashboard running in it. `more` is added to config.json.
+    pub async fn new(more: Value) -> Self {
+        let mut d = Self::folder(more);
+        d.launch().await;
+        d
+    }
+
+    pub fn folder(more: Value) -> Self {
+        let dir = tempfile::Builder::new()
+            .prefix("dash-test-")
+            .tempdir()
+            .unwrap();
+        let root = dir.path();
+        for sub in ["models", "bin", "projects"] {
+            std::fs::create_dir(root.join(sub)).unwrap();
+        }
+        for name in ["fake-llama-server", "llama-fit-params"] {
+            std::os::unix::fs::symlink(fake(), root.join("bin").join(name)).unwrap();
+        }
+        let mut ini = String::from(
+            "version = 1\n\n; keep this comment\n[*]\nn-gpu-layers = 99\nc = 8192\n\n",
+        );
+        for id in [A, B, C] {
+            let path = root.join("models").join(format!("{id}.gguf"));
+            std::fs::write(&path, vec![0u8; 1 << 20]).unwrap();
+            ini += &format!("[{id}]\nmodel = {}\n", path.display());
+            if id == C {
+                ini += &format!("mmproj = {}\n", root.join("models/mmproj-x.gguf").display());
+            }
+            ini += "\n";
+        }
+        std::fs::write(root.join("models/mmproj-x.gguf"), "x").unwrap();
+        ini += &format!(
+            "[missing-model]\nmodel = {}\n",
+            root.join("models/does-not-exist.gguf").display()
+        );
+        std::fs::write(root.join("models.ini"), ini).unwrap();
+
+        let (port, router) = (free_port(), free_port());
+        let watched = [free_port(), free_port()];
+        let mut cfg = json!({
+            "server_exe": root.join("bin/fake-llama-server"), "models_dir": root.join("models"),
+            "host": "127.0.0.1", "router_port": router, "dashboard_port": port, "models_max": 2,
+            "default_ctx": 8192, "default_gpu_layers": 99, "extra_args": [], "watch_ports": watched,
+            "watch_names": {watched[0].to_string(): "sim", watched[1].to_string(): "other"},
+        });
+        for (k, v) in more.as_object().unwrap() {
+            cfg[k] = v.clone();
+        }
+        let d = Self {
+            dir,
+            port,
+            router,
+            watched,
+            child: None,
+            others: vec![],
+            http: reqwest::Client::builder()
+                .no_proxy()
+                .pool_max_idle_per_host(0)
+                .build()
+                .unwrap(),
+        };
+        d.write("config.json", &cfg.to_string());
+        d.write(
+            "profiles.json",
+            &json!({
+                "small": {"description": "two small models", "refuse_if_shiro_running": true,
+                    "models": [{"id": A, "role": "writer", "ctx": 4096, "slots": 1},
+                               {"id": B, "role": "grader", "ctx": 6144, "slots": 2}]},
+                "small2": {"description": "other settings",
+                    "models": [{"id": A, "ctx": 8192, "slots": 1}, {"id": C, "ctx": 4096, "slots": 1}]},
+                "bad": {"models": [{"id": "no-such-model"}]},
+                "broken": {"models": [{"id": A}, {"id": "missing-model"}]},
+            })
+            .to_string(),
+        );
+        d.fake(json!({}));
+        d
+    }
+
+    /// Changes how the fake server behaves, at once.
+    pub fn fake(&self, mut c: Value) {
+        for (k, v) in [("load_ms", json!(50)), ("gen_tps", json!(400))] {
+            if c.get(k).is_none() {
+                c[k] = v;
+            }
+        }
+        self.write("fake.json", &c.to_string());
+    }
+
+    /// A project with one profile `p` of model A as `writer`.
+    pub fn project(&self, id: &str, top: &str, profile: &str) {
+        self.write(
+            &format!("projects/{id}.toml"),
+            &format!(
+                "name = \"{id}\"\n{top}\n\n[profile.p]\n{profile}\nmodels = [{{ role = \"writer\", id = \"{A}\", ctx = 4096, slots = 1 }}]\n"
+            ),
+        );
+    }
+
+    pub fn path(&self, name: &str) -> PathBuf {
+        self.dir.path().join(name)
+    }
+
+    /// Renamed into place, so nobody reads half a file.
+    pub fn write(&self, name: &str, text: &str) {
+        let tmp = self.path(&format!("{name}.new"));
+        std::fs::write(&tmp, text).unwrap();
+        std::fs::rename(tmp, self.path(name)).unwrap();
+    }
+
+    pub fn read(&self, name: &str) -> String {
+        std::fs::read_to_string(self.path(name)).unwrap()
+    }
+
+    pub fn command(&self, args: &[&str]) -> Command {
+        let mut c = Command::new(env!("CARGO_BIN_EXE_llama-dash"));
+        c.args(["--dir", &self.dir.path().display().to_string()])
+            .args(args)
+            .env("FAKE_LLAMA_CONFIG", self.path("fake.json"))
+            .env("FAKE_LLAMA_LEDGER", self.path("ledger"))
+            .stdin(Stdio::null());
+        c
+    }
+
+    pub async fn launch(&mut self) {
+        let out = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(self.path("out"))
+            .unwrap();
+        self.child = Some(
+            self.command(&[])
+                .stdout(out.try_clone().unwrap())
+                .stderr(out)
+                .spawn()
+                .unwrap(),
+        );
+        let begun = Instant::now();
+        while !matches!(self.http.get(self.url("/api/state")).send().await, Ok(r) if r.status() == 200)
+        {
+            assert!(
+                begun.elapsed() < Duration::from_secs(20),
+                "no dashboard: {}",
+                self.read("out")
+            );
+            tokio::time::sleep(Duration::from_millis(30)).await;
+        }
+    }
+
+    /// As when the window is closed or the program dies: no chance to tidy up.
+    pub fn kill_dashboard(&mut self) {
+        if let Some(mut c) = self.child.take() {
+            c.kill().unwrap();
+            c.wait().unwrap();
+        }
+    }
+
+    pub async fn relaunch(&mut self) {
+        self.kill_dashboard();
+        self.launch().await;
+    }
+
+    /// A llama-server of another program, on a watched port.
+    pub async fn other_server(&mut self, port: u16) -> u64 {
+        let c = Command::new(self.path("bin/fake-llama-server"))
+            .args([
+                "-m",
+                &self.path("models/model-b.gguf").display().to_string(),
+            ])
+            .args(["--port", &port.to_string(), "-c", "4096", "--metrics"])
+            .env("FAKE_LLAMA_CONFIG", self.path("fake.json"))
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let pid = u64::from(c.id());
+        self.others.push(c);
+        self.until("the other server is up", 10, async || port_open(port))
+            .await;
+        pid
+    }
+
+    pub fn url(&self, path: &str) -> String {
+        format!("http://127.0.0.1:{}{path}", self.port)
+    }
+
+    pub async fn get(&self, path: &str) -> (u16, Value) {
+        let r = self.http.get(self.url(path)).send().await.unwrap();
+        (r.status().as_u16(), r.json().await.unwrap_or(Value::Null))
+    }
+
+    pub async fn ok(&self, path: &str) -> Value {
+        let (status, v) = self.get(path).await;
+        assert_eq!(status, 200, "GET {path}: {v}");
+        v
+    }
+
+    pub async fn post(&self, path: &str, body: Value) -> (u16, Value) {
+        let r = self
+            .http
+            .post(self.url(path))
+            .header("X-Llama-Dash", "1")
+            .json(&body)
+            .send()
+            .await
+            .unwrap();
+        (r.status().as_u16(), r.json().await.unwrap_or(Value::Null))
+    }
+
+    /// A POST that has to succeed.
+    pub async fn act(&self, path: &str, body: Value) -> Value {
+        let (status, v) = self.post(path, body.clone()).await;
+        assert!(
+            status == 200 && v["ok"] == true,
+            "POST {path} {body}: {status} {v}\n{}",
+            self.end_of_log()
+        );
+        v
+    }
+
+    /// A POST that has to fail with this in its error.
+    pub async fn fails(&self, path: &str, body: Value, want: &str) -> Value {
+        let (status, v) = self.post(path, body.clone()).await;
+        let error = v["error"].as_str().unwrap_or_default();
+        assert!(
+            status == 200 && v["ok"] == false && error.contains(want),
+            "POST {path} {body}: {status} {v}"
+        );
+        v
+    }
+
+    pub fn end_of_log(&self) -> String {
+        let text = std::fs::read_to_string(self.path("logs/launcher.log")).unwrap_or_default();
+        let lines: Vec<&str> = text.lines().collect();
+        lines[lines.len().saturating_sub(15)..].join("\n")
+    }
+
+    pub async fn state(&self) -> Value {
+        self.ok("/api/state").await
+    }
+
+    pub async fn model(&self, id: &str) -> Value {
+        find(&self.state().await["models"], "id", id)
+    }
+
+    pub async fn until(&self, what: &str, seconds: u64, mut done: impl AsyncFnMut() -> bool) {
+        let begun = Instant::now();
+        while !done().await {
+            if begun.elapsed() > Duration::from_secs(seconds) {
+                panic!("not within {seconds} s: {what}\n{}", self.end_of_log());
+            }
+            tokio::time::sleep(Duration::from_millis(40)).await;
+        }
+    }
+
+    /// Waits until the state fits, and returns it.
+    pub async fn state_where(
+        &self,
+        what: &str,
+        seconds: u64,
+        fits: impl Fn(&Value) -> bool,
+    ) -> Value {
+        let begun = Instant::now();
+        loop {
+            let s = self.state().await;
+            if fits(&s) {
+                return s;
+            }
+            if begun.elapsed() > Duration::from_secs(seconds) {
+                let short = json!({"server": s["server"], "lease": s["lease"], "run": s["run"], "notices": s["notices"],
+                    "calls": s["calls"], "bench": s["bench"], "profile": s["profile"]["active"]});
+                panic!(
+                    "not within {seconds} s: {what}\n{short:#}\n{}",
+                    self.end_of_log()
+                );
+            }
+            tokio::time::sleep(Duration::from_millis(40)).await;
+        }
+    }
+
+    pub async fn until_status(&self, id: &str, status: &str) {
+        self.until(&format!("{id} is {status}"), 20, async || {
+            self.model(id).await["status"] == status
+        })
+        .await;
+    }
+
+    pub async fn load(&self, id: &str) {
+        self.act("/api/models/load", json!({"model": id})).await;
+        self.until_status(id, "loaded").await;
+    }
+
+    pub fn router_url(&self, path: &str) -> String {
+        format!("http://127.0.0.1:{}{path}", self.router)
+    }
+
+    /// A prompt of `words` words that shares nothing with other prompts, answered with exactly `n` tokens.
+    pub async fn generate(&self, model: &str, words: usize, n: u64) -> (u16, Value) {
+        static COUNT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let k = COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let prompt: Vec<String> = (0..words).map(|i| format!("w{k}x{i}")).collect();
+        let body =
+            json!({"model": model, "prompt": prompt.join(" "), "n_predict": n, "ignore_eos": true});
+        let r = self
+            .http
+            .post(self.router_url("/completion"))
+            .json(&body)
+            .send()
+            .await
+            .unwrap();
+        (r.status().as_u16(), r.json().await.unwrap_or(Value::Null))
+    }
+
+    pub async fn slots(&self, model: &str) -> Vec<u64> {
+        let url = self.router_url(&format!("/slots?model={model}&autoload=false"));
+        let v: Value = self
+            .http
+            .get(url)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        v.as_array()
+            .unwrap()
+            .iter()
+            .map(|s| s["n_ctx"].as_u64().unwrap())
+            .collect()
+    }
+
+    /// Everything the fake servers say they did.
+    pub fn ledger(&self) -> Vec<Value> {
+        let text = std::fs::read_to_string(self.path("ledger")).unwrap_or_default();
+        text.lines()
+            .filter_map(|l| serde_json::from_str(l).ok())
+            .collect()
+    }
+
+    pub async fn calls(&self) -> Vec<Value> {
+        self.ok("/api/calls?n=5000").await["calls"]
+            .as_array()
+            .unwrap()
+            .clone()
+    }
+
+    /// Asks for profile `p` of a project and waits until the lease is active.
+    pub async fn leased(&self, project: &str, more: Value) -> String {
+        let id = self.ask(project, more).await["id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        self.lease_is(&id, "active").await;
+        id
+    }
+
+    pub async fn ask(&self, project: &str, more: Value) -> Value {
+        let mut body = json!({"project": project, "profile": "p"});
+        for (k, v) in more.as_object().unwrap() {
+            body[k] = v.clone();
+        }
+        self.act("/api/lease", body).await["lease"].clone()
+    }
+
+    pub async fn lease(&self, id: &str) -> Value {
+        self.ok(&format!("/api/lease?id={id}")).await["lease"].clone()
+    }
+
+    pub async fn lease_is(&self, id: &str, status: &str) -> Value {
+        let begun = Instant::now();
+        loop {
+            let l = self.lease(id).await;
+            if l["status"] == status {
+                return l;
+            }
+            assert!(
+                begun.elapsed() < Duration::from_secs(25),
+                "lease is not {status}: {l}\n{}",
+                self.end_of_log()
+            );
+            tokio::time::sleep(Duration::from_millis(40)).await;
+        }
+    }
+
+    pub async fn pid(&self) -> u64 {
+        self.state().await["server"]["pid"]
+            .as_u64()
+            .expect("a running server")
+    }
+}
+
+/// The entry of a list whose field has this value; null when there is none.
+pub fn find(list: &Value, key: &str, is: &str) -> Value {
+    list.as_array()
+        .into_iter()
+        .flatten()
+        .find(|m| m[key] == is)
+        .cloned()
+        .unwrap_or(Value::Null)
+}

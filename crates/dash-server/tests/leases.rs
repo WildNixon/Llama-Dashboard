@@ -1,0 +1,314 @@
+//! One card, many projects: who gets it, who waits, and what a user's button does to a project's run.
+mod common;
+use common::*;
+use serde_json::{Value, json};
+use std::time::{Duration, Instant};
+
+const FREE: &str = "allow_unattended = true";
+
+#[tokio::test]
+async fn a_lease_from_asking_to_release() {
+    let d = Dash::new(json!({})).await;
+    d.project("one", FREE, "");
+    let l = d
+        .ask("one", json!({"name": "chapter 1", "ttl_s": 60}))
+        .await;
+    assert!(
+        ["queued", "preparing"].contains(&l["status"].as_str().unwrap()),
+        "{l}"
+    );
+    let id = l["id"].as_str().unwrap();
+    let l = d.lease_is(id, "active").await;
+    let s = d.state().await;
+    assert_eq!(
+        (&s["lease"]["holder"]["id"], &s["server"]["phase"]),
+        (&json!(id), &json!("running"))
+    );
+    assert_eq!(
+        (&s["run"]["id"], &s["run"]["name"], &s["run"]["status"]),
+        (&l["run_id"], &json!("chapter 1"), &json!("open"))
+    );
+    assert_eq!(
+        d.ask("one", json!({})).await["id"],
+        id,
+        "asking again gives the same lease"
+    );
+    d.act("/api/lease/renew", json!({"id": id})).await;
+    assert_eq!(
+        d.act("/api/lease/release", json!({"id": id})).await["ok"],
+        true
+    );
+    assert_eq!(d.lease(id).await["status"], "released");
+    let s = d.state().await;
+    assert!(s["lease"]["holder"].is_null());
+    assert_eq!(
+        find(&s["models"], "id", A)["status"],
+        "loaded",
+        "models stay until someone needs the card"
+    );
+    d.fails("/api/lease/renew", json!({"id": id}), "over").await;
+    for path in [
+        "/api/lease/renew",
+        "/api/lease/release",
+        "/api/lease/allow",
+        "/api/lease/deny",
+    ] {
+        assert_eq!(d.post(path, json!({"id": "nope"})).await.0, 404, "{path}");
+        assert_eq!(d.post(path, json!({})).await.0, 400, "{path}");
+    }
+    assert_eq!(d.get("/api/lease?id=nope").await.0, 404);
+    let run = l["run_id"].as_i64().unwrap();
+    d.until("the run is closed", 5, async || {
+        d.ok(&format!("/api/runs/{run}")).await["run"]["status"] == "finished"
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn many_projects_at_once_take_turns() {
+    let d = Dash::new(json!({})).await;
+    let names: Vec<String> = (0..8).map(|i| format!("p{i}")).collect();
+    names.iter().for_each(|n| d.project(n, FREE, ""));
+    let one = async |n: &String| {
+        let id = d.ask(n, json!({})).await["id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let l = d.lease_is(&id, "active").await;
+        let holder = d.state().await["lease"]["holder"].clone();
+        assert_eq!(
+            holder["id"],
+            json!(id),
+            "someone else holds the card while {n} is active"
+        );
+        assert_eq!(d.lease(&id).await["status"], "active");
+        d.act("/api/lease/release", json!({"id": id})).await;
+        l["run_id"].as_i64().unwrap()
+    };
+    let mut runs = futures_util::future::join_all(names.iter().map(one)).await;
+    runs.sort();
+    runs.dedup();
+    assert_eq!(runs.len(), 8, "one run each");
+}
+
+#[tokio::test]
+async fn allow_deny_and_not_waiting() {
+    let d = Dash::new(json!({})).await;
+    d.project("shy", "", "");
+    d.project("other", FREE, "");
+    let id = d.ask("shy", json!({})).await["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert_eq!(d.lease(&id).await["status"], "needs_allow");
+    assert_eq!(d.state().await["server"]["phase"], "stopped");
+    // It does not block those behind it.
+    let other = d.leased("other", json!({})).await;
+    let r = d
+        .act(
+            "/api/lease",
+            json!({"project": "shy", "profile": "p", "wait": false}),
+        )
+        .await["lease"]
+        .clone();
+    assert!(
+        r["status"] == "refused" && r["message"].as_str().unwrap().contains("other"),
+        "{r}"
+    );
+    // Allowed while the card is taken, it starts by itself once the card is free.
+    d.act("/api/lease/allow", json!({"id": id})).await;
+    assert_ne!(d.lease(&id).await["status"], "active");
+    d.act("/api/lease/release", json!({"id": other})).await;
+    d.lease_is(&id, "active").await;
+    d.act("/api/lease/release", json!({"id": id})).await;
+    let id = d.ask("shy", json!({})).await["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    d.act("/api/lease/deny", json!({"id": id})).await;
+    assert_eq!(d.lease(&id).await["status"], "refused");
+    d.fails("/api/lease/allow", json!({"id": id}), "").await;
+    d.fails(
+        "/api/lease",
+        json!({"project": "nobody", "profile": "p"}),
+        "",
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn release_while_preparing_and_expiry_during_a_long_call() {
+    let d = Dash::new(json!({})).await;
+    d.project("one", FREE, "");
+    d.project("two", FREE, "");
+    d.fake(json!({"load_ms": 3000}));
+    let id = d.ask("one", json!({})).await["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    d.until("loading", 10, async || {
+        d.model(A).await["status"] == "loading"
+    })
+    .await;
+    let next = d.ask("two", json!({"ttl_s": 1})).await["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    d.act("/api/lease/release", json!({"id": id})).await;
+    d.fake(json!({"load_ms": 50, "gen_tps": 100}));
+    d.lease_is(&next, "active").await;
+    assert_eq!(
+        d.lease(&id).await["status"],
+        "released",
+        "a released lease came back"
+    );
+    // 5 s of writing with a ttl of 1 s.
+    let begun = Instant::now();
+    let long = d.http.post(d.url("/gw/two/v1/completions"));
+    let long = long
+        .json(&json!({"model": "writer", "prompt": "a b", "max_tokens": 500, "ignore_eos": true}))
+        .send();
+    let look = async {
+        while begun.elapsed() < Duration::from_millis(3500) {
+            assert_eq!(
+                d.lease(&next).await["status"],
+                "active",
+                "expired during its own call"
+            );
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    };
+    let (answer, ()) = tokio::join!(async { long.await.unwrap().bytes().await }, look);
+    answer.unwrap();
+    d.lease_is(&next, "expired").await;
+}
+
+#[tokio::test]
+async fn blocked_by_a_group() {
+    let port = free_port();
+    let mut d = Dash::new(
+        json!({"watch_groups": {"sim": {"ports": [port], "names": {port.to_string(): "phi"}}}}),
+    )
+    .await;
+    d.project("one", "allow_unattended = true\nblocked_by = [\"sim\"]", "");
+    d.project(
+        "typo",
+        "allow_unattended = true\nblocked_by = [\"smi\"]",
+        "",
+    );
+    d.other_server(port).await;
+    let l = d.ask("one", json!({})).await;
+    assert!(
+        l["status"] == "refused" && l["message"].as_str().unwrap().contains(&port.to_string()),
+        "{l}"
+    );
+    d.state_where("a wrong group is named", 8, |s| {
+        s["notices"].to_string().contains("smi")
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_button_that_disturbs_a_project_asks_first() {
+    let d = Dash::new(json!({})).await;
+    d.project("one", FREE, "");
+    d.project("two", FREE, "");
+    let id = d.leased("one", json!({})).await;
+    let asks: &[(&str, Value)] = &[
+        ("/api/server/stop", json!({})),
+        ("/api/models/load", json!({"model": B})),
+        ("/api/models/unload", json!({"model": A})),
+        ("/api/models/unload-all", json!({})),
+        ("/api/models/settings", json!({"model": A, "ctx": 2048})),
+        ("/api/profile/apply", json!({"name": "two/p"})),
+        (
+            "/api/bench/start",
+            json!({"project": "two", "profile": "p", "model": A}),
+        ),
+    ];
+    for (path, body) in asks {
+        let (status, v) = d.post(path, body.clone()).await;
+        assert!(
+            status == 409 && v["needs_confirm"] == true && v["ok"] == false,
+            "{path}: {status} {v}"
+        );
+        assert!(
+            v["error"].as_str().unwrap().contains("one"),
+            "{path} does not name the project: {v}"
+        );
+    }
+    assert_eq!(d.lease(&id).await["status"], "active");
+    // Starting what already runs disturbs nobody, and loading beside it is allowed once confirmed.
+    assert_eq!(d.act("/api/server/start", json!({})).await["already"], true);
+    d.act("/api/models/load", json!({"model": B, "confirm": true}))
+        .await;
+    assert_eq!(d.lease(&id).await["status"], "active");
+    d.act("/api/server/stop", json!({"confirm": true})).await;
+    let l = d.lease(&id).await;
+    assert!(
+        l["status"] == "failed" && l["message"].as_str().unwrap().contains("Stop"),
+        "{l}"
+    );
+}
+
+#[tokio::test]
+async fn an_applied_profile_is_an_implicit_lease() {
+    let d = Dash::new(json!({})).await;
+    d.project("one", FREE, "");
+    d.act("/api/profile/apply", json!({"name": "small"})).await;
+    let h = d.state().await["lease"]["holder"].clone();
+    assert_eq!(
+        (&h["project"], &h["implicit"], &h["status"]),
+        (&json!("default"), &json!(true), &json!("active"))
+    );
+    // A second setup by the same project needs no confirmation; another project's does.
+    d.act("/api/profile/apply", json!({"name": "small2"})).await;
+    assert_eq!(
+        d.post("/api/profile/apply", json!({"name": "one/p"}))
+            .await
+            .0,
+        409
+    );
+    // A project waits its turn.
+    let id = d.ask("one", json!({})).await["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert_eq!(d.lease(&id).await["status"], "queued");
+    // The old buttons work as before.
+    d.load(B).await;
+    d.act(
+        "/api/profile/apply",
+        json!({"name": "one/p", "confirm": true}),
+    )
+    .await;
+    let s = d.state().await;
+    assert_eq!(s["profile"]["active"], "p");
+}
+
+#[tokio::test]
+async fn leases_outlive_the_dashboard() {
+    let mut d = Dash::new(json!({})).await;
+    d.project("one", FREE, "");
+    d.project("two", FREE, "");
+    let id = d.leased("one", json!({})).await;
+    let waits = d.ask("two", json!({})).await["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let run = d.lease(&id).await["run_id"].clone();
+    d.relaunch().await;
+    let l = d.lease(&id).await;
+    assert_eq!((&l["status"], &l["run_id"]), (&json!("active"), &run));
+    assert_eq!(d.lease(&waits).await["status"], "queued");
+    assert_eq!(d.state().await["run"]["status"], "open");
+    // The server dies while nobody looks.
+    let pid = d.pid().await;
+    d.kill_dashboard();
+    kill(pid);
+    d.launch().await;
+    assert_eq!(d.lease(&id).await["status"], "failed");
+    let r = d.ok(&format!("/api/runs/{run}")).await["run"].clone();
+    assert_eq!(r["status"], "abandoned");
+    d.lease_is(&waits, "active").await;
+}

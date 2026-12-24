@@ -390,14 +390,14 @@ impl App {
     /// Asks the router to load a model. True when it was loaded or loading before.
     pub(crate) async fn load_model(&self, model: &str) -> Act<bool> {
         self.require_running()?;
+        if ["loaded", "loading"].contains(&self.status_now(model).await.as_str()) {
+            return Ok(true);
+        }
         self.live().died_loading.remove(model);
         match self.router.load(model).await {
             Ok(()) => {
                 self.live().unloading.remove(model);
                 Ok(false)
-            }
-            Err(e) if e.text.contains("already running") || e.text.contains("already loaded") => {
-                Ok(true)
             }
             Err(e) => Err(self.router_said(model, e)),
         }
@@ -406,6 +406,9 @@ impl App {
     /// True when it was not loaded before.
     pub(crate) async fn unload_model(&self, model: &str) -> Act<bool> {
         self.require_running()?;
+        if self.status_now(model).await == "unloaded" {
+            return Ok(true);
+        }
         match self.router.unload(model).await {
             Ok(()) => {
                 self.live()
@@ -413,9 +416,18 @@ impl App {
                     .insert(model.into(), util::now() + 30.0);
                 Ok(false)
             }
-            Err(e) if e.text.contains("not running") || e.text.contains("not loaded") => Ok(true),
             Err(e) => Err(self.router_said(model, e)),
         }
+    }
+
+    /// What the router says of a model at this moment. Empty when it does not know it.
+    async fn status_now(&self, model: &str) -> String {
+        let all = tokio::time::timeout(Duration::from_secs(3), self.router.models()).await;
+        let all = all.ok().and_then(Result::ok).unwrap_or_default();
+        all.into_iter()
+            .find(|m| m.id == model)
+            .map(|m| m.status)
+            .unwrap_or_default()
     }
 
     fn router_said(&self, model: &str, e: HttpError) -> Fail {

@@ -335,7 +335,9 @@ impl App {
                 let answers = match tokio::time::timeout(ONE_GENERATION, runs).await {
                     Ok(Ok(a)) => a,
                     Ok(Err(e)) => {
-                        return Err(format!("The generation failed ({}): {}", e.code, e.text).into());
+                        return Err(
+                            format!("The generation failed ({}): {}", e.code, e.text).into()
+                        );
                     }
                     Err(_) => {
                         return Err(

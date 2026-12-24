@@ -592,10 +592,9 @@ mod tests {
         let mut granted = std::collections::BTreeSet::new();
         for t in 0..20_000 {
             let now = f64::from(t);
-            let id = ids
-                .get(roll(ids.len().max(1) as u64) as usize)
-                .cloned()
-                .unwrap_or_default();
+            // Recent ones, so most events are about leases that are still open.
+            let recent = &ids[ids.len().saturating_sub(12)..];
+            let id = recent.get(roll(12) as usize).cloned().unwrap_or_default();
             match roll(8) {
                 0 | 1 => {
                     let p = format!("p{}", roll(9));
