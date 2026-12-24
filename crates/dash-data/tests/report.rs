@@ -1,8 +1,11 @@
 mod common;
+#[path = "common/folder.rs"]
+mod folder;
 use common::*;
 use dash_data::report::html;
 use dash_data::store::*;
 use dash_types::*;
+use folder::Folder;
 
 const NASTY: &str = "<script>alert(1)</script>\"'&\u{202E}";
 

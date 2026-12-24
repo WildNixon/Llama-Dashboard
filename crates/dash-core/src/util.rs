@@ -25,6 +25,11 @@ pub fn remember_time_zone() {
     }
 }
 
+/// Whether a model with this status takes memory.
+pub fn is_up(status: &str) -> bool {
+    ["loaded", "loading"].contains(&status)
+}
+
 pub fn now() -> f64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -62,13 +67,15 @@ pub fn stamp_file(ts: f64) -> String {
     local(ts).format(FILE).unwrap_or_default()
 }
 
-/// FNV-1a, 64 bits. Kept in files, so it must never change.
+/// Kept in files, so it must never change.
 pub fn hash(bytes: &[u8]) -> String {
-    let mut h = 0xcbf2_9ce4_8422_2325_u64;
-    for b in bytes {
-        h = (h ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3);
-    }
-    format!("{h:016x}")
+    format!("{:016x}", dash_data::store::fnv(bytes))
+}
+
+/// Size and time of a file, to see whether it is worth reading again. None when it is not there.
+pub fn mark(path: &Path) -> Option<(u64, Option<SystemTime>)> {
+    let m = std::fs::metadata(path).ok()?;
+    Some((m.len(), m.modified().ok()))
 }
 
 pub fn tail(path: &Path, max_lines: usize, max_bytes: u64) -> Vec<String> {

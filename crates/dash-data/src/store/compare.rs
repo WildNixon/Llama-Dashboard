@@ -31,7 +31,7 @@ impl Store {
     pub fn compare(&self, a: i64, b: i64) -> anyhow::Result<Compare> {
         let one = |id| -> anyhow::Result<(Run, Facts)> {
             let run = self.run(id)?.with_context(|| no_run(id))?;
-            let calls = self.run_calls(id)?;
+            let calls = self.run_calls(id, 0)?;
             Ok((run, facts(&calls)))
         };
         let ((a, fa), (b, fb)) = (one(a)?, one(b)?);

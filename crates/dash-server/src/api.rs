@@ -461,7 +461,7 @@ async fn lease_deny(State(s): State<Shared>, body: Bytes) -> Response {
 
 async fn runs(State(s): State<Shared>, q: Asked) -> Response {
     let project = asked_text(&q, "project");
-    let n = read!(asked(&q, "n", 50u32)).clamp(1, 1000);
+    let n = read!(asked(&q, "n", 50u32)).max(1);
     match s.app.db.run(move |d| d.runs(project.as_deref(), n)).await {
         Ok(runs) => answer::json(&json!({"ok": true, "runs": runs})),
         Err(e) => answer::error(200, format!("{e:#}")),

@@ -8,6 +8,7 @@ use std::{
     fs,
     io::Error,
     os::unix::process::{CommandExt, ExitStatusExt},
+    path::{Path, PathBuf},
     process::{Child, Command, ExitStatus, Stdio},
     sync::{Mutex, MutexGuard},
     time::{Duration, Instant},
@@ -28,10 +29,15 @@ enum Ours {
     Ended(i64),
 }
 
+type Owners = HashMap<u64, Option<(u32, PathBuf)>>;
+
 #[derive(Default)]
 pub struct Linux {
     children: Mutex<HashMap<u32, Ours>>,
     gpu: gpu::Reader,
+    /// Who holds each listening socket: the pid, and the entry in /proc that proves it. None for a socket of a process
+    /// that we may not look at.
+    owners: Mutex<Owners>,
 }
 
 impl Linux {
@@ -57,25 +63,21 @@ impl Platform for Linux {
 
     fn listeners(&self) -> Option<HashMap<u16, u32>> {
         let sockets = listening_sockets(&fs::read_to_string("/proc/net/tcp").ok()?);
+        let mut owners = self.owners.lock().unwrap_or_else(|e| e.into_inner());
+        let still = |inode, owner: &Option<(u32, PathBuf)>| match owner {
+            Some((_, link)) => socket(link) == Some(inode),
+            None => true,
+        };
+        // Going through all files of all processes is slow, so only when a socket is new or has changed hands.
+        let known = |inode: &u64| owners.get(inode).is_some_and(|o| still(*inode, o));
+        if !sockets.keys().all(known) {
+            *owners = find_owners(&sockets)?;
+        }
         let mut out = HashMap::new();
-        let dir = fs::read_dir("/proc").ok()?;
-        let mut pids: Vec<u32> = dir
-            .flatten()
-            .filter_map(|e| e.file_name().to_str()?.parse().ok())
-            .collect();
-        // A child that inherited the socket comes after its parent.
-        pids.sort_unstable();
-        for pid in pids {
-            let Ok(files) = fs::read_dir(format!("/proc/{pid}/fd")) else {
-                continue;
-            };
-            for link in files.flatten().filter_map(|f| fs::read_link(f.path()).ok()) {
-                let inode = link
-                    .to_str()
-                    .and_then(|l| l.strip_prefix("socket:[")?.strip_suffix(']')?.parse().ok());
-                if let Some(port) = inode.and_then(|i: u64| sockets.get(&i)) {
-                    out.entry(*port).or_insert(pid);
-                }
+        for (inode, port) in &sockets {
+            if let Some(Some((pid, _))) = owners.get(inode) {
+                let first = out.entry(*port).or_insert(*pid);
+                *first = (*first).min(*pid);
             }
         }
         Some(out)
@@ -256,12 +258,46 @@ fn listening_sockets(table: &str) -> HashMap<u64, u16> {
         .lines()
         .skip(1)
         .filter_map(|line| {
-            let fields: Vec<&str> = line.split_whitespace().collect();
-            let (local, state, inode) = (fields.get(1)?, fields.get(3)?, fields.get(9)?);
+            let mut fields = line.split_whitespace();
+            // The fields 1, 3 and 9.
+            let local = fields.nth(1)?;
+            let _listens = fields.nth(1).filter(|state| *state == LISTEN)?;
+            let inode = fields.nth(5)?.parse().ok()?;
             let port = u16::from_str_radix(local.rsplit_once(':')?.1, 16).ok()?;
-            (*state == LISTEN).then_some((inode.parse().ok()?, port))
+            Some((inode, port))
         })
         .collect()
+}
+
+fn socket(link: &Path) -> Option<u64> {
+    let to = fs::read_link(link).ok()?;
+    to.to_str()?
+        .strip_prefix("socket:[")?
+        .strip_suffix(']')?
+        .parse()
+        .ok()
+}
+
+fn find_owners(sockets: &HashMap<u64, u16>) -> Option<Owners> {
+    let mut out: Owners = sockets.keys().map(|inode| (*inode, None)).collect();
+    let dir = fs::read_dir("/proc").ok()?;
+    let mut pids: Vec<u32> = dir
+        .flatten()
+        .filter_map(|e| e.file_name().to_str()?.parse().ok())
+        .collect();
+    // A child that inherited the socket comes after its parent.
+    pids.sort_unstable();
+    for pid in pids {
+        let Ok(files) = fs::read_dir(format!("/proc/{pid}/fd")) else {
+            continue;
+        };
+        for link in files.flatten().map(|f| f.path()) {
+            if let Some(owner) = socket(&link).and_then(|i| out.get_mut(&i)) {
+                owner.get_or_insert((pid, link));
+            }
+        }
+    }
+    Some(out)
 }
 
 fn fake_card() -> Option<Value> {

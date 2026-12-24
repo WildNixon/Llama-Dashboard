@@ -85,10 +85,7 @@ impl App {
         let after = self.list(limit).await;
         let mut reloaded = vec![];
         let mut errors = vec![];
-        for m in before
-            .iter()
-            .filter(|m| ["loaded", "loading"].contains(&m.status.as_str()))
-        {
+        for m in before.iter().filter(|m| util::is_up(&m.status)) {
             let dropped = after.iter().any(|n| n.id == m.id && n.status == "unloaded");
             if !dropped || !a.reload {
                 continue;

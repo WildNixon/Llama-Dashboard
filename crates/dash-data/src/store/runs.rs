@@ -1,14 +1,10 @@
 //! Runs, their events and their summaries.
-use super::{Store, from_word, word};
-use crate::stats;
+use super::{Store, from_word, tally::Tally, word};
 use anyhow::bail;
 use dash_types::*;
 use rusqlite::{Row, params};
-use std::collections::BTreeMap;
 
 const COLUMNS: &str = "id, project, profile, name, status, started, ended, engine, settings";
-/// Rows in the "slowest calls" table.
-const SLOWEST: usize = 5;
 
 impl Store {
     pub fn start_run(&mut self, r: &Run) -> anyhow::Result<i64> {
@@ -91,8 +87,7 @@ impl Store {
     }
 
     fn summary(&self, run: &Run) -> anyhow::Result<RunSummary> {
-        let calls = self.run_calls(run.id)?;
-        let mut s = summarise(&calls);
+        let mut s = self.sums(run)?;
         let (vram, spill) = self.peaks(run)?;
         s.vram_peak_mib = vram;
         s.spill_peak_mib = spill;
@@ -115,6 +110,23 @@ impl Store {
             }
         }
         Ok(s)
+    }
+
+    /// Of a run that goes on only the calls since the last time are read.
+    fn sums(&self, run: &Run) -> anyhow::Result<RunSummary> {
+        let kept = self.tally.take();
+        if run.ended.is_some() {
+            self.tally.set(kept.filter(|(id, _)| *id != run.id));
+            let mut tally = Tally::default();
+            self.run_calls(run.id, 0)?.iter().for_each(|c| tally.add(c));
+            return Ok(tally.summary());
+        }
+        let (_, mut tally) = kept.filter(|(id, _)| *id == run.id).unwrap_or_default();
+        let new = self.run_calls(run.id, tally.last)?;
+        new.iter().for_each(|c| tally.add(c));
+        let summary = tally.summary();
+        self.tally.set(Some((run.id, tally)));
+        Ok(summary)
     }
 
     /// Highest card memory and spill during the run.
@@ -156,79 +168,4 @@ fn read(r: &Row) -> rusqlite::Result<Run> {
         settings: serde_json::from_str(&r.get::<_, String>(8)?).unwrap_or_default(),
         summary: RunSummary::default(),
     })
-}
-
-fn summarise(calls: &[Call]) -> RunSummary {
-    let count = |s: CallStatus| calls.iter().filter(|c| c.status == s).count() as u64;
-    let by_model = by_model(calls);
-    let sum = |f: fn(&ModelSummary) -> u64| by_model.iter().map(f).sum::<u64>();
-    let mut slowest: Vec<&Call> = calls
-        .iter()
-        .filter(|c| stats::counts(c) && c.total_s > 0.0)
-        .collect();
-    slowest.sort_by(|a, b| b.total_s.total_cmp(&a.total_s));
-    RunSummary {
-        calls: calls.len() as u64,
-        ok: count(CallStatus::Ok),
-        rejected: count(CallStatus::Rejected),
-        errors: count(CallStatus::Error),
-        cancelled: count(CallStatus::Cancelled),
-        truncated: count(CallStatus::Truncated),
-        prompt_tokens: sum(|m| m.prompt_tokens),
-        reused_tokens: sum(|m| m.reused_tokens),
-        out_tokens: sum(|m| m.out_tokens),
-        tps_p50: stats::percentile(&speeds(calls), 50.0),
-        ttft_p50_ms: stats::percentile(&first_tokens(calls), 50.0),
-        ttft_p95_ms: stats::percentile(&first_tokens(calls), 95.0),
-        unknown_tokens: calls.iter().filter(|c| !c.tokens_known).count() as u64,
-        slowest: slowest.into_iter().take(SLOWEST).cloned().collect(),
-        by_model,
-        ..Default::default()
-    }
-}
-
-fn speeds<'a>(calls: impl IntoIterator<Item = &'a Call>) -> Vec<f64> {
-    calls.into_iter().filter_map(stats::output_speed).collect()
-}
-
-fn first_tokens<'a>(calls: impl IntoIterator<Item = &'a Call>) -> Vec<f64> {
-    calls
-        .into_iter()
-        .filter(|c| stats::counts(c))
-        .filter_map(|c| c.ttft_ms)
-        .collect()
-}
-
-/// One summary for each model, by name. Refused calls and those with unknown counts are only counted.
-pub(super) fn by_model(calls: &[Call]) -> Vec<ModelSummary> {
-    let mut groups: BTreeMap<&str, Vec<&Call>> = BTreeMap::new();
-    for c in calls {
-        groups.entry(&c.model).or_default().push(c);
-    }
-    groups
-        .into_iter()
-        .map(|(model, calls)| {
-            let sum = |f: fn(&Call) -> u64| {
-                calls
-                    .iter()
-                    .filter(|c| stats::counts(c))
-                    .map(|c| f(c))
-                    .sum::<u64>()
-            };
-            let ttft = first_tokens(calls.iter().copied());
-            ModelSummary {
-                model: model.into(),
-                calls: calls.len() as u64,
-                not_ok: calls.iter().filter(|c| c.status != CallStatus::Ok).count() as u64,
-                prompt_tokens: sum(|c| c.prompt_tokens),
-                reused_tokens: sum(|c| c.reused_tokens),
-                out_tokens: sum(|c| c.out_tokens),
-                tps_p50: stats::percentile(&speeds(calls.iter().copied()), 50.0),
-                ttft_p50_ms: stats::percentile(&ttft, 50.0),
-                ttft_p95_ms: stats::percentile(&ttft, 95.0),
-                draft_tokens: sum(|c| c.draft_tokens.unwrap_or(0)),
-                draft_accepted: sum(|c| c.draft_accepted.unwrap_or(0)),
-            }
-        })
-        .collect()
 }

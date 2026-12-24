@@ -1,5 +1,4 @@
 //! Starts the real program on a free port in a folder of its own.
-#![allow(dead_code)]
 use serde_json::{Value, json};
 use std::{
     path::PathBuf,

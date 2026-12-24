@@ -1,6 +1,9 @@
 //! The router's model list, and each loaded model's slots and counters.
-use crate::{app::App, live::Reading, server::children, util};
-use dash_engine::client::{Client, RouterModel};
+use crate::{app::App, live::Reading, util};
+use dash_engine::{
+    client::{Client, RouterModel},
+    ini::Ini,
+};
 use dash_types::{Model, Phase};
 use std::{sync::Arc, time::Duration};
 
@@ -51,18 +54,16 @@ fn entry(m: &RouterModel) -> Option<Model> {
 
 /// How many models should have a process of their own.
 pub(crate) fn up<'a>(statuses: impl Iterator<Item = &'a str>) -> usize {
-    statuses
-        .filter(|s| ["loaded", "loading"].contains(s))
-        .count()
+    statuses.filter(|s| util::is_up(s)).count()
 }
 
 impl App {
     pub(crate) async fn models_pass(&self) {
         let _one_at_a_time = self.models_gate.lock().await;
-        let defaults = self.ini().map(|i| i.defaults()).unwrap_or_default();
+        let ini = self.ini().ok();
         let (phase, pid) = {
             let mut l = self.live();
-            l.defaults = defaults;
+            l.defaults = ini.as_ref().map(|i| i.defaults()).unwrap_or_default();
             (l.phase, l.pid)
         };
         if phase == Phase::Running {
@@ -87,12 +88,12 @@ impl App {
                     }
                     if l.models.is_empty() {
                         drop(l);
-                        self.list_from_ini();
+                        self.list_from(ini);
                     }
                 }
             }
         } else {
-            self.list_from_ini();
+            self.list_from(ini);
         }
         let mut l = self.live();
         l.read_at = util::now();
@@ -100,8 +101,8 @@ impl App {
     }
 
     /// Not running: what models.ini would offer.
-    fn list_from_ini(&self) {
-        let Ok(ini) = self.ini() else { return };
+    fn list_from(&self, ini: Option<Ini>) {
+        let Some(ini) = ini else { return };
         let died = self.live().died_loading.clone();
         let models = ini
             .models()
@@ -144,7 +145,7 @@ impl App {
                 let Some(until) = l.unloading.get(&m.id).copied() else {
                     continue;
                 };
-                if ["loaded", "loading"].contains(&m.status.as_str()) && now < until {
+                if util::is_up(&m.status) && now < until {
                     m.status = "unloading".into();
                 } else {
                     l.unloading.remove(&m.id);
@@ -191,9 +192,16 @@ impl App {
             let all = futures_util::future::join_all(first);
             let _ = tokio::time::timeout(Duration::from_millis(900), all).await;
         }
-        let mut l = self.live();
-        if l.pid == pid && l.phase == Phase::Running {
+        {
+            let mut l = self.live();
+            if l.pid != pid || l.phase != Phase::Running {
+                return;
+            }
             l.models = models;
+        }
+        // At once, so that a model's process is known, and ended with its server, from its first second on.
+        if self.children_may_differ() {
+            self.look_for_children().await;
         }
     }
 
@@ -251,8 +259,8 @@ impl App {
         let Some(server) = self.live().server() else {
             return false;
         };
-        let count = self.os(move |s| Some(children(s, &s.processes()?, server).len()));
-        count.await.flatten().is_some_and(|n| n < up)
+        let children = self.children_of(server).await;
+        children.is_some_and(|c| c.len() < up)
     }
 
     /// Slots and counters of one server or one model behind the router.

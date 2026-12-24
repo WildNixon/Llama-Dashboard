@@ -18,7 +18,6 @@ futures-util.workspace = true
 toml.workspace = true
 toml_edit.workspace = true
 time.workspace = true
-reqwest.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

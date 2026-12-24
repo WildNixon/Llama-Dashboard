@@ -7,12 +7,13 @@ pub const STEADY_TOKENS: u64 = 20;
 /// Nearest-rank percentile: always one of the given values. `p` is 0 to 100.
 pub fn percentile(values: &[f64], p: f64) -> Option<f64> {
     let mut v: Vec<f64> = values.iter().copied().filter(|x| x.is_finite()).collect();
-    if v.is_empty() {
-        return None;
-    }
     v.sort_by(f64::total_cmp);
+    percentile_of_sorted(&v, p)
+}
+
+pub(crate) fn percentile_of_sorted(v: &[f64], p: f64) -> Option<f64> {
     let rank = (p / 100.0 * v.len() as f64).ceil() as usize;
-    Some(v[rank.clamp(1, v.len()) - 1])
+    v.get(rank.clamp(1, v.len().max(1)) - 1).copied()
 }
 
 /// The usual median: the middle value, or the mean of the two in the middle.

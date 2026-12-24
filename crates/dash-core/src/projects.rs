@@ -6,7 +6,8 @@ use serde_json::Value;
 use std::{
     collections::BTreeMap,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, MutexGuard},
+    time::{Duration, Instant},
 };
 use toml_edit::{DocumentMut, InlineTable, Item, Table, value};
 
@@ -15,6 +16,8 @@ pub const DEFAULT_PROJECT: &str = "default";
 /// In `blocked_by`: every watched port.
 pub const ANY_WATCHED: &str = "*";
 const DEFAULT_TIMEOUT_S: u64 = 300;
+/// A little less, so that what is done once a second reads the files each time.
+const SECOND: Duration = Duration::from_millis(900);
 
 #[derive(Debug, Clone, Default)]
 pub struct Loaded {
@@ -31,7 +34,6 @@ pub struct Loaded {
 #[serde(default)]
 pub struct Target {
     pub project: String,
-    pub project_name: String,
     pub profile: Profile,
     pub engine: Option<String>,
     pub auto_restart: bool,
@@ -45,6 +47,7 @@ pub struct Target {
 struct Cache {
     /// Name and text of every file, to notice a change whatever the clock says.
     seen: Vec<(PathBuf, String)>,
+    read: Option<Instant>,
     loaded: Arc<Vec<Loaded>>,
 }
 
@@ -63,8 +66,28 @@ impl Registry {
         }
     }
 
+    /// Everything as the files said within the last second, or since we wrote one of them. For the page, which is sent
+    /// out many times a second while calls run.
+    pub fn recent(&self) -> Arc<Vec<Loaded>> {
+        let mut cache = self.cache();
+        if cache.read.is_none_or(|t| t.elapsed() >= SECOND) {
+            self.read(&mut cache);
+        }
+        cache.loaded.clone()
+    }
+
+    fn cache(&self) -> MutexGuard<'_, Cache> {
+        self.cache.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     /// Everything as the files say now. Reads them each time; they are few and small.
     pub fn load(&self) -> Arc<Vec<Loaded>> {
+        let mut cache = self.cache();
+        self.read(&mut cache);
+        cache.loaded.clone()
+    }
+
+    fn read(&self, cache: &mut Cache) {
         let mut files: Vec<PathBuf> = std::fs::read_dir(&self.dir)
             .map(|d| {
                 d.flatten()
@@ -84,7 +107,7 @@ impl Registry {
                 (p, text)
             })
             .collect();
-        let mut cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
+        cache.read = Some(Instant::now());
         if cache.seen != seen {
             let loaded = seen
                 .iter()
@@ -96,12 +119,9 @@ impl Registry {
                     }
                 })
                 .collect();
-            *cache = Cache {
-                seen,
-                loaded: Arc::new(loaded),
-            };
+            cache.loaded = Arc::new(loaded);
+            cache.seen = seen;
         }
-        cache.loaded.clone()
     }
 
     /// The raw profiles.json for the old `GET /api/profiles`, and why it could not be read.
@@ -219,6 +239,7 @@ impl Registry {
         }
         .map_err(|e| format!("{shown}: {e}"))?;
         util::write_whole(path, &new).map_err(|e| format!("{shown} could not be written: {e}"))?;
+        self.cache().read = None;
         Ok(true)
     }
 
@@ -244,7 +265,9 @@ impl Registry {
             .write(true)
             .create_new(true)
             .open(&out);
-        match made.and_then(|mut f| f.write_all(toml.as_bytes())) {
+        let made = made.and_then(|mut f| f.write_all(toml.as_bytes()));
+        self.cache().read = None;
+        match made {
             Ok(()) => Ok((out, loaded.project.profiles.len())),
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Err(
                 "projects/imported.toml already exists and was left alone. Rename or delete it to import again.".into(),
@@ -278,7 +301,6 @@ impl Loaded {
         blocked_by.extend(self.blocked_by.get(name).cloned().unwrap_or_default());
         Ok(Target {
             project: p.id.clone(),
-            project_name: p.name.clone(),
             profile: profile.clone(),
             engine: p.engine.clone(),
             auto_restart: p.auto_restart,

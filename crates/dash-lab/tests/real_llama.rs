@@ -6,6 +6,10 @@
 //! rewrites `tests/references`.
 
 mod common;
+#[path = "common/context.rs"]
+mod context;
+#[path = "common/tokens.rs"]
+mod tokens;
 
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
@@ -136,7 +140,7 @@ fn ask_and_compare(
     weights: Weights,
     more: &[&str],
 ) -> (Reference, Comparison) {
-    let context = common::server_context(name);
+    let context = context::server_context(name);
     let (_running, url) = start(program, path, context, more);
     let reference = Server::new(&url, None)
         .unwrap()

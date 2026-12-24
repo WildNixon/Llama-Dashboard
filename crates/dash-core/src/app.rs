@@ -245,7 +245,7 @@ impl App {
     pub fn publish(&self) {
         // Held across building and sending, so an older state never follows a newer one.
         let _turn = lock(&self.publishing);
-        let projects = self.projects.load();
+        let projects = self.projects.recent();
         let lease = self.book().view();
         let mut state = self.live().state(&self.cfg, &projects, lease, util::now());
         state.events = lock(&self.events).iter().cloned().collect();
@@ -508,9 +508,19 @@ impl App {
         self.watch_the_run(now).await;
         self.keep_awake_if_needed().await;
         self.look_after_troubles().await;
-        let log = util::tail(&self.server_log(), 120, 65536);
-        self.live().log = log;
+        self.read_log_end();
         self.publish();
+    }
+
+    /// The last lines of the server's log, for the page.
+    fn read_log_end(&self) {
+        let path = self.server_log();
+        let mark = util::mark(&path);
+        if self.live().log_mark != mark {
+            let log = util::tail(&path, 120, 65536);
+            let mut l = self.live();
+            (l.log, l.log_mark) = (log, mark);
+        }
     }
 
     /// Key under which a watched port's readings are kept.

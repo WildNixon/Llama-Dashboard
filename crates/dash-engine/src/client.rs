@@ -134,11 +134,6 @@ impl Client {
         answer(HTTP.post(self.url(path)).json(body).timeout(timeout)).await
     }
 
-    /// True when it answers and is ready for requests.
-    pub async fn alive(&self, timeout: Duration) -> bool {
-        self.get("/health", timeout).await.is_ok()
-    }
-
     pub async fn models(&self) -> Result<Vec<RouterModel>, HttpError> {
         let list = parse(&self.get("/models", SHORT).await?)?;
         let models = list["data"].as_array().ok_or_else(not_understood)?;

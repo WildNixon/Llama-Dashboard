@@ -1,6 +1,5 @@
 //! Fit, probe, projects, import and the speed test.
-mod common;
-use common::*;
+use dash_test::*;
 use futures_util::future::join_all;
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};

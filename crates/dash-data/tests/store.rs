@@ -1,7 +1,10 @@
 mod common;
+#[path = "common/folder.rs"]
+mod folder;
 use common::*;
 use dash_data::store::*;
 use dash_types::*;
+use folder::Folder;
 
 fn key(offset: u64) -> LogKey {
     LogKey {

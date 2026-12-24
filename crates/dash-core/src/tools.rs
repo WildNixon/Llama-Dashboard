@@ -227,7 +227,7 @@ impl App {
     /// A project blocked by a group that config does not have is not protected by it, so say so.
     fn check_groups(&self) {
         let known: Vec<String> = self.cfg.watched().into_iter().map(|w| w.group).collect();
-        let projects = self.projects.load();
+        let projects = self.projects.recent();
         let mut live = self.live();
         live.notices.retain(|(k, _)| !k.starts_with("group:"));
         for l in projects.iter() {

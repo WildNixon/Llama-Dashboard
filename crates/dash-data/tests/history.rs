@@ -1,7 +1,10 @@
 mod common;
+#[path = "common/folder.rs"]
+mod folder;
 use common::*;
 use dash_data::store::*;
 use dash_types::*;
+use folder::Folder;
 use std::time::Instant;
 
 fn query(metric: &str, from: f64, to: f64, points: u32) -> HistoryQuery {

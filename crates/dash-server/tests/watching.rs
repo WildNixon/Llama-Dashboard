@@ -1,6 +1,5 @@
 //! What the page is told by itself: activity, spills and findings, each in good time.
-mod common;
-use common::*;
+use dash_test::*;
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 

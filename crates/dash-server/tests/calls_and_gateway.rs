@@ -1,6 +1,5 @@
 //! Every call once, whatever happens around it, and the gateway's bytes unchanged.
-mod common;
-use common::*;
+use dash_test::*;
 use futures_util::{StreamExt, future::join_all};
 use serde_json::{Value, json};
 use std::{collections::HashMap, time::Duration};

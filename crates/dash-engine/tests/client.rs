@@ -1,6 +1,9 @@
 mod common;
-use common::{Server, folder, real, until};
+#[path = "common/server.rs"]
+mod server;
+use common::{folder, real};
 use dash_engine::client::Client;
+use server::{Server, until};
 use std::time::Duration;
 
 const SECOND: Duration = Duration::from_secs(1);
@@ -187,7 +190,6 @@ async fn nobody_there() {
         .unwrap()
         .port();
     let c = Client::new(format!("http://127.0.0.1:{port}"));
-    assert!(!c.alive(Duration::from_secs(3)).await);
     let error = c.models().await.unwrap_err();
     assert_eq!(error.code, 0);
     assert!(

@@ -1,7 +1,6 @@
 //! Stop at every bad moment, and what happens after a crash.
-mod common;
-use common::*;
 use dash_platform::{Look, Platform, Proc, ProcId, Spawn};
+use dash_test::*;
 use serde_json::{Value, json};
 use std::{
     collections::HashMap,
