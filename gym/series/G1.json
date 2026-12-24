@@ -14,6 +14,16 @@
    "commit": "efc6971821c7e1df539dadffa69493abc4cc1229",
    "run_dir": "out/gym/G1/20261224-091118-b86e",
    "ts": 1798103753.9231355
+  },
+  {
+   "run_id": "20261224-122720-3f54",
+   "verdict": "FAIL",
+   "n": 20,
+   "why": "1 of 20 driven behaviours do not hold. G1-TESTS: cargo test --workspace: expected exit 0, saw exit 101; failed tests: ['a_speed_test_can_be_cancelled_from_its_first_moment']; end of output: of default/small2 is over: Failed. The user started a speed test.\n2026-12-24 12:29:12 stopped llama-server pid 3464 (children [3489, 3517])\n2026-12-24 12:29:12 started llama-server pid 3545\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n\n\nfailures:\n    a_speed_test_can_be_... (596 characters)",
+   "headline": 95.0,
+   "commit": "3d255dacfab09704f7c1f01ae8a3edfc515e4a45",
+   "run_dir": "out/gym/G1/20261224-122720-3f54",
+   "ts": 1798115573.1608393
   }
  ]
 }
