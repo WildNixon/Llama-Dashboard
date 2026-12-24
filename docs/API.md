@@ -39,7 +39,7 @@ llama-dash import [--dir DIR]     # profiles.json to projects/*.toml, see below
 
 Differences on purpose:
 
-1. Stop cancels whatever start, setup, reload, test or speed test is running, and finishes within 5 s. The cancelled request answers `ok: false` with an error saying it was stopped.
+1. Stop cancels whatever start, setup, reload, test or speed test is running, and finishes within 5 s. The cancelled request answers `ok: false` with an error saying it was stopped. Stop means that the user wants the card free: every lease that waits then needs an Allow (`needs_allow`), also of a project with `allow_unattended`, so nothing starts by itself. Start, or an Allow, ends that. A lease asked for after the Stop follows the usual rules.
 2. `stats.tps_avg` is the last finished call's speed.
 3. A failed reading keeps the last values and sets `activity: "not_answering"`.
 4. `/api/profile/apply` also runs a short test generation on each model. No output, or slower than `min_tps`, is "not ready". Readiness itself never generates; it reports the last test.
@@ -100,7 +100,7 @@ One holder at a time.
 | `POST /api/lease/deny` | `{id}` | `refused`. Works on any lease that is still waiting: `queued` or `needs_allow` |
 
 - States: `queued → needs_allow → preparing → active → released | expired | failed`, or `refused`. `needs_allow` is skipped when the project has `allow_unattended = true`.
-- Expiry: no renew and no call by the holder for `ttl_s`. A call in progress keeps it alive.
+- Expiry: no renew and no call by the holder for `ttl_s`. A call in progress keeps it alive for at most 900 s, through the gateway or straight to a model. `ttl_s` is at most 86400; more is an error.
 - `wait: false` with the card taken gives `refused`, and `message` names the holder.
 - A project asking again for the profile it holds gets the same lease. Another project asking for the same engine and identical profile settings still waits: sharing is not in 1.0.
 - `blocked_by` groups that are up give `refused`, naming the ports.
