@@ -39,7 +39,7 @@ llama-dash import [--dir DIR]     # profiles.json to projects/*.toml, see below
 
 Differences on purpose:
 
-1. Stop cancels whatever start, setup, reload, test or speed test is running, and finishes within 5 s. The cancelled request answers `ok: false` with an error saying it was stopped. Stop means that the user wants the card free: every lease that waits then needs an Allow (`needs_allow`), also of a project with `allow_unattended`, so nothing starts by itself. Start, or an Allow, ends that. A lease asked for after the Stop follows the usual rules.
+1. Stop cancels whatever start, setup, reload, test or speed test is running, and finishes within 5 s. The cancelled request answers `ok: false` with an error saying it was stopped. Stop means that the user wants the card free: every lease that waits then needs an Allow (`needs_allow`), also of a project with `allow_unattended`, so nothing starts by itself. An Allow lets that one lease through and the others go on waiting for theirs; Start ends it for all. A lease asked for after the Stop follows the usual rules.
 2. `stats.tps_avg` is the last finished call's speed.
 3. A failed reading keeps the last values and sets `activity: "not_answering"`.
 4. `/api/profile/apply` also runs a short test generation on each model. No output, or slower than `min_tps`, is "not ready". Readiness itself never generates; it reports the last test.
