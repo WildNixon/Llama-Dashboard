@@ -72,6 +72,36 @@ pub struct Timings {
     pub prompt_ms: f64,
     pub out_n: u64,
     pub out_ms: f64,
+    pub draft: Option<Draft>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Draft {
+    pub batches: u64,
+    pub tokens: u64,
+    pub accepted: u64,
+}
+
+impl Draft {
+    /// llama-server's default.
+    const BATCH: u64 = 3;
+
+    /// What drafting looks like for `out` tokens. Each batch gives its accepted tokens and one more, and the first
+    /// token of a call comes with the prompt.
+    pub fn plan(share: f64, out: u64) -> Option<Self> {
+        let left = out.checked_sub(1).filter(|n| *n > 0 && share > 0.0)?;
+        let whole = (left as f64 / (Self::BATCH as f64 * share + 1.0)) as u64;
+        let (batches, tokens) = match whole {
+            0 => (1, left.min(Self::BATCH)),
+            n => (n, n * Self::BATCH),
+        };
+        let accepted = (tokens as f64 * share).round() as u64;
+        Some(Draft {
+            batches,
+            tokens,
+            accepted,
+        })
+    }
 }
 
 impl Timings {
@@ -92,7 +122,7 @@ impl Timings {
     fn json(&self, build: Build) -> Value {
         let (prompt_each, prompt_tps) = self.prompt_rate();
         let (out_each, out_tps) = self.out_rate(build);
-        json!({
+        let mut out = json!({
             "cache_n": self.cached,
             "prompt_n": self.prompt_n,
             "prompt_ms": self.prompt_ms,
@@ -102,7 +132,12 @@ impl Timings {
             "predicted_ms": self.out_ms,
             "predicted_per_token_ms": out_each,
             "predicted_per_second": out_tps,
-        })
+        });
+        if let Some(draft) = self.draft {
+            out["draft_n"] = json!(draft.tokens);
+            out["draft_n_accepted"] = json!(draft.accepted);
+        }
+        out
     }
 }
 
@@ -318,4 +353,25 @@ impl Shape<'_> {
 
 fn token_id(text: &str) -> u64 {
     crate::words::hash(text) % 32000
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Draft;
+
+    #[test]
+    fn a_draft_never_gives_more_than_the_output() {
+        assert_eq!(Draft::plan(0.0, 100), None);
+        assert_eq!(Draft::plan(0.5, 1), None);
+        for share in [0.01, 0.3, 0.5, 0.75, 1.0] {
+            for out in 2..400 {
+                let d = Draft::plan(share, out).unwrap();
+                assert!(
+                    d.accepted <= d.tokens && d.accepted < out,
+                    "{share} {out} {d:?}"
+                );
+                assert!((d.accepted as f64 - d.tokens as f64 * share).abs() <= 0.5);
+            }
+        }
+    }
 }

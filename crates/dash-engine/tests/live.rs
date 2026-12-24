@@ -76,6 +76,7 @@ fn words(from: usize, n: usize) -> String {
 async fn against_the_ledger(build: &str) {
     let config =
         |more: &str| format!(r#"{{"build": "{build}", "load_ms": 50, "gen_tps": 300{more}}}"#);
+    let drafting = config(r#", "draft_accept": 0.6"#);
     let started = unix_now();
     let server = Server::start(&config("")).await;
     let asker = Asker::new(&server);
@@ -90,6 +91,7 @@ async fn against_the_ledger(build: &str) {
     for one in some {
         assert_eq!(one.await.unwrap().0, 200);
     }
+    std::fs::write(server.dir.join("config.json"), &drafting).unwrap();
     assert_eq!(asker.ask(body(0, 600, 5)).await.unwrap().0, 400);
     assert_eq!(
         asker.ask(body(0, 500, 50)).await.unwrap().1["truncated"],
@@ -137,6 +139,7 @@ async fn against_the_ledger(build: &str) {
 
     let ledger = server.ledger();
     let calls = calls(&server.log());
+    assert!(calls.iter().filter(|c| c.draft_accepted > Some(0)).count() >= 3);
     assert_eq!(
         calls.len(),
         ledger.len(),
@@ -157,6 +160,16 @@ async fn against_the_ledger(build: &str) {
             assert_eq!(entry["reused"], call.reused_tokens, "{entry} {call:?}");
             assert_eq!(entry["out"], call.out_tokens, "{entry} {call:?}");
         }
+        assert_eq!(
+            entry["draft"].as_u64(),
+            call.draft_tokens,
+            "{entry} {call:?}"
+        );
+        assert_eq!(
+            entry["draft_accepted"].as_u64(),
+            call.draft_accepted,
+            "{entry} {call:?}"
+        );
         // The start line has a made-up date; the log's own clocks must still add up.
         let since_start = call.ended.unwrap() - common::log_start(&server.log());
         let late = entry["ended"].as_f64().unwrap() - started - since_start;

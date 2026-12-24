@@ -1,11 +1,21 @@
 //! Logs of the two real builds, with the calls that are in them. `*-hard.log` has every way a call can end that could be
 //! provoked: refused, truncated, cancelled while waiting, reading and writing, batches, copies, unloading at work.
-//! The expected calls were checked by hand against the servers' own answers. `BLESS=1` writes them again.
+//! `*-full.log`: more tokens than the slots share, where b9524 fails the calls and b13681 pauses them. `*-draft.log`: one
+//! model without a router, with speculative decoding. The expected calls were checked by hand against the servers' own answers. `BLESS=1` writes them again.
 use dash_engine::log::{LogCall, LogEvent, LogParser};
 use dash_types::CallStatus;
 use std::{collections::BTreeSet, path::PathBuf};
 
-const FILES: [&str; 4] = ["b9524", "b13681", "b9524-hard", "b13681-hard"];
+const FILES: [&str; 8] = [
+    "b9524",
+    "b13681",
+    "b9524-hard",
+    "b13681-hard",
+    "b9524-full",
+    "b13681-full",
+    "b9524-draft",
+    "b13681-draft",
+];
 
 fn path(name: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -46,12 +56,12 @@ fn describe(events: &[LogEvent]) -> String {
                 progress,
             } => format!("progress {model} {task} {progress}"),
             LogEvent::Call(c) => format!(
-                "call {} {} task {} slot {:?} at {:.1} {:?} new {} in {} ms, reused {}, out {} in {} ms, draft {:?}/{:?}, {}",
+                "call {} {} task {} slot {:?} at {} {:?} new {} in {} ms, reused {}, out {} in {} ms, draft {:?}/{:?}, {}",
                 c.model,
-                c.port.unwrap(),
+                c.port.map_or("-".into(), |p| p.to_string()),
                 c.task,
                 c.slot,
-                c.ended.unwrap() - start,
+                c.ended.map_or("-".into(), |t| format!("{:.1}", t - start)),
                 c.status,
                 c.prompt_tokens,
                 c.prompt_ms,
@@ -132,7 +142,7 @@ fn pieces_and_restarts_make_no_difference() {
     for name in FILES {
         let data = bytes(name);
         let whole = LogParser::new(0).push(&data);
-        assert!(whole.len() > 5);
+        assert!(!calls(&whole).is_empty());
         for most in [7, 100, 1000, 5000, 20_000] {
             // Restarting goes back to the start of a line, so tiny pieces with restarts would never get past a long one.
             let most = if most == 7 { 400 } else { most };
@@ -196,7 +206,7 @@ fn reading_from_the_middle_invents_nothing() {
         let whole = LogParser::new(0).push(&data);
         let known: BTreeSet<(i64, u64)> =
             calls(&whole).iter().map(|c| (c.task, c.offset)).collect();
-        for start in (0..data.len()).step_by(997).skip(1) {
+        for start in (0..data.len()).step_by(101).skip(1) {
             // A reader starts at a line; the size of the file before it is known.
             let Some(line) = data[start..].iter().position(|b| *b == b'\n') else {
                 break;
