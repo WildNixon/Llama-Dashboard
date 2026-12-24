@@ -2,7 +2,9 @@
 // Needs the `playwright` package, found the usual way or through NODE_PATH.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { SIZES, WRITER, SMALL, act, api, complaints, open, page, posted, tabTo, until } from "./common.mjs";
+import { SIZES, WRITER, SMALL, act, api, complaints, open, page, posted, tabTo, until, setup } from "./common.mjs";
+
+setup();
 
 // Each action: where it is, what it must send. `free` drops the lease first, so that nothing asks to confirm.
 const ACTIONS = [
@@ -110,4 +112,19 @@ test("the grader's names lead to one control each, and choose what is sent", asy
   await act("settings-open", SMALL).click();
   for (const name of ["ctx", "slots"]) assert.equal(await field(name).count(), 1, name);
   await field("slots").selectOption("5");
+});
+
+test("the speed test's changes and prompt are typed by keyboard alone, and sent", async () => {
+  await open("tools");
+  await api.set({ patch: { "lease.holder": null } });
+  const type = async (name, text) => { await tabTo(name, null, "field"); await page.keyboard.type(text); };
+  await type("bench-tests", "cache-type-k = q8_0");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("slots = 2");
+  await type("bench-prompt", "Once upon a time");
+  await tabTo("bench-start");
+  await page.keyboard.press("Enter");
+  await until("speed test", async () => (await posted("/api/bench/start")).length === 1);
+  const { tests, prompt } = (await posted("/api/bench/start"))[0];
+  assert.deepEqual([tests, prompt], [[{ setting: "cache-type-k", value: "q8_0" }, { setting: "slots", value: "2" }], "Once upon a time"]);
 });

@@ -2,7 +2,9 @@
 // Needs the `playwright` package, found the usual way or through NODE_PATH.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { GRADER, SMALL, WRITER, act, api, open, page, posted, tabTo, until } from "./common.mjs";
+import { GRADER, SMALL, WRITER, act, api, open, page, posted, tabTo, until, setup } from "./common.mjs";
+
+setup();
 
 test("live updates leave focus, typed text, open forms and choices alone", async () => {
   await open();

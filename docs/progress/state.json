@@ -1,5 +1,5 @@
 {
- "updated": "2026-12-24T04:22:52+00:00",
+ "updated": "2026-12-24T04:44:54+00:00",
  "now": {
   "headline": "Llama Dashboard: no shift planned yet.",
   "position": "The state was just started; the manager writes the first shift plan.",
@@ -274,6 +274,30 @@
    "owner": "TMP-05",
    "status": "planned",
    "from": "R28",
+   "shift": "start"
+  },
+  {
+   "id": "F002",
+   "at": "2026-12-24",
+   "lane": "G3",
+   "run_id": null,
+   "verdict": null,
+   "what": "Dry run: cancelled calls were recorded as 0 tokens; the real log never has the split",
+   "plan": "tokens_known field, page and report say not known",
+   "owner": "TMP-02",
+   "status": "planned",
+   "shift": "start"
+  },
+  {
+   "id": "F003",
+   "at": "2026-12-24",
+   "lane": "G7",
+   "run_id": null,
+   "verdict": null,
+   "what": "Dry run: slow_output and low_reuse not found, speed test drops a refused setting; also G5 spill notice, report sums, G6 tools and focus",
+   "plan": "builders fix from observed behaviour; grader checks its own side",
+   "owner": "TMP-02",
+   "status": "planned",
    "shift": "start"
   }
  ],
