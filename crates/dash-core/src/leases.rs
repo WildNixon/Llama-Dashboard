@@ -366,6 +366,15 @@ impl Book {
         }
     }
 
+    /// The PC's clock was set by so many seconds. The holder's time goes on as if it had not been.
+    pub fn clock_moved(&mut self, by: f64, now: f64) {
+        let Some(e) = &mut self.holder else { return };
+        // It may have been heard after the clock was set and before we noticed.
+        e.heard = (e.heard + by).min(now);
+        let most = now + e.lease.ttl_s as f64;
+        e.lease.expires = e.lease.expires.map(|t| (t + by).min(most));
+    }
+
     /// Ends an active lease that nobody has renewed or used.
     pub fn expire(&mut self, now: f64) -> Option<Lease> {
         let due = self
@@ -405,9 +414,13 @@ impl Book {
                 self.queue.insert(0, e);
             }
         }
-        if let Some(l) = self.holder.as_mut().map(|e| &mut e.lease) {
-            let grace = now + grace_s.min(l.ttl_s as f64);
-            l.expires = l.expires.map(|t| t.max(grace));
+        if let Some(e) = &mut self.holder {
+            e.heard = e.heard.min(now);
+            let l = &mut e.lease;
+            let ttl = l.ttl_s as f64;
+            let grace = now + grace_s.min(ttl);
+            // Never more than its time: the clock may have been set back while the dashboard was closed.
+            l.expires = l.expires.map(|t| t.clamp(grace, now + ttl));
         }
         self.number();
     }
@@ -582,6 +595,30 @@ mod tests {
         assert_eq!(b.expire(1028.0).unwrap().status, LeaseStatus::Expired);
         assert!(b.renew(&a.id, 1029.0).unwrap().is_err());
         assert!(b.renew("zz", 1029.0).is_none());
+    }
+
+    #[test]
+    fn a_clock_that_is_set_neither_ends_nor_stretches_a_lease() {
+        for by in [-86_400.0, 86_400.0] {
+            let mut b = Book::default();
+            let (a, _) = b.ask(&ask("a", true, true), 100_000.0);
+            b.next(100_000.0);
+            b.ready(&a.id, 100_000.0);
+            // 4 s later by any other clock. In between it was heard once, by the new time.
+            let now = 100_004.0 + by;
+            b.heard(now - 1.0);
+            b.clock_moved(by, now);
+            assert!(b.expire(now + 5.0).is_none(), "{by}");
+            assert!(b.expire(now + 10.1).is_some(), "{by}");
+        }
+        // Set back while the dashboard was closed.
+        let mut b = Book::default();
+        let (a, _) = b.ask(&ask("a", true, true), 100_000.0);
+        b.next(100_000.0);
+        b.ready(&a.id, 100_000.0);
+        b.resume(5000.0, 60.0);
+        b.heard(5001.0);
+        assert!(b.expire(5011.0).is_some());
     }
 
     #[test]

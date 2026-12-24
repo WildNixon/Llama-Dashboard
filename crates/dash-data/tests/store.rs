@@ -173,6 +173,37 @@ fn rows_at_fault_are_left_out_and_a_broken_database_is_not_their_fault() {
 }
 
 #[test]
+fn a_clock_that_jumps_deletes_no_history() {
+    const DAY: f64 = 86_400.0;
+    let dir = Folder::new();
+    let mut s = dir.store();
+    let days = |s: &Store| -> Vec<i64> {
+        let rows = s.calls(&CallFilter::default()).unwrap();
+        rows.iter().map(|c| ((c.ts - T0) / DAY) as i64).collect()
+    };
+    for day in 0..100 {
+        s.add_call(&call("m", T0 + f64::from(day) * DAY, 50.0), None)
+            .unwrap();
+    }
+    s.note_newest().unwrap();
+    // Ten years ahead, first with nothing new and then with a call at that time.
+    let wrong = T0 + 3650.0 * DAY;
+    s.delete_old(wrong, 90.0 * DAY).unwrap();
+    assert_eq!(days(&s)[0], 9);
+    s.add_call(&call("m", wrong, 50.0), None).unwrap();
+    s.delete_old(wrong + 1.0, 90.0 * DAY).unwrap();
+    assert_eq!(days(&s)[0], 10, "one day further, not ten years");
+    // Set right again, and then a day at a time.
+    let mut now = T0 + 99.5 * DAY;
+    s.delete_old(now, 90.0 * DAY).unwrap();
+    for _ in 0..20 {
+        now += DAY;
+        s.delete_old(now, 90.0 * DAY).unwrap();
+    }
+    assert_eq!(days(&s)[0], 30);
+}
+
+#[test]
 fn values_are_kept_replaced_and_removed() {
     let dir = Folder::new();
     dir.store().set("lease", Some("{}")).unwrap();

@@ -107,6 +107,9 @@ impl App {
         } || holder.is_some_and(|h| lock(&self.passes).under_way(&h, steady, silence));
         let ended = {
             let mut book = self.book();
+            if let Some(by) = self.clock_moved(now - steady) {
+                book.clock_moved(by, now);
+            }
             if busy {
                 book.heard(now);
             }
@@ -117,6 +120,17 @@ impl App {
         }
         self.check_holder();
         self.pass_on();
+    }
+
+    /// By how many seconds the PC's clock was set since the last time, when it was. Small corrections add up.
+    fn clock_moved(&self, ahead: f64) -> Option<f64> {
+        let mut known = lock(&self.clock_ahead);
+        let by = ahead - *known.get_or_insert(ahead);
+        if by.abs() < 2.0 {
+            return None;
+        }
+        *known = Some(ahead);
+        Some(by)
     }
 
     /// Follows up a lease that has just lost the card: its setup is withdrawn and its run closed.
