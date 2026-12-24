@@ -28,6 +28,8 @@ struct Plot {
     from: f64,
     to: f64,
     ticks: Vec<f64>,
+    /// Seconds shown, when the right end is now.
+    ago: Option<f64>,
 }
 
 fn colour_of(app: App, name: &str) -> String {
@@ -69,17 +71,20 @@ fn tick_label(v: f64, top: f64, unit: &str) -> String {
     }
 }
 
-fn plot(app: App, h: &History, title: &str, limit: Limit) -> Plot {
+fn plot(app: App, h: &History, title: &str, limit: Limit, ago: Option<f64>) -> Plot {
+    let alone = h.series.len() == 1;
     let lines: Vec<Line> = h
         .series
         .iter()
         .map(|s| {
             let label = s.model.clone().unwrap_or_else(|| title.to_owned());
             // A line that is not about a model is the only one of its chart and takes the first colour.
-            let class = s
-                .model
-                .as_ref()
-                .map_or("c1".to_owned(), |m| colour_of(app, m));
+            let class = match &s.model {
+                None => "c1".to_owned(),
+                // One model's speed has the colour that writing has everywhere on the page.
+                Some(_) if alone && s.name == "tps" => "one".to_owned(),
+                Some(m) => colour_of(app, m),
+            };
             Line {
                 label,
                 class,
@@ -113,6 +118,7 @@ fn plot(app: App, h: &History, title: &str, limit: Limit) -> Plot {
         from: h.from,
         to: h.to.max(h.from + 1.0),
         ticks,
+        ago,
     }
 }
 
@@ -151,13 +157,22 @@ pub fn Chart(
     metric: &'static str,
     from: Fetched<History>,
     #[prop(into)] limit: Signal<Limit>,
+    /// Set when the chart ends now: its axis then counts back.
+    #[prop(into, optional)]
+    ago: Signal<Option<f64>>,
+    /// Words in place of a number, for a line's name and a time.
+    #[prop(optional, into)]
+    says: Says,
+    /// Shown between the title and the lines.
+    #[prop(optional)]
+    children: Option<Children>,
 ) -> impl IntoView {
     let app = app();
     let plotted = Memo::new_with_compare(
         move |_| {
             from.data.with(|h| {
                 h.as_ref()
-                    .map(|h| std::sync::Arc::new(plot(app, h, title, limit.get())))
+                    .map(|h| std::sync::Arc::new(plot(app, h, title, limit.get(), ago.get())))
             })
         },
         |a, b| match (
@@ -181,6 +196,7 @@ pub fn Chart(
     };
     Effect::new(move |_| {
         frame.track();
+        plotted.track(); // hidden, and so without a width, until there is something to draw
         request_animation_frame(measure);
     });
     let resized = window_event_listener(leptos::ev::resize, move |_| measure());
@@ -255,7 +271,7 @@ pub fn Chart(
         let rows = p.values_at(t).into_iter().map(|(label, class, v)| view! {
             <span class="key">
                 <svg width="14" height="8" aria-hidden="true"><line class=class x1="1" x2="13" y1="4" y2="4" /></svg>
-                <b>{v.map_or("no reading".into(), |v| fmt::with_unit(v, &p.unit))}</b>
+                <b>{value(says, &label, t, v, &p.unit)}</b>
                 " "<span class="dim">{label}</span>
             </span>
         }).collect_view();
@@ -265,7 +281,8 @@ pub fn Chart(
     let open = RwSignal::new(false);
     view! {
         <figure class="chart" data-metric=metric class:loading=move || from.loading.get()>
-            <figcaption><h3>{title}</h3><p class="dim">{about}</p></figcaption>
+            <figcaption class="row apart"><h3>{title}</h3><span class="small dim">{about}</span></figcaption>
+            {children.map(|c| c())}
             {move || from.error.get().map(|e| view! { <div class="note error" role="alert"><span>{e}</span></div> })}
             {move || (!has_any.get() && from.data.with(Option::is_some)).then(|| view! { <p class="dim empty">"No readings in this time."</p> })}
             {move || (from.data.with(Option::is_none) && from.error.with(Option::is_none)).then(|| view! { <p class="dim empty">"Loading…"</p> })}
@@ -292,21 +309,33 @@ pub fn Chart(
                             let x = p.x(t, width.get());
                             let dots = p.values_at(t).into_iter().filter_map(|(_, class, v)| {
                                 let y = p.y(v?);
-                                Some(view! { <circle class=format!("dot {class}") cx=x cy=y r="4" /> })
+                                Some(view! { <circle class=format!("pt {class}") cx=x cy=y r="4" /> })
                             }).collect_view();
                             Some(view! { <line class="cross" x1=x x2=x y1=TOP y2=HEIGHT - BOTTOM />{dots} })
                         })}
                     </svg>
                 </div>
-                <details on:toggle=move |e| {
+                <details class="plain" on:toggle=move |e| {
                     let d = event_target::<web_sys::Element>(&e);
                     open.set(d.has_attribute("open"));
                 }>
                     <summary>"Show as a table"</summary>
-                    {move || open.get().then(|| plotted.with(|p| p.as_ref().map(|p| table(p, title))))}
+                    {move || open.get().then(|| plotted.with(|p| p.as_ref().map(|p| table(p, title, says))))}
                 </details>
             </div>
         </figure>
+    }
+}
+
+type Says = Option<Callback<(String, f64), Option<&'static str>>>;
+
+fn value(says: Says, label: &str, t: f64, v: Option<f64>, unit: &str) -> String {
+    let Some(v) = v else {
+        return "no reading".into();
+    };
+    match says.and_then(|s| s.run((label.to_owned(), t))) {
+        Some(words) => words.to_owned(),
+        None => fmt::with_unit(v, unit),
     }
 }
 
@@ -330,7 +359,16 @@ fn drawing(p: &Plot, width: f64, limit: Limit) -> impl IntoView + use<> {
     // Ticks fall on local round times, also where the zone is off by half an hour.
     let zone = js_sys::Date::new(&(p.from * 1000.0).into()).get_timezone_offset() * 60.0;
     let first = ((p.from - zone) / step).ceil() * step + zone;
-    let times = (0..60)
+    let back = p.ago.map(|s| {
+        let min = |s: f64| format!("{} min ago", fmt::short(s / 60.0));
+        [
+            (LEFT, min(s), "start"),
+            ((LEFT + width - RIGHT) / 2.0, min(s / 2.0), "middle"),
+            (width - RIGHT, "now".to_owned(), "end"),
+        ]
+        .map(|(x, words, anchor)| view! { <text x=x y=HEIGHT - 6.0 text-anchor=anchor>{words}</text> })
+    });
+    let times = (0..if back.is_some() { 0 } else { 60 })
         .map(|i| first + f64::from(i) * step)
         .take_while(|t| *t <= p.to)
         .map(|t| {
@@ -364,23 +402,29 @@ fn drawing(p: &Plot, width: f64, limit: Limit) -> impl IntoView + use<> {
             }
         }
     })).collect_view();
-    view! { {grid} {unit} {times} {line} {lines} }
+    view! { {grid} {unit} {times} {back} {line} {lines} }
 }
 
-fn table(p: &Plot, title: &str) -> impl IntoView + use<> {
+fn table(p: &Plot, title: &str, says: Says) -> impl IntoView + use<> {
     let heads = p
         .lines
         .iter()
-        .map(|l| view! { <th class="num">{l.label.clone()}</th> })
+        .map(|l| view! { <th class="r">{l.label.clone()}</th> })
         .collect_view();
     let rows = p
         .times
         .iter()
         .rev()
         .map(|t| {
-            let cells = p.values_at(*t).into_iter().map(|(_, _, v)| view! {
-            <td class="num">{v.map_or("no reading".into(), |v| fmt::with_unit(v, &p.unit))}</td>
-        }).collect_view();
+            let cells = p
+                .values_at(*t)
+                .into_iter()
+                .map(|(label, _, v)| {
+                    view! {
+                        <td class="r">{value(says, &label, *t, v, &p.unit)}</td>
+                    }
+                })
+                .collect_view();
             view! { <tr><td class="mono">{fmt::stamp(*t)}</td>{cells}</tr> }
         })
         .collect_view();
