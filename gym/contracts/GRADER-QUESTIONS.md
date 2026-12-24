@@ -2,7 +2,7 @@
 
 From the independent grader session, on the contracts G1 to G8 and G10 as pinned in `gym/prereg/`. Each line has the question and the reading the lanes use until the contract's owner answers. Where a reading is wrong, the contract is amended, pinned again, and the lane is changed by a dated amendment, before counted data.
 
-**Please answer first:** 1, 2, 3 and 4. Without them a correct program can fail, or a requirement stays ungraded.
+**Status, 2026-12-24:** questions 1 to 34 are answered in `ANSWERS.md` and in the contracts' amendments, and the lanes and preregs follow them. The text below is kept as it was asked, so a reading here that an answer replaced (2, 5, 6, 26) is history. **Open:** G10a to G10j.
 
 ## Can block a lane
 
