@@ -1,6 +1,7 @@
 //! Everything known right now, and how it becomes the `State` the page sees.
 use crate::{config::Config, projects::Loaded, recent::Recent, util};
 use dash_engine::client::Metrics;
+use dash_platform::ProcId;
 use dash_types::*;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -31,7 +32,7 @@ pub struct Active {
 pub struct Reading {
     pub stats: Stats,
     pub activity: Activity,
-    /// When readings began to fail.
+    /// When readings began to fail, by `util::steady`.
     pub failing_since: Option<f64>,
     pub port: Option<u16>,
     /// By slot and task: when, how many tokens, and the speed worked out then.
@@ -56,9 +57,11 @@ pub struct Live {
 
     pub phase: Phase,
     pub pid: Option<u32>,
+    /// When that process started, by the system. With the pid it names one process for good.
+    pub pid_started: Option<u64>,
     pub started_at: Option<f64>,
     pub message: String,
-    pub children: Vec<u32>,
+    pub children: Vec<ProcId>,
     pub responsive: bool,
     pub engine: String,
     pub exe: String,
@@ -111,10 +114,26 @@ pub struct Live {
     pub recovering: bool,
 }
 
+/// A server that has given no answer for this long is stuck, not busy.
+pub const STUCK_S: f64 = 900.0;
+
 impl Live {
     /// The active profile, while the server it was set up on still runs.
     pub fn active(&self) -> Option<&Active> {
         self.active.as_ref().filter(|a| self.pid == Some(a.pid))
+    }
+
+    /// The server's process.
+    pub fn server(&self) -> Option<ProcId> {
+        Some(ProcId {
+            pid: self.pid?,
+            started: self.pid_started,
+        })
+    }
+
+    pub fn set_server(&mut self, id: ProcId) {
+        self.pid = Some(id.pid);
+        self.pid_started = id.started;
     }
 
     pub fn benching(&self) -> bool {
@@ -149,6 +168,7 @@ impl Live {
         self.phase = phase;
         self.message = message.into();
         self.pid = None;
+        self.pid_started = None;
         self.started_at = None;
         self.build = None;
         self.responsive = false;
@@ -194,10 +214,8 @@ impl Live {
             .find(|w| w.from <= ts && w.to.is_none_or(|t| ts <= t))
     }
 
-    /// Whether some call is in progress, as far as the readings tell.
+    /// Whether some call is in progress, as far as the readings tell. `now` is by `util::steady`.
     pub fn call_in_progress(&self, now: f64) -> bool {
-        // A server that has answered nothing for this long is stuck, not busy.
-        const STUCK_S: f64 = 900.0;
         self.models
             .iter()
             .filter(|m| m.status == "loaded")

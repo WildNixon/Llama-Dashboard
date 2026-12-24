@@ -1,56 +1,67 @@
 //! Whether the server's process is there: adopts one that appeared, notices one that died.
 use crate::{app::App, server};
+use dash_platform::{Look, ProcId};
 use dash_types::Phase;
-use std::time::Duration;
+use std::{collections::HashMap, time::Duration};
 
+/// What the system would not say is None. That is no sign that anything has ended.
 struct Seen {
-    listeners: std::collections::HashMap<u16, u32>,
-    ours_alive: bool,
+    listeners: Option<HashMap<u16, u32>>,
+    ours_alive: Option<bool>,
     exit: Option<i64>,
-    children: Vec<u32>,
+    children: Option<Vec<ProcId>>,
     /// llama-server on the router's port.
-    owner: Option<u32>,
+    owner: Option<ProcId>,
 }
 
 impl App {
     pub(crate) async fn process_pass(&self) {
         let _one_at_a_time = self.process_gate.lock().await;
         // Read before looking at the processes: a server started in between must not be judged by an older look.
-        let (phase, pid) = {
+        let (phase, server) = {
             let l = self.live();
-            (l.phase, l.pid)
+            (l.phase, l.server())
         };
         let port = self.cfg.router_port;
         let seen = self
             .os(move |s| {
                 let (procs, listeners) = (s.processes(), s.listeners());
-                let llama = |p: u32| procs.get(&p).is_some_and(|x| s.is_llama(&x.name));
-                let ours_alive = pid.is_some_and(llama);
+                // The process itself is asked, not the list: a list can fail or miss it.
+                let ours_alive = server.map_or(Some(false), |id| s.process(id.pid).is(&id));
+                let owner = listeners.as_ref().and_then(|l| l.get(&port));
+                let owner = owner.and_then(|p| match s.process(*p) {
+                    Look::There(p) => s.is_llama(&p.name).then(|| p.id()),
+                    _ => None,
+                });
                 Seen {
                     ours_alive,
-                    exit: pid.filter(|_| !ours_alive).and_then(|p| s.exit_code(p)),
-                    children: pid
-                        .filter(|_| ours_alive)
-                        .map(|p| server::children(s, p))
-                        .unwrap_or_default(),
-                    owner: listeners.get(&port).copied().filter(|p| llama(*p)),
+                    exit: server
+                        .filter(|_| ours_alive == Some(false))
+                        .and_then(|id| s.exit_code(id.pid)),
+                    children: server
+                        .zip(procs)
+                        .map(|(id, all)| server::children(s, &all, id)),
+                    owner,
                     listeners,
                 }
             })
             .await;
         let Some(seen) = seen else { return };
-        self.live().listeners = seen.listeners;
+        if let Some(l) = seen.listeners {
+            self.live().listeners = l;
+        }
+        let gone = seen.ours_alive == Some(false);
         match phase {
-            Phase::Running if !seen.ours_alive => self.crashed(pid, seen.exit).await,
-            Phase::Running | Phase::Starting => self.keep_children(pid, seen.children),
+            Phase::Running if gone => self.crashed(server, seen.exit).await,
+            Phase::Running | Phase::Starting => {
+                if let Some(c) = seen.children {
+                    self.keep_children(server, c);
+                }
+            }
             // A Stop that ran out of time finishes here.
-            Phase::Stopping if !seen.ours_alive && !self.sup.busy() => {
+            Phase::Stopping if gone && !self.sup.busy() => {
                 let left = self.live().children.clone();
-                let any = self.os(move |s| {
-                    let procs = s.processes();
-                    left.iter()
-                        .any(|p| procs.get(p).is_some_and(|x| s.is_llama(&x.name)))
-                });
+                let any = self.os(move |s| !server::still_there(s, &left).is_empty());
                 if any.await == Some(false) {
                     self.forget_server();
                 }
@@ -63,12 +74,12 @@ impl App {
                     let mut l = self.live();
                     if matches!(l.phase, Phase::Stopped | Phase::Crashed) {
                         l.phase = Phase::Running;
-                        l.pid = Some(owner);
+                        l.set_server(owner);
                         l.message.clear();
                         l.started_at = None;
                         l.foreign = true;
                         drop(l);
-                        self.log(&format!("adopted llama-server pid {owner}"));
+                        self.log(&format!("adopted llama-server pid {}", owner.pid));
                     }
                 }
             }
@@ -76,9 +87,9 @@ impl App {
         }
     }
 
-    fn keep_children(&self, pid: Option<u32>, children: Vec<u32>) {
+    fn keep_children(&self, server: Option<ProcId>, children: Vec<ProcId>) {
         let mut l = self.live();
-        if l.pid != pid || l.children == children {
+        if l.server() != server || l.children == children {
             return;
         }
         l.children = children.clone();
@@ -89,12 +100,12 @@ impl App {
         }
     }
 
-    async fn crashed(&self, pid: Option<u32>, code: Option<i64>) {
+    async fn crashed(&self, server: Option<ProcId>, code: Option<i64>) {
         let code = code.map_or(String::new(), |c| format!(" (exit code {c})"));
         let msg = format!("llama-server stopped unexpectedly{code}.");
         let kids = {
             let mut l = self.live();
-            if l.phase != Phase::Running || l.pid != pid {
+            if l.phase != Phase::Running || l.server() != server {
                 return;
             }
             let kids = l.children.clone();
@@ -102,13 +113,7 @@ impl App {
             kids
         };
         self.os(move |s| {
-            let procs = s.processes();
-            for k in kids
-                .into_iter()
-                .filter(|k| procs.get(k).is_some_and(|p| s.is_llama(&p.name)))
-            {
-                s.kill(k, false);
-            }
+            kids.into_iter().for_each(|k| s.kill(k, false));
         })
         .await;
         self.clear_pid();

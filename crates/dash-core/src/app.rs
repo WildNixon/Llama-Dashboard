@@ -16,10 +16,7 @@ use std::{
     collections::VecDeque,
     future::Future,
     path::{Path, PathBuf},
-    sync::{
-        Arc, Mutex, MutexGuard, Weak,
-        atomic::{AtomicBool, AtomicUsize},
-    },
+    sync::{Arc, Mutex, MutexGuard, Weak, atomic::AtomicBool},
     time::Duration,
 };
 use tokio::sync::watch;
@@ -106,7 +103,7 @@ pub struct App {
     /// What went into our own log last, for the page.
     events: Mutex<VecDeque<(String, String)>>,
     pub(crate) awake: AtomicBool,
-    pub(crate) in_gateway: AtomicUsize,
+    pub(crate) passes: Mutex<crate::gateway::Passes>,
     publishing: Mutex<()>,
     tx: watch::Sender<Arc<State>>,
     pub(crate) me: Weak<App>,
@@ -162,7 +159,7 @@ impl App {
                 estimates: Default::default(),
                 events: Default::default(),
                 awake: AtomicBool::new(false),
-                in_gateway: AtomicUsize::new(0),
+                passes: Mutex::default(),
                 publishing: Mutex::default(),
                 tx: watch::channel(Arc::new(State {
                     ok: true,
@@ -272,20 +269,20 @@ impl App {
 
     /// After an action was cut short: nothing may be left half started.
     async fn unwind(&self) {
-        let (phase, pid) = {
+        let (phase, server) = {
             let mut l = self.live();
             l.step.clear();
             l.applying = None;
-            (l.phase, l.pid)
+            (l.phase, l.server())
         };
         if phase == Phase::Starting {
             self.live().server_gone(Phase::Stopped, "");
         }
         // A stop that was cut short is carried through too; the process reader sees the end of it.
         if matches!(phase, Phase::Starting | Phase::Stopping)
-            && let Some(pid) = pid
+            && let Some(id) = server
         {
-            self.os(move |s| s.kill(pid, true)).await;
+            self.os(move |s| s.kill(id, true)).await;
         }
         if phase == Phase::Starting {
             self.clear_pid();

@@ -295,6 +295,13 @@ impl Book {
         }
     }
 
+    /// The same for a call that came in on a certain lease. It says nothing about a later one.
+    pub fn heard_from(&mut self, lease: &str, at: f64) {
+        if self.holder().is_some_and(|h| h.id == lease) {
+            self.heard(at);
+        }
+    }
+
     /// Preparing succeeded. False when the lease was taken away meanwhile.
     pub fn ready(&mut self, id: &str, now: f64) -> bool {
         let Some(e) = self.holder.as_mut().filter(|e| e.lease.id == id) else {

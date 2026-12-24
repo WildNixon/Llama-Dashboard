@@ -1,5 +1,6 @@
 //! The real platform with real processes. The program under test starts itself again as the child.
-use dash_platform::{Platform, Spawn, native};
+use dash_platform::{Look, Platform, Proc, ProcId, Spawn, native};
+use std::collections::HashMap;
 use std::{
     path::{Path, PathBuf},
     time::{Duration, Instant},
@@ -9,6 +10,19 @@ fn folder(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("dash-platform-{}-{name}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     dir
+}
+
+fn all(platform: &dyn Platform) -> HashMap<u32, Proc> {
+    platform.processes().expect("a list of processes")
+}
+
+/// The process listening on a port.
+fn owner(platform: &dyn Platform, port: u16) -> ProcId {
+    let pid = platform.listeners().unwrap()[&port];
+    match platform.process(pid) {
+        Look::There(p) => p.id(),
+        other => panic!("{other:?}"),
+    }
 }
 
 fn until(what: &str, mut check: impl FnMut() -> bool) {
@@ -23,7 +37,7 @@ fn until(what: &str, mut check: impl FnMut() -> bool) {
 }
 
 /// Runs one of the helper "tests" below as a process of its own.
-fn start(platform: &dyn Platform, dir: &Path, helper: &str) -> u32 {
+fn start(platform: &dyn Platform, dir: &Path, helper: &str) -> ProcId {
     let exe = std::env::current_exe().unwrap();
     let args: Vec<String> = [helper, "--exact", "--ignored", "--nocapture"]
         .map(String::from)
@@ -79,7 +93,7 @@ fn output_is_appended_and_the_exit_code_kept() {
     let dir = folder("exit");
     std::fs::create_dir_all(dir.join("logs")).unwrap();
     std::fs::write(dir.join("logs").join("server.log"), "before\n").unwrap();
-    let pid = start(platform.as_ref(), &dir, "helper_exits_with_7");
+    let pid = start(platform.as_ref(), &dir, "helper_exits_with_7").pid;
     until("it ends", || platform.exit_code(pid).is_some());
     assert_eq!(platform.exit_code(pid), Some(7));
     assert_eq!(
@@ -92,7 +106,7 @@ fn output_is_appended_and_the_exit_code_kept() {
         log.starts_with("before\n") && log.contains("out") && log.contains("err"),
         "{log}"
     );
-    assert!(!platform.processes().contains_key(&pid));
+    assert_eq!(platform.process(pid), Look::Gone);
     assert_eq!(
         platform.exit_code(std::process::id()),
         None,
@@ -104,48 +118,70 @@ fn output_is_appended_and_the_exit_code_kept() {
 #[test]
 fn a_tree_is_seen_and_ended() {
     let platform = native();
+    let platform = platform.as_ref();
     let dir = folder("tree");
-    let parent = start(platform.as_ref(), &dir, "helper_has_a_child");
+    let parent = start(platform, &dir, "helper_has_a_child");
     let port = port(&dir);
-    let child = platform.listeners()[&port];
+    let child = owner(platform, port);
     assert_ne!(child, parent);
-    let processes = platform.processes();
-    assert_eq!(processes[&child].parent, parent);
-    assert_eq!(processes[&parent].parent, std::process::id());
+    assert!(parent.may_have_started(&child));
+    let processes = all(platform);
+    assert_eq!(processes[&child.pid].parent, parent.pid);
+    assert_eq!(processes[&parent.pid].parent, std::process::id());
     let exe = std::env::current_exe().unwrap();
-    assert_eq!(
-        processes[&child].name,
-        exe.file_name().unwrap().to_string_lossy()
-    );
-    assert_eq!(platform.exit_code(parent), None);
+    let name = exe.file_name().unwrap().to_string_lossy();
+    assert_eq!(processes[&child.pid].name, name);
+    assert_eq!(platform.exit_code(parent.pid), None);
 
     platform.kill(parent, true);
     // Windows can list a process for a moment after it has ended.
     until("both are gone", || {
-        let processes = platform.processes();
-        !processes.contains_key(&parent) && !processes.contains_key(&child)
+        let gone = |id: &ProcId| platform.process(id.pid).is(id) == Some(false);
+        gone(&parent) && gone(&child)
     });
-    assert!(!platform.listeners().contains_key(&port));
+    assert!(!platform.listeners().unwrap().contains_key(&port));
     until("the exit code is there", || {
-        platform.exit_code(parent).is_some()
+        platform.exit_code(parent.pid).is_some()
     });
-    assert_ne!(platform.exit_code(parent), Some(0));
+    assert_ne!(platform.exit_code(parent.pid), Some(0));
     let _ = std::fs::remove_dir_all(dir);
 }
 
 #[test]
 fn killing_without_the_tree_leaves_the_child() {
     let platform = native();
+    let platform = platform.as_ref();
     let dir = folder("one");
-    let parent = start(platform.as_ref(), &dir, "helper_has_a_child");
+    let parent = start(platform, &dir, "helper_has_a_child");
     let port = port(&dir);
-    let child = platform.listeners()[&port];
+    let child = owner(platform, port);
     platform.kill(parent, false);
-    assert!(platform.processes().contains_key(&child));
+    assert!(all(platform).contains_key(&child.pid));
     platform.kill(child, true);
     until("the child is gone", || {
-        !platform.processes().contains_key(&child)
+        !all(platform).contains_key(&child.pid)
     });
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_process_that_only_has_the_same_pid_is_left_alone() {
+    let platform = native();
+    let platform = platform.as_ref();
+    let dir = folder("same");
+    let it = start(platform, &dir, "helper_listens");
+    port(&dir);
+    let started = it.started.expect("a start time");
+    for wrong in [Some(started - 1), Some(started + 1), None] {
+        let other = ProcId {
+            started: wrong,
+            ..it
+        };
+        platform.kill(other, true);
+        assert_eq!(platform.process(it.pid).is(&it), Some(true), "{wrong:?}");
+    }
+    platform.kill(it, true);
+    until("it is gone", || platform.process(it.pid) == Look::Gone);
     let _ = std::fs::remove_dir_all(dir);
 }
 

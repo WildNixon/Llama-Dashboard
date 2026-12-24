@@ -1,5 +1,5 @@
 //! A platform made of plain values, for unit tests of the code that uses one.
-use crate::{Platform, Proc, Spawn, is_llama_name, tree};
+use crate::{Look, Platform, Proc, ProcId, Spawn, is_llama_name, tree};
 use anyhow::{Result, bail};
 use dash_types::Gpu;
 use std::{
@@ -11,6 +11,8 @@ use std::{
 pub struct FakeState {
     pub processes: HashMap<u32, Proc>,
     pub listeners: HashMap<u16, u32>,
+    /// The next lists of processes and of listeners fail, this many times.
+    pub no_lists: u32,
     pub exit_codes: HashMap<u32, i64>,
     pub gpus: Option<Vec<Gpu>>,
     pub gpu_memory: HashMap<u32, (f64, f64)>,
@@ -36,19 +38,34 @@ impl Fake {
 }
 
 impl Platform for Fake {
-    fn processes(&self) -> HashMap<u32, Proc> {
-        self.state().processes.clone()
+    fn processes(&self) -> Option<HashMap<u32, Proc>> {
+        let mut state = self.state();
+        if state.no_lists > 0 {
+            state.no_lists -= 1;
+            return None;
+        }
+        Some(state.processes.clone())
     }
 
-    fn listeners(&self) -> HashMap<u16, u32> {
-        self.state().listeners.clone()
+    fn process(&self, pid: u32) -> Look {
+        let found = self.state().processes.get(&pid).cloned();
+        found.map_or(Look::Gone, Look::There)
+    }
+
+    fn listeners(&self) -> Option<HashMap<u16, u32>> {
+        let mut state = self.state();
+        if state.no_lists > 0 {
+            state.no_lists -= 1;
+            return None;
+        }
+        Some(state.listeners.clone())
     }
 
     fn is_llama(&self, name: &str) -> bool {
         is_llama_name(name)
     }
 
-    fn spawn(&self, s: &Spawn) -> Result<u32> {
+    fn spawn(&self, s: &Spawn) -> Result<ProcId> {
         let mut state = self.state();
         if let Some(text) = &state.spawn_error {
             bail!("{text}");
@@ -63,22 +80,33 @@ impl Platform for Fake {
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
         let parent = std::process::id();
-        state.processes.insert(pid, Proc { pid, parent, name });
-        Ok(pid)
+        let new = Proc {
+            pid,
+            parent,
+            name,
+            started: Some(u64::from(pid)),
+        };
+        let id = new.id();
+        state.processes.insert(pid, new);
+        Ok(id)
     }
 
     fn exit_code(&self, pid: u32) -> Option<i64> {
         self.state().exit_codes.get(&pid).copied()
     }
 
-    fn kill(&self, pid: u32, whole_tree: bool) {
+    fn kill(&self, who: ProcId, whole_tree: bool) {
         let mut state = self.state();
-        let pids = if whole_tree {
-            tree(pid, &state.processes)
+        let now = state.processes.get(&who.pid).map(Proc::id);
+        if !now.is_some_and(|n| n.proved(&who)) {
+            return;
+        }
+        let ids = if whole_tree {
+            tree(who, &state.processes, Proc::id)
         } else {
-            vec![pid]
+            vec![who]
         };
-        for pid in pids {
+        for ProcId { pid, .. } in ids {
             state.killed.push(pid);
             state.processes.remove(&pid);
             state.exit_codes.insert(pid, 1);
