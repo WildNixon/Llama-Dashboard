@@ -1,41 +1,70 @@
 # Llama Dashboard
 
-A page on your own PC that starts, watches and shares one llama.cpp server. It is for a Windows PC with one graphics card that several projects use in turn.
+**Start llama.cpp, load models, and see what each one is doing, from one page on your own Windows PC.**
 
-- See what each model does now: reading a prompt, writing, waiting or not answering.
-- Start a set of models for a project with one press, and get a clear reason when it is not ready.
-- Let projects ask for the card. They wait in line, and nothing starts without your Allow unless you say so in the project's file.
-- Look back at every call and every run.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/dashboard-dark.png">
+  <img alt="The Overview page: the server is running, one model is writing, and the page shows its speed, its context and the graphics memory." src="docs/images/dashboard-light.png">
+</picture>
 
-It is one program, `llama-dash.exe`. It needs no Python and no Rust. The page is only open to this PC (`127.0.0.1`).
+*The real page with stand-in models. The names and figures are examples, not a speed claim.*
 
-## First start
+Llama Dashboard runs one [llama.cpp](https://github.com/ggml-org/llama.cpp) server and shares it between everything on your PC that needs a local model. It is made for a PC with one NVIDIA graphics card.
 
-1. Get the zip, unpack it into a new folder and double-click `llama-dash-setup.exe`. [Setup](docs/guide/setup.md) says where to get it. It keeps the settings and history of a dashboard you already have.
-2. Close the old dashboard if it is running. Both use port 8780.
-3. Open `config.json` and check `server_exe` (your `llama-server.exe`) and `models_dir` (your folder of `.gguf` files).
-4. Start **Llama Dashboard** from the desktop or the Start menu. The page opens in a window of its own.
-5. Press **Start server**. Then open **Models** and press **Load**, or open **Projects** and press **Set up** on a profile.
+- **Load and unload models** with a button, and set context size and slots for each one.
+- **See what is happening now:** reading a prompt, writing, waiting or not answering, with live speed and graphics memory.
+- **Know if it fits** before you load it, from an estimate of the graphics memory.
+- **Set up a whole project** with one press. A project is a small text file that names its models and settings.
+- **Share the card.** Programs ask for it over a local API and wait in line. Nothing takes it without your Allow, unless you permit that in the project's file.
+- **Look back** at every call and run, compare runs, and test which settings are faster.
 
-The dashboard is the small console window on the taskbar. Closing that one ends it. The models go on running, and the dashboard finds them again at its next start.
+It is one program written in Rust. You need neither Rust nor Python to use it. The page answers only on your own PC (`127.0.0.1`), and models go on running when you close the dashboard.
 
-**Update Llama Dashboard** in the Start menu brings a newer version. [Setup](docs/guide/setup.md#update-go-back-uninstall) says how to go back or uninstall.
+> **Status: 0.9, before 1.0.** The automatic tests pass on Windows and Linux. The [last checks on a real PC](docs/guide/first-run.md) are still being done.
+
+## Install
+
+You need Windows 10 or 11, a `llama-server.exe` from [llama.cpp's releases](https://github.com/ggml-org/llama.cpp/releases), and one or more models as `.gguf` files.
+
+1. Download the `llama-dash` zip from [Releases](https://github.com/WildNixon/Llama-Dashboard/releases) and unpack all of it into a new folder.
+2. Double-click `llama-dash-setup.exe`. It needs no administrator. Windows may warn about an unknown program, because it is not signed: **More info**, then **Run anyway**.
+3. Start **Llama Dashboard** from the desktop, then close it again. This writes `config.json` into the folder you installed to.
+4. In `config.json`, set `server_exe` to your `llama-server.exe` and `models_dir` to your folder of models. Write each `\` twice, as in `"D:\\models"`.
+5. Start **Llama Dashboard** again and press **Start server**. Then open **Models** and press **Load**.
+
+The page has a window of its own. The dashboard itself is the small console window on the taskbar; closing that one ends it.
+
+To update, download the new zip into your Downloads folder and start **Update Llama Dashboard** from the Start menu. Updates keep your settings, history and changed project files. [Setup](docs/guide/setup.md) has the details, and how to go back or uninstall.
+
+## Use it from your own program
+
+Send requests to llama.cpp as usual, on port 8080. To take turns with other programs, ask the dashboard for the card first. [Using the card from a program](docs/guide/api.md) has complete examples in Python and PowerShell.
 
 ## Guides
 
-- [Setup](docs/guide/setup.md): from the program to a running page, what is kept from the old dashboard, and how to go back.
-- [First run on your PC](docs/guide/first-run.md): what to try before this is called 1.0.
-- [Projects](docs/guide/projects.md): add a project, share the card between two, the queue, Stop and Allow.
-- [Using the card from a program](docs/guide/api.md): complete examples in Python and PowerShell.
-- [Troubleshooting](docs/guide/troubleshooting.md): from what you see to what to do.
+| | |
+|---|---|
+| [Setup](docs/guide/setup.md) | install, settings, update, go back, uninstall |
+| [Projects](docs/guide/projects.md) | add a project, share the card, the queue, Stop and Allow |
+| [Using the card from a program](docs/guide/api.md) | examples in Python and PowerShell |
+| [Troubleshooting](docs/guide/troubleshooting.md) | from what you see to what to do |
+| [API](docs/API.md) | every request and answer |
+| [How it is built](docs/ARCHITECTURE.md) | the parts and how they work together |
+| [Roadmap](docs/ROADMAP.md) | what is done and what is left before 1.0 |
 
-For programmers: [the API contract](docs/API.md) and [how it is built](docs/ARCHITECTURE.md).
+## Build it yourself
 
-## The old dashboard
+You need [Rust](https://rustup.rs) with the `wasm32-unknown-unknown` target. The page is built first, because it goes into the program:
 
-The first version is `launcher.py`, a Python program. It stays here until the new one has replaced it.
+```
+rustup target add wasm32-unknown-unknown
+bash crates/dash-ui/build.sh          # on Windows: crates\dash-ui\build.ps1
+cargo build --release --workspace
+cargo test --workspace
+```
 
-- Start it with `start_dashboard.bat`. It needs Python.
-- It uses the same `config.json`, `models.ini` and `profiles.json`, and the same port. So run one of the two at a time.
-- `index.html` is its page. The new program shows that page too, at `http://127.0.0.1:8780/classic`.
-- `test_dashboard.py` tests it against a real `llama-server`.
+The tests need no graphics card and no model: a stand-in plays llama.cpp's part.
+
+## The old version
+
+`launcher.py`, `index.html`, `test_dashboard.py` and `start_dashboard.bat` are the first version, in Python. They stay until 1.0. Both use port 8780, so run one at a time.

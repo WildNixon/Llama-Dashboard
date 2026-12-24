@@ -4,13 +4,10 @@ From `llama-dash.exe` to a running page. You need Windows and a `llama-server.ex
 
 ## 1. Get it and install it
 
-There is no released version yet. Until there is, GitHub builds the program each time the code changes:
-
-1. Sign in to GitHub, open the project and go to **Actions**.
-2. Open the newest **CI** run that is green.
-3. Under **Artifacts**, download `llama-dash`. It is a zip.
-4. Unpack the whole zip into a new folder, for example in **Downloads**. Not into the dashboard's folder.
-5. Double-click `llama-dash-setup.exe` in it. Windows may warn that it does not know the program, because it is not signed: **More info**, then **Run anyway**.
+1. Open [Releases](https://github.com/WildNixon/Llama-Dashboard/releases).
+2. Download the `llama-dash` zip of the newest version.
+3. Unpack the whole zip into a new folder, for example in **Downloads**. Not into the dashboard's folder.
+4. Double-click `llama-dash-setup.exe` in it. Windows may warn that it does not know the program, because it is not signed: **More info**, then **Run anyway**.
 
 Setup asks for the folder. If it finds your old dashboard, for example in `D:\llama-dashboard`, it offers that one, and settings and history go on. Without one it offers a folder of its own for new apps. It needs no administrator.
 
@@ -72,7 +69,7 @@ If the dashboard is already running, starting it again only opens the page.
 
 **Update:** start **Update Llama Dashboard** from the Start menu. It looks in two places:
 
-1. On GitHub, if you have [GitHub's program `gh`](https://cli.github.com) and have signed in with `gh auth login`. The project is private, so it cannot be read without a login, and setup neither asks for one nor keeps one.
+1. On GitHub, if you have [GitHub's program `gh`](https://cli.github.com) and have signed in with `gh auth login`. This finds the newest build that passed its tests, which can be newer than the newest release. Setup neither asks for your login nor keeps it.
 2. In your **Downloads** folder, for a newer `llama-dash` zip that you have downloaded yourself.
 
 It says what it found and asks first. If the dashboard is running, setup closes it and starts it again afterwards; loaded models go on. If a project is using the card, setup asks once more, because its run would be cut short.
