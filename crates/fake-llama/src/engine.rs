@@ -46,6 +46,7 @@ struct Slot {
     cached: u64,
     decoded: u64,
     n_predict: i64,
+    sampling: Value,
 }
 
 #[derive(Debug, Default)]
@@ -56,6 +57,11 @@ struct Totals {
     out: u64,
     out_ms: f64,
     decodes: u64,
+    /// Slots at work, added up over the decodes.
+    busy: u64,
+    draft: u64,
+    draft_accepted: u64,
+    drafts: u64,
     most_held: u64,
 }
 
@@ -83,11 +89,20 @@ pub struct Engine {
 }
 
 /// One generation asked for.
+impl State {
+    fn decoded(&mut self) {
+        self.totals.decodes += 1;
+        self.totals.busy += self.slots.iter().filter(|s| s.work != Work::Idle).count() as u64;
+    }
+}
+
 pub struct Job {
     pub task: i64,
     pub index: usize,
     pub tokens: Vec<String>,
     pub n_predict: i64,
+    /// The request's sampling settings, for `/slots`.
+    pub sampling: Value,
     pub cache: bool,
     pub n_probs: usize,
     pub child: bool,
@@ -285,6 +300,7 @@ impl Engine {
         slot.work = Work::Reading;
         slot.task = Some(job.task);
         slot.n_predict = job.n_predict;
+        slot.sampling = job.sampling.clone();
         (slot.prompt_done, slot.cached, slot.decoded) = (0, 0, 0);
         slot.n_held = slot.held.len() as u64;
         Some(id)
@@ -338,7 +354,7 @@ impl Engine {
             {
                 let mut state = self.lock();
                 state.slots[slot].n_held = reused + done + step;
-                state.totals.decodes += 1;
+                state.decoded();
             }
             let at = start + Duration::from_secs_f64((done + step) as f64 / config.prompt_tps);
             if !cancel.sleep_until(at).await {
@@ -392,7 +408,7 @@ impl Engine {
                 state.slots[slot].held.push(token.text.trim().to_string());
                 state.slots[slot].decoded = n;
                 state.slots[slot].n_held = total + n - 1;
-                state.totals.decodes += 1;
+                state.decoded();
             }
             tokens.push(token.clone());
             let _ = tx.send(Event::Token(token, n));
@@ -421,6 +437,11 @@ impl Engine {
             state.totals.out += n_out;
             state.totals.out_ms += timings.out_ms;
             state.totals.most_held = state.totals.most_held.max(held);
+            if let Some(d) = &timings.draft {
+                state.totals.draft += d.tokens;
+                state.totals.draft_accepted += d.accepted;
+                state.totals.drafts += d.batches;
+            }
         }
         self.release(slot, job.task, held, truncated, config.build);
         Some(Event::Done(Box::new(Finished {
@@ -614,7 +635,9 @@ impl Engine {
                 out["n_prompt_tokens"] = json!(s.n_held);
                 out["n_prompt_tokens_processed"] = json!(or(s.prompt_done));
                 out["n_prompt_tokens_cache"] = json!(or(s.cached));
-                out["params"] = json!({"n_predict": s.n_predict, "max_tokens": s.n_predict});
+                out["params"] = s.sampling.clone();
+                out["params"]["n_predict"] = json!(s.n_predict);
+                out["params"]["max_tokens"] = json!(s.n_predict);
                 out["next_token"] = json!([{
                     "has_next_token": busy, "has_new_line": false, "n_remain": left, "n_decoded": or(s.decoded),
                 }]);
@@ -688,6 +711,25 @@ impl Engine {
             count,
             t.most_held as f64,
         );
+        if new {
+            let counts = [
+                ("draft_tokens", "Number of drafted tokens.", t.draft),
+                (
+                    "accepted_tokens",
+                    "Number of drafted tokens accepted.",
+                    t.draft_accepted,
+                ),
+                ("drafts", "Number of drafts.", t.drafts),
+            ];
+            for (name, help, n) in counts {
+                add(
+                    &format!("spec_decode_num_{name}_total"),
+                    help,
+                    count,
+                    n as f64,
+                );
+            }
+        }
         let gauge = "gauge";
         add(
             "prompt_tokens_seconds",
@@ -712,6 +754,12 @@ impl Engine {
             "Number of requests deferred.",
             gauge,
             state.queue.len() as f64,
+        );
+        add(
+            "n_busy_slots_per_decode",
+            "Average number of busy slots per llama_decode() call",
+            gauge,
+            t.busy as f64 / t.decodes.max(1) as f64,
         );
         out
     }

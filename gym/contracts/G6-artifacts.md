@@ -24,3 +24,10 @@ One behaviour named above, driven once with inputs the grader chose. The grader 
 ## Amendment 1, 2026-12-24 (no counted data exists)
 
 The page is built by `bash crates/dash-ui/build.sh` BEFORE `cargo build --release --workspace`, which embeds it (question 4). Inputs carry `data-field`: `ctx`, `slots`, `model`, `prompt`, `profile`, `a` and `b`, as the grader reads it (question 1). `data-id` of a profile is `project/profile` (question 26).
+
+## Amendment 2, 2026-12-24 (no counted data exists; the user brought a new design)
+
+- The page follows `docs/DESIGN.md`. Views are at `#overview #models #performance #projects #tools #log`; `#now` opens Overview, `#calls` and `#history` open Performance.
+- PAGE-04: the redesign's features are there and true: the four headline figures; the context bar's parts add up to the slot's context and agree with `/api/state`; model search and the Loaded and Vision filters; the settings panel shows whether a changed context or slot count fits, before saving; the notice about requests waiting for a slot, with its button to that model's settings; the slot timeline; the reading time, reuse, peak context and draft tiles; the log's filters, search and Follow; what the dashboard did.
+- Its data is as `docs/API.md`, "The last 15 minutes, live", says.
+- New hooks: `data-tab="<view>"` on tabs, `data-act` `advice-open advice-hide follow settings-reset`, `data-field` `model-search log-search range`, `data-filter` `all loaded vision`, `data-logf` `all bad load req`. Start and Stop may be one place that shows the action that applies. All older hooks stand.

@@ -6,162 +6,370 @@
 <title>Llama dashboard</title>
 <style>
 :root{
-  --bg:#f4f5f7; --panel:#fff; --line:#dfe2e8; --text:#1c2230; --dim:#667085;
-  --accent:#2f6fed; --ok:#17885a; --warn:#b76e00; --bad:#c9372c; --idle:#98a2b3;
-  --track:#e7eaf0; --mono:ui-monospace,Consolas,"Cascadia Mono",monospace;
+  color-scheme:dark;
+  --bg:#0f1115; --panel:#171a21; --inset:#12151b; --raised:#262b35; --line:#2a2f3a; --line2:#3a404d;
+  --text:#e8eaed; --soft:#c9ced8; --dim:#a3abb8; --mute:#7c8594;
+  --read:#338ced; --write:#e76624; --cache:#00a888; --wait:#c9ced8;
+  --ok:#0aac23; --ok-ink:#3ecf5a; --ok-bg:#11261a; --ok-line:#1f5a2c;
+  --warn:#fbb315; --warn-bg:#241d0c; --warn-line:#6b5210;
+  --bad:#dc3c3d; --bad-ink:#ff7b72; --bad-bg:#241213; --bad-line:#6b2526;
+  --mono:ui-monospace,"Cascadia Mono",Consolas,monospace;
 }
-@media (prefers-color-scheme:dark){:root{
-  --bg:#111418; --panel:#1a1e25; --line:#2b313c; --text:#e6e9ef; --dim:#98a2b3;
-  --accent:#6b9bff; --ok:#3ecf8e; --warn:#f0a93b; --bad:#ff6b5e; --idle:#5d6675; --track:#2a303a;
+@media (prefers-color-scheme:light){:root{
+  color-scheme:light;
+  --bg:#f4f5f7; --panel:#fff; --inset:#f4f5f7; --raised:#e7eaf0; --line:#dfe2e8; --line2:#c3c8d2;
+  --text:#1c2230; --soft:#3a4252; --dim:#5b6472; --mute:#8a93a3;
+  --read:#257de0; --write:#f47230; --cache:#00b894; --wait:#5b6472;
+  --ok:#0aac23; --ok-ink:#0b7a1f; --ok-bg:#e9f7ec; --ok-line:#a9dcb3;
+  --warn:#b76e00; --warn-bg:#fff6df; --warn-line:#e6c877;
+  --bad:#dc3c3d; --bad-ink:#b3261e; --bad-bg:#fdecea; --bad-line:#f0b4ae;
 }}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,"Segoe UI",sans-serif}
-header{position:sticky;top:0;z-index:5;background:var(--panel);border-bottom:1px solid var(--line);
-  padding:12px 20px;display:flex;flex-wrap:wrap;gap:14px 24px;align-items:center}
-h1{font-size:16px;margin:0;font-weight:650}
-h2{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--dim);margin:0 0 10px;font-weight:600}
-main{padding:18px 20px 40px;display:grid;gap:18px;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);max-width:1500px;margin:0 auto}
-@media (max-width:1000px){main{grid-template-columns:minmax(0,1fr)}}
-section{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 16px;min-width:0}
-.wide{grid-column:1/-1}
-.pill{display:inline-flex;align-items:center;gap:7px;padding:3px 10px;border-radius:999px;font-weight:600;
-  font-size:12.5px;border:1px solid var(--line);white-space:nowrap}
-.dot{width:8px;height:8px;border-radius:50%;background:var(--idle);flex:none}
-.s-running .dot,.s-loaded .dot,.s-up .dot{background:var(--ok)}
-.s-starting .dot,.s-stopping .dot,.s-loading .dot,.s-unloading .dot{background:var(--warn);animation:blink 1s infinite}
-.s-crashed .dot,.s-failed .dot,.s-offline .dot{background:var(--bad)}
-.s-busy .dot{background:var(--accent);animation:blink .7s infinite}
-@keyframes blink{50%{opacity:.25}}
-button{font:inherit;font-weight:600;padding:5px 12px;border-radius:7px;border:1px solid var(--line);
-  background:var(--panel);color:var(--text);cursor:pointer;white-space:nowrap}
-button:hover:not(:disabled){border-color:var(--accent);color:var(--accent)}
-button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
-button.primary:hover:not(:disabled){filter:brightness(1.1);color:#fff}
-button.danger:hover:not(:disabled){border-color:var(--bad);color:var(--bad)}
+h1,h2,h3,p,dl,dd,ul,ol{margin:0;padding:0}
+ul,ol{list-style:none}
+h1{font-size:16px;font-weight:650}
+h2{font-size:16px;font-weight:650}
+h3{font-size:15px;font-weight:600}
+.wrap{max-width:1400px;margin:0 auto;padding:0 24px}
+header{position:sticky;top:0;z-index:5;background:var(--panel);border-bottom:1px solid var(--line)}
+.top{display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px;padding-top:14px}
+.brand{display:flex;align-items:center;gap:10px}
+.grow{flex:1 1 0}
+.mono{font-family:var(--mono);font-size:12.5px}
+.dim{color:var(--dim)} .soft{color:var(--soft)} .num{font-variant-numeric:tabular-nums}
+.small{font-size:13px} .tiny{font-size:12.5px}
+nav{display:flex;flex-wrap:wrap;gap:4px;margin-top:12px}
+nav button{height:auto;padding:10px 14px;border:none;border-bottom:2px solid transparent;border-radius:0;background:none;color:var(--dim);font-weight:500}
+nav button[aria-current=page]{color:var(--text);font-weight:600;border-bottom-color:var(--text)}
+nav button:hover:not(:disabled){border-color:transparent;border-bottom-color:var(--line2);color:var(--text)}
+button,select,input{font:inherit;color:var(--text)}
+button{height:36px;padding:0 14px;border-radius:8px;border:1px solid var(--line2);background:transparent;font-weight:500;cursor:pointer;white-space:nowrap}
+button:hover:not(:disabled){border-color:var(--text)}
+button.primary{background:var(--text);border-color:var(--text);color:var(--bg);font-weight:600}
+button.primary:hover:not(:disabled){opacity:.88}
+button.danger:hover:not(:disabled){border-color:var(--bad-ink);color:var(--bad-ink)}
+button[aria-pressed=true]{background:var(--raised);border-color:var(--text)}
+button.primary[aria-pressed=true]{background:var(--text)}
+button.chip{height:44px;padding:0 6px;font-weight:600}
+button.chip[aria-pressed=true]{background:var(--text);color:var(--bg)}
 button:disabled{opacity:.45;cursor:default}
-.grow{flex:1}
-.dim{color:var(--dim)} .mono{font-family:var(--mono);font-size:12.5px}
-.gpu{display:flex;gap:14px;align-items:center;font-size:13px}
-.bar{height:8px;border-radius:5px;background:var(--track);overflow:hidden;min-width:60px}
-.bar>i{display:block;height:100%;background:var(--accent);border-radius:5px;transition:width .4s}
-.bar.hot>i{background:var(--bad)}
-.gpu .bar{width:160px}
-#banner{display:none;margin:14px 20px 0;padding:10px 14px;border-radius:8px;border:1px solid var(--bad);
-  color:var(--bad);background:color-mix(in srgb,var(--bad) 9%,var(--panel));font-weight:600;white-space:pre-wrap}
-#banner.show{display:block}
-#banner.info{border-color:var(--accent);color:var(--text);background:color-mix(in srgb,var(--accent) 9%,var(--panel));font-weight:500}
-table{width:100%;border-collapse:collapse}
-td,th{padding:7px 8px;text-align:left;border-top:1px solid var(--line);vertical-align:middle}
-th{font-size:12px;color:var(--dim);font-weight:600;border-top:none;padding-top:0}
-td.num,th.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
-td.name{overflow-wrap:anywhere;font-weight:600;min-width:180px}
-td.act{text-align:right;white-space:nowrap}
-.tag{font-size:11px;font-weight:600;color:var(--dim);border:1px solid var(--line);border-radius:4px;padding:0 5px;margin-left:6px}
-.cards{display:grid;gap:10px;grid-template-columns:repeat(auto-fill,minmax(380px,1fr))}
-.card{border:1px solid var(--line);border-radius:8px;padding:10px 12px}
-.card h3{margin:0 0 6px;font-size:14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;word-break:break-all}
-.stats{display:flex;flex-wrap:wrap;gap:4px 18px;font-size:13px;margin-bottom:8px}
-.stats b{font-variant-numeric:tabular-nums}
-.slot{display:grid;grid-template-columns:54px 92px minmax(60px,1fr) auto;gap:10px;align-items:center;font-size:12.5px;padding:2px 0}
-.slot .st{font-weight:600} .slot.busy .st{color:var(--accent)} .slot.idle .st{color:var(--dim)}
+button.sm{height:34px;padding:0 12px;font-size:13px}
+:focus-visible{outline:2px solid var(--read);outline-offset:2px}
+select,input{height:40px;padding:0 12px;border-radius:8px;border:1px solid var(--line2);background:var(--inset);max-width:100%}
+label.field{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--dim)}
+main.wrap{padding-top:20px;padding-bottom:48px}
+.view{display:flex;flex-direction:column;gap:20px}
+.view[hidden]{display:none}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px 18px;min-width:0}
+.stack{display:flex;flex-direction:column;gap:12px}
+.row{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px}
+.cols{display:flex;flex-wrap:wrap;gap:20px;align-items:flex-start}
+.cols>.main{flex:999 1 620px;min-width:0}
+.cols>.side{flex:1 1 340px;min-width:0}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px}
+.kpi .big{font-size:32px;font-weight:650;font-variant-numeric:tabular-nums}
+.kpi .val{display:flex;align-items:baseline;gap:6px;margin-top:4px}
+.pill{display:inline-flex;align-items:center;gap:8px;padding:4px 12px 4px 10px;border:1px solid var(--line2);border-radius:999px;font-weight:600;font-size:13px;white-space:nowrap}
+.pill.good{background:var(--ok-bg);border-color:var(--ok-line)}
+.pill.warn{background:var(--warn-bg);border-color:var(--warn-line)}
+.pill.bad{background:var(--bad-bg);border-color:var(--bad-line)}
+.dot{width:9px;height:9px;border-radius:50%;flex:none;background:var(--mute)}
+.dot.off{background:none;border:1.5px solid var(--mute)}
+.dot.good{background:var(--ok)} .dot.warn{background:var(--warn)} .dot.bad{background:var(--bad)}
+.dot.read{background:var(--read)} .dot.write{background:var(--write)}
+.status{display:flex;align-items:center;gap:7px;white-space:nowrap}
+.tag{font-size:11.5px;font-weight:600;color:var(--soft);border:1px solid var(--line2);border-radius:5px;padding:0 6px;white-space:nowrap}
+.bar{display:flex;gap:2px;height:10px;min-width:0;border-radius:4px;overflow:hidden;background:var(--raised)}
+.bar>i{display:block;height:100%}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12.5px;color:var(--dim)}
+.legend span{display:flex;align-items:center;gap:6px}
+.sw{width:10px;height:10px;border-radius:3px;flex:none}
+.note{display:none;flex-wrap:wrap;align-items:center;gap:12px 16px;padding:14px 16px;border-radius:12px;border:1px solid var(--line2);margin-bottom:20px}
+#banner{white-space:pre-wrap}
+.note.show{display:flex}
+.note.warn{background:var(--warn-bg);border-color:var(--warn-line)}
+.note.bad{background:var(--bad-bg);border-color:var(--bad-line);font-weight:600}
+.note>div{flex:1 1 420px;min-width:0}
+details.slot{border:1px solid var(--line);border-radius:10px;background:var(--inset)}
+details.slot summary{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;min-height:52px;padding:10px 14px;cursor:pointer;list-style:none}
+details.slot summary::-webkit-details-marker{display:none}
+details.slot .more{padding:12px 14px 14px;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:10px}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px 20px;font-size:13px}
+.facts dt{color:var(--dim);font-size:12px}
+.pairs{display:flex;flex-wrap:wrap;gap:6px 28px;font-size:13px}
+.pairs div{display:flex;gap:6px} .pairs dt{color:var(--dim)} .pairs dd{font-weight:600;font-variant-numeric:tabular-nums}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:separate;border-spacing:0;font-size:13px}
+th,td{padding:10px 12px;text-align:left;border-bottom:1px solid var(--line);vertical-align:middle}
+thead th{font-size:12px;font-weight:600;color:var(--dim)}
+tbody tr:last-child>*{border-bottom:none}
+tbody th{font-weight:500;overflow-wrap:anywhere}
+td.r,th.r{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+tr.sel>*{background:var(--raised)}
 .empty{color:var(--dim);padding:6px 0}
-#log{font-family:var(--mono);font-size:12px;line-height:1.4;white-space:pre-wrap;word-break:break-all;
-  max-height:300px;overflow:auto;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px;margin:0}
-.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
-.head{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px}
-.head h2{margin:0}
-select{font:inherit;padding:5px 8px;border-radius:7px;border:1px solid var(--line);background:var(--panel);color:var(--text);max-width:100%}
-.good{color:var(--ok);font-weight:600} .warn{color:var(--warn)} .bad{color:var(--bad);font-weight:600}
-#check ul{margin:6px 0 0;padding-left:18px}
-tr.editor td{background:var(--bg);border-top:none}
-.edit{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;padding:4px 0}
-.edit label{display:flex;gap:6px;align-items:center;font-weight:600;font-size:13px}
-.edit input{font:inherit;width:96px;padding:5px 8px;border-radius:7px;border:1px solid var(--line);background:var(--panel);color:var(--text)}
-tr.defaults td{font-style:italic}
+.card.empty{padding:16px 18px}
+@media (max-width:700px){header{position:static}}
+.list li{display:flex;align-items:center;gap:12px;padding:9px 0;border-top:1px solid var(--line)}
+.checks li{display:flex;gap:8px;font-size:13px;padding:4px 0}
+.checks .mark{flex:none;width:16px;font-weight:700}
+.g3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.g4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.chart{position:relative;height:200px;margin-left:44px}
+.chart svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.chart .y{position:absolute;right:calc(100% + 8px);font-size:11px;color:var(--dim);transform:translateY(-50%)}
+.chart .grid{position:absolute;left:0;right:0;border-top:1px solid var(--line)}
+.chart .cross{position:absolute;top:0;bottom:0;width:1px;background:var(--mute);pointer-events:none}
+.chart .pt{position:absolute;width:10px;height:10px;margin:-5px;border-radius:50%;background:var(--write);border:2px solid var(--panel);pointer-events:none}
+.chart .tip{position:absolute;top:-6px;transform:translate(-50%,-100%);padding:6px 10px;border-radius:8px;background:var(--raised);border:1px solid var(--line2);font-size:12.5px;white-space:nowrap;pointer-events:none}
+.xaxis{display:flex;justify-content:space-between;font-size:12px;color:var(--dim);margin-top:6px}
+.lane{display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px}
+.lane .name{flex:0 0 170px;font-size:13px;min-width:0;overflow-wrap:anywhere}
+.lane .track{flex:1 1 320px;position:relative;height:22px;background:var(--inset);border-radius:5px;overflow:hidden}
+.lane .track i{position:absolute;top:0;bottom:0;min-width:2px}
+.hist{display:flex;align-items:flex-end;gap:2px;height:64px;border-bottom:1px solid var(--line2)}
+.hist i{flex:1 1 0;background:var(--read);border-radius:3px 3px 0 0;min-height:2px}
+.events li{display:flex;gap:12px;padding:10px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
+.events li:first-child{border-top:none}
+#log{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:6px 0;font-family:var(--mono);font-size:12.5px;line-height:1.55;max-height:560px;overflow:auto}
+#log div{padding:2px 14px;white-space:pre-wrap;word-break:break-all}
+#log .warn{background:var(--warn-bg)} #log .bad{background:var(--bad-bg);color:var(--bad-ink)}
+.dash{border-style:dashed}
 </style>
 </head>
 <body>
 <header>
-  <h1>Llama dashboard</h1>
-  <span id="server-pill" class="pill s-stopped"><span class="dot"></span><span id="server-state">connecting</span></span>
-  <button id="btn-start" class="primary" data-act="start">Start server</button>
-  <button id="btn-stop" class="danger" data-act="stop">Stop server</button>
-  <span id="server-info" class="dim mono"></span>
-  <span class="grow"></span>
-  <div id="gpu" class="gpu"></div>
+<div class="wrap">
+  <div class="top">
+    <div class="brand">
+      <svg aria-hidden="true" width="26" height="26" viewBox="0 0 26 26"><rect width="26" height="26" rx="7" fill="currentColor"/><path d="M8 19V9.5C8 8 9 7 10.2 7s2.2 1 2.2 2.5V13h3.4c1.3 0 2.2 1 2.2 2.2V19" fill="none" stroke="var(--panel)" stroke-width="2" stroke-linecap="round"/></svg>
+      <h1>Llama dashboard</h1>
+    </div>
+    <span id="server-pill" class="pill"><span class="dot"></span><span>connecting</span></span>
+    <span id="server-info" class="mono dim"></span>
+    <span class="grow"></span>
+    <span id="gpu" class="small dim"></span>
+    <button id="btn-start" class="primary" data-act="start">Start server</button>
+    <button id="btn-stop" class="danger" data-act="stop" hidden>Stop server</button>
+  </div>
+  <nav aria-label="Sections">
+    <button data-tab="overview">Overview</button>
+    <button data-tab="models">Models</button>
+    <button data-tab="performance">Performance</button>
+    <button data-tab="log">Log</button>
+  </nav>
+</div>
 </header>
-<div id="banner" role="alert"></div>
-<main>
-  <section class="wide">
-    <div class="head">
-      <h2>Test profiles</h2>
-      <div class="row">
-        <select id="profile-select" aria-label="Profile"></select>
-        <button id="btn-apply" class="primary" data-act="apply" title="Start the server with this profile's settings and load its models">Set up</button>
-        <button id="btn-check" data-act="check" title="Check the loaded models against the profile. Changes nothing.">Check</button>
+
+<main class="wrap">
+<div id="banner" class="note" role="alert"></div>
+<div id="advice" class="note warn" role="status"></div>
+
+<!-- ============================== Overview ============================== -->
+<div id="view-overview" class="view">
+  <section id="kpis" class="kpis" aria-label="Right now"></section>
+  <div class="cols">
+    <div class="main stack">
+      <div class="row" style="justify-content:space-between">
+        <h2>Running now</h2>
+        <div class="legend">
+          <span><i class="sw" style="background:var(--cache)"></i>Reused from cache</span>
+          <span><i class="sw" style="background:var(--read)"></i>New prompt</span>
+          <span><i class="sw" style="background:var(--write)"></i>Written so far</span>
+          <span><i class="sw" style="background:var(--raised);border:1px solid var(--line2)"></i>Free</span>
+        </div>
       </div>
+      <div id="running" class="stack"></div>
+      <section class="card">
+        <div class="row" style="justify-content:space-between;margin-bottom:8px">
+          <h2>Recent calls</h2>
+          <button class="sm" data-tab="performance">Charts and history</button>
+        </div>
+        <div class="scroll"><table style="min-width:760px">
+          <thead><tr><th>Time</th><th>Model</th><th class="r">Prompt tokens</th><th class="r">Output tokens</th>
+            <th class="r">Reading</th><th class="r">Total</th><th class="r">Speed</th><th style="width:14%">Reading / writing</th></tr></thead>
+          <tbody id="calls"></tbody>
+        </table></div>
+        <div id="calls-empty" class="empty">No finished calls yet. Full history: logs\calls.jsonl</div>
+      </section>
     </div>
-    <div id="profile-desc" class="dim"></div>
-    <div id="check"></div>
-  </section>
-  <section class="wide">
-    <div class="head">
-      <h2>Models</h2>
-      <div class="row">
-        <button id="btn-rescan" data-act="rescan" title="Add new .gguf files from the models folder to models.ini">Rescan folder</button>
-        <button id="btn-unload-all" class="danger" data-act="unload-all">Unload all</button>
+    <aside class="side stack" style="gap:20px">
+      <section class="card stack">
+        <h2>Test profile</h2>
+        <label class="field" for="profile-select">Profile
+          <select id="profile-select"></select></label>
+        <p id="profile-desc" class="small soft"></p>
+        <div id="check" class="stack"></div>
+        <div class="row">
+          <button id="btn-apply" class="primary" data-act="apply" title="Start the server with this profile's settings and load its models">Set up</button>
+          <button id="btn-check" data-act="check" title="Check the loaded models against the profile. Changes nothing.">Check</button>
+        </div>
+      </section>
+      <section class="card stack" style="gap:10px">
+        <div class="row" style="justify-content:space-between"><h2>Shiro servers</h2><span id="watched-sum" class="small dim"></span></div>
+        <ul id="watched" class="list small"></ul>
+      </section>
+    </aside>
+  </div>
+</div>
+
+<!-- =============================== Models =============================== -->
+<div id="view-models" class="view" hidden>
+  <div class="row">
+    <h2 style="font-size:20px">Models</h2>
+    <span id="models-sum" class="small dim"></span>
+    <span class="grow"></span>
+    <button id="btn-rescan" data-act="rescan" title="Add new .gguf files from the models folder to models.ini">Rescan folder</button>
+    <button id="btn-unload-all" class="danger" data-act="unload-all">Unload all</button>
+  </div>
+  <div class="cols">
+    <section class="main card stack" style="gap:14px">
+      <div class="row" style="align-items:flex-end">
+        <label class="field" for="model-q" style="flex:1 1 240px">Find a model
+          <input id="model-q" type="search" placeholder="Type part of a name"></label>
+        <div class="row" role="group" aria-label="Show" style="gap:6px">
+          <button data-filter="all" aria-pressed="true" style="height:40px">All</button>
+          <button data-filter="loaded" aria-pressed="false" style="height:40px">Loaded</button>
+          <button data-filter="vision" aria-pressed="false" style="height:40px">Vision</button>
+        </div>
       </div>
+      <div class="row card dash" style="padding:10px 12px;border-radius:8px">
+        <span style="font-weight:600">Defaults for every model</span>
+        <span id="defaults" class="mono soft"></span>
+        <span class="grow"></span>
+        <button class="sm" data-act="edit" data-model="*">Edit defaults</button>
+      </div>
+      <div class="scroll"><table style="min-width:820px">
+        <thead><tr><th style="width:30%">Model</th><th class="r">File size</th><th class="r" title="Context per request, in tokens">Context</th>
+          <th class="r" title="How many requests the model can serve at once">Slots</th><th class="r" title="Graphics memory the server measured for this model">Memory</th><th>Status</th><th></th></tr></thead>
+        <tbody id="models"></tbody>
+      </table></div>
+      <div id="models-empty" class="empty" hidden></div>
+    </section>
+    <aside id="editor" class="side card stack" style="gap:18px;padding:18px">
+      <div><div class="dim" style="font-size:12px">Settings for</div><h3 id="ed-name" style="font-size:16px;font-weight:650;overflow-wrap:anywhere"></h3></div>
+      <div class="stack" style="gap:8px">
+        <div style="font-weight:600">Context per request</div>
+        <div class="small dim">How much text one request can hold, in tokens.</div>
+        <div id="ed-ctx-chips" class="g3" role="group" aria-label="Context per request"></div>
+        <label class="field" for="ed-ctx">Or type a size
+          <input id="ed-ctx" type="number" min="512" max="262144" step="512"></label>
+      </div>
+      <div class="stack" style="gap:8px">
+        <div style="font-weight:600">Slots</div>
+        <div class="small dim">How many requests the model answers at the same time.</div>
+        <div id="ed-slot-chips" class="g4" role="group" aria-label="Slots"></div>
+      </div>
+      <div class="stack" style="gap:10px;padding:14px;border-radius:10px;background:var(--inset);border:1px solid var(--line)">
+        <div id="ed-math" class="mono" style="font-size:13px"></div>
+        <div id="ed-fit" class="stack" style="gap:10px"></div>
+      </div>
+      <div class="row">
+        <button id="ed-save" class="primary" data-act="edit-save" style="height:44px">Save</button>
+        <button id="ed-reset" data-act="edit-reset" style="height:44px">Undo changes</button>
+      </div>
+      <div id="ed-foot" class="tiny dim">Saved to models.ini.</div>
+    </aside>
+  </div>
+</div>
+
+<!-- ============================= Performance ============================ -->
+<div id="view-performance" class="view" hidden>
+  <div class="row">
+    <h2 style="font-size:20px">Performance</h2>
+    <span class="grow"></span>
+    <div id="perf-models" class="row" role="group" aria-label="Model" style="gap:6px"></div>
+    <div class="row" role="group" aria-label="Time range" style="gap:6px">
+      <button data-range="300" aria-pressed="false" style="height:40px">5 min</button>
+      <button data-range="900" aria-pressed="true" style="height:40px">15 min</button>
     </div>
-    <table>
-      <thead><tr><th>Model</th><th class="num">Size</th><th class="num" title="Context per request, in tokens">Context</th><th class="num" title="How many requests the model can serve at once">Slots</th><th>Status</th><th></th></tr></thead>
-      <tbody id="models"></tbody>
-    </table>
-    <datalist id="ctx-choices"><option value="2048"><option value="4096"><option value="8192"><option value="16384">
-      <option value="32768"><option value="65536"><option value="131072"></datalist>
-    <div id="models-empty" class="empty" hidden>No models found. Check models_dir in config.json.</div>
-  </section>
-  <section class="wide">
-    <h2>Running now</h2>
-    <div id="running" class="cards"></div>
-  </section>
-  <section class="wide">
-    <h2>Shiro servers (watched ports)</h2>
-    <table>
-      <thead><tr><th>Port</th><th>Name</th><th>Status</th><th>Model</th><th>Activity</th><th></th></tr></thead>
-      <tbody id="watched"></tbody>
-    </table>
-  </section>
-  <section class="wide">
-    <h2>Recent calls</h2>
-    <table>
-      <thead><tr><th>Time</th><th>Model</th><th class="num">Prompt tokens</th><th class="num">Prompt s</th>
-        <th class="num">Output tokens</th><th class="num">Output s</th><th class="num">Total s</th><th class="num">tok/s</th></tr></thead>
-      <tbody id="calls"></tbody>
-    </table>
-    <div id="calls-empty" class="empty">No finished calls yet. Full history: logs\calls.jsonl</div>
-  </section>
-  <section class="wide">
-    <h2>Server log</h2>
-    <pre id="log"></pre>
-  </section>
+  </div>
+  <div id="perf-empty" class="card empty" hidden></div>
+  <div id="perf-body" class="view">
+    <section class="card">
+      <div class="row" style="justify-content:space-between"><h3>Writing speed</h3><span class="small dim">higher is better</span></div>
+      <div class="kpi"><div class="val" style="margin:4px 0 14px"><span id="perf-now" class="big" style="font-size:28px">0</span><span class="dim">tokens / s now</span></div></div>
+      <div id="chart" class="chart" role="img" aria-label="Writing speed over time"></div>
+      <div class="xaxis" style="margin-left:44px"><span class="x-start"></span><span class="x-mid"></span><span>now</span></div>
+    </section>
+    <section class="card stack">
+      <div class="row" style="justify-content:space-between">
+        <h3>What each slot was doing</h3>
+        <div class="legend">
+          <span><i class="sw" style="background:var(--wait)"></i>Waiting for a slot</span>
+          <span><i class="sw" style="background:var(--read)"></i>Reading the prompt</span>
+          <span><i class="sw" style="background:var(--write)"></i>Writing</span>
+        </div>
+      </div>
+      <div id="lanes" class="stack"></div>
+      <div class="xaxis" style="margin-left:184px"><span class="x-start"></span><span class="x-mid"></span><span>now</span></div>
+      <p id="lanes-sum" class="small soft"></p>
+    </section>
+    <section id="tiles" class="kpis" style="grid-template-columns:repeat(auto-fit,minmax(250px,1fr))" aria-label="Efficiency"></section>
+    <section class="card">
+      <h3 style="margin-bottom:8px">Calls</h3>
+      <div class="scroll"><table style="min-width:760px">
+        <thead><tr><th>Time</th><th class="r">Prompt tokens</th><th class="r">From cache</th><th class="r">Output tokens</th>
+          <th class="r">Reading</th><th class="r">Writing</th><th class="r">Total</th><th class="r">Speed</th></tr></thead>
+        <tbody id="perf-calls"></tbody>
+      </table></div>
+      <div id="perf-calls-empty" class="empty">No finished calls for this model yet.</div>
+    </section>
+  </div>
+</div>
+
+<!-- ================================= Log ================================ -->
+<div id="view-log" class="view" hidden>
+  <h2 style="font-size:20px">Log</h2>
+  <div class="cols">
+    <section class="side card" style="flex:1 1 340px">
+      <h3 style="margin-bottom:6px">What the dashboard did</h3>
+      <ol id="events" class="events"></ol>
+      <div id="events-empty" class="empty">Nothing yet since the dashboard started. Older entries: logs\launcher.log</div>
+    </section>
+    <section class="main card stack">
+      <div class="row" style="align-items:flex-end">
+        <h3 class="grow" style="align-self:center;flex-basis:140px">Server output</h3>
+        <div class="row" role="group" aria-label="Show" style="gap:6px">
+          <button data-logf="all" aria-pressed="true" style="height:40px">Everything</button>
+          <button data-logf="bad" aria-pressed="false" style="height:40px">Problems</button>
+          <button data-logf="load" aria-pressed="false" style="height:40px">Model loads</button>
+          <button data-logf="req" aria-pressed="false" style="height:40px">Requests</button>
+        </div>
+        <button id="btn-follow" data-act="follow" aria-pressed="true" style="height:40px">Following new lines</button>
+      </div>
+      <label class="field" for="log-q">Find in the log
+        <input id="log-q" type="search" placeholder="Type a word, a model name or a task number" style="width:100%"></label>
+      <div id="log" tabindex="0" aria-label="Server output"></div>
+      <div id="log-sum" class="tiny dim"></div>
+    </section>
+  </div>
+</div>
 </main>
+
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const busy = new Set();          // action keys in flight
 let state = null, offline = false, lastError = "", errorUntil = 0, noteIsInfo = false;
-const modelRows = new Map(), watchRows = new Map();
+let tab = "overview", modelFilter = "all", logFilter = "all", follow = true;
+let selected = null, draft = null;            // model id ("*" for defaults) in the settings panel, and its unsaved values
+let perfModel = null, perfRange = 900, perfHist = null, allCalls = [], hover = null, advHidden = "";
+const openSlots = new Set();
 
+const n = x => x == null ? "?" : Number(x).toLocaleString("en-US");
+const gb = mib => (mib / 1024).toFixed(1);
 function fmtSize(b){ return b == null ? "missing" : (b/1073741824).toFixed(2) + " GB"; }
 function fmtUptime(s){ if(s == null) return ""; const h=Math.floor(s/3600), m=Math.floor(s%3600/60);
   return h ? `${h}h ${m}m` : m ? `${m}m ${s%60}s` : `${s}s`; }
+function fmtSecs(s){ return s == null ? "" : s >= 100 ? Math.round(s) + " s" : s.toFixed(1) + " s"; }
+function fmtSlots(v){ return v ? String(v) : "shared"; }
 function setHTML(el, html){ if(el.__h !== html){ el.innerHTML = html; el.__h = html; } }
 function setText(el, t){ if(el.textContent !== t) el.textContent = t; }
-function setPill(el, cls, text){
-  const c = "pill s-" + cls; if(el.className !== c) el.className = c;
-  setHTML(el, `<span class="dot"></span><span>${esc(text)}</span>`);
-}
+function stat(cls, text){ return `<span class="status"><i class="dot ${cls}"></i>${esc(text)}</span>`; }
+function median(a){ if(!a.length) return null; const s = [...a].sort((x,y) => x-y), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m-1]+s[m])/2; }
+const loadedModels = () => state.models.filter(m => m.status === "loaded");
 
 async function post(path, body){
   const r = await fetch(path, {method:"POST", headers:{"Content-Type":"application/json","X-Llama-Dash":"1"},
@@ -183,22 +391,51 @@ async function act(key, path, body){
   await refresh();
 }
 
+function showTab(t){
+  tab = ["overview","models","performance","log"].includes(t) ? t : "overview";
+  for(const v of document.querySelectorAll(".view[id^=view-]")) v.hidden = v.id !== "view-" + tab;
+  for(const b of document.querySelectorAll("nav [data-tab]")) b.toggleAttribute("aria-current", false), b.dataset.tab === tab && b.setAttribute("aria-current", "page");
+  if(location.hash.slice(1) !== tab) history_replace(tab);
+  if(tab === "performance") refreshPerf();
+  render();
+}
+function history_replace(t){ try{ window.history.replaceState(null, "", "#" + t); }catch(e){} }
+function press(sel, attr, val){ for(const b of document.querySelectorAll(sel)) b.setAttribute("aria-pressed", String(b.dataset[attr] === String(val))); }
+
 document.addEventListener("click", ev => {
-  const b = ev.target.closest("button[data-act]"); if(!b || b.disabled) return;
-  const a = b.dataset.act, m = b.dataset.model, p = b.dataset.port;
-  if(a === "start") act("server", "/api/server/start");
+  const b = ev.target.closest("button"); if(!b || b.disabled) return;
+  const d = b.dataset, a = d.act, m = d.model, p = d.port;
+  if(d.tab){ if(d.model) selectModel(d.model); showTab(d.tab); }
+  else if(d.filter){ modelFilter = d.filter; press("[data-filter]", "filter", modelFilter); render(); }
+  else if(d.logf){ logFilter = d.logf; press("[data-logf]", "logf", logFilter); render(); }
+  else if(d.range){ perfRange = Number(d.range); press("[data-range]", "range", perfRange); renderPerf(); }
+  else if(d.perf){ perfModel = d.perf; hover = null; renderPerf(); }
+  else if(d.ctx){ draft.ctx = Number(d.ctx); renderEditor(true); }
+  else if(d.slots){ draft.slots = d.slots === "auto" ? null : Number(d.slots); renderEditor(); }
+  else if(a === "start") act("server", "/api/server/start");
   else if(a === "stop") act("server", "/api/server/stop");
   else if(a === "load") act("m:" + m, "/api/models/load", {model:m});
   else if(a === "unload") act("m:" + m, "/api/models/unload", {model:m});
   else if(a === "unload-all") act("unload-all", "/api/models/unload-all");
   else if(a === "rescan") act("rescan", "/api/models/rescan");
-  else if(a === "apply"){ const n = $("profile-select").value; if(n) act("profile", "/api/profile/apply", {name:n}); }
+  else if(a === "apply"){ const v = $("profile-select").value; if(v) act("profile", "/api/profile/apply", {name:v}); }
   else if(a === "check") checkProfile();
-  else if(a === "edit") openEditor(b.dataset.model);
-  else if(a === "edit-cancel") closeEditor();
+  else if(a === "edit") selectModel(m);
+  else if(a === "edit-reset"){ draft = null; renderEditor(true); }
   else if(a === "edit-save") saveSettings();
   else if(a === "stop-port") act("p:" + p, "/api/watched/stop", {port:Number(p)});
+  else if(a === "follow"){ follow = !follow; render(); }
+  else if(a === "hide-advice"){ advHidden = d.key; render(); }
 });
+document.addEventListener("toggle", ev => {
+  const d = ev.target; if(!d.classList || !d.classList.contains("slot")) return;
+  d.open ? openSlots.add(d.dataset.key) : openSlots.delete(d.dataset.key);
+}, true);
+$("model-q").addEventListener("input", () => render());
+$("log-q").addEventListener("input", () => render());
+$("profile-select").addEventListener("change", () => render());
+$("ed-ctx").addEventListener("input", () => { const v = parseInt($("ed-ctx").value, 10); if(draft && v){ draft.ctx = v; renderEditor(); } });
+$("ed-ctx").addEventListener("keydown", e => { if(e.key === "Enter") saveSettings(); });
 
 async function refresh(){
   try{
@@ -208,223 +445,153 @@ async function refresh(){
   render();
 }
 
+/* ------------------------------ header ------------------------------ */
 function renderHeader(){
   const s = state.server, ph = offline ? "offline" : s.phase;
-  const label = {offline:"launcher offline", stopped:"stopped", starting:"starting", running:"running",
-                 stopping:"stopping", crashed:"stopped unexpectedly"}[ph] || ph;
-  setPill($("server-pill"), ph, label);
-  $("server-pill").dataset.phase = ph;
-  const act = busy.has("server");
-  $("btn-start").disabled = offline || act || !["stopped","crashed"].includes(s.phase);
-  $("btn-stop").disabled = offline || act || !["running","crashed"].includes(s.phase) || (s.phase==="crashed" && !s.pid);
+  const label = {offline:"Launcher offline", stopped:"Server stopped", starting:"Server starting", running:"Server running",
+                 stopping:"Server stopping", crashed:"Server stopped unexpectedly"}[ph] || ph;
+  const tone = ph === "running" ? "good" : ["starting","stopping"].includes(ph) ? "warn" : ["crashed","offline"].includes(ph) ? "bad" : "";
+  const pill = $("server-pill");
+  pill.className = "pill " + tone; pill.dataset.phase = ph;
+  setHTML(pill, `<span class="dot ${tone || "off"}"></span><span>${esc(label)}</span>`);
+  const a = busy.has("server");
+  $("btn-start").disabled = offline || a || !["stopped","crashed"].includes(s.phase);
+  $("btn-stop").disabled = offline || a || !["running","crashed"].includes(s.phase) || (s.phase==="crashed" && !s.pid);
   $("btn-start").hidden = s.phase === "running" || s.phase === "stopping";
-  $("btn-stop").hidden = !$("btn-start").hidden ? true : false;
-  const loaded = state.models.filter(m => m.status === "loaded").length;
+  $("btn-stop").hidden = !$("btn-start").hidden;
+  const loaded = loadedModels().length;
   setText($("server-info"), s.phase === "running"
-    ? `${s.url}  pid ${s.pid}  ${loaded}/${s.models_max} loaded${s.uptime != null ? "  up " + fmtUptime(s.uptime) : ""}` : "");
+    ? `${s.url.replace("http://","")} · ${loaded} of ${s.models_max} models loaded${s.uptime != null ? " · up " + fmtUptime(s.uptime) : ""}` : "");
   const g = (state.gpu || [])[0];
-  setHTML($("gpu"), g ? (() => {
-    const pct = g.total_mib ? Math.round(100 * g.used_mib / g.total_mib) : 0;
-    return `<span class="dim">${esc(g.name.replace("NVIDIA GeForce ",""))}</span>
-      <span>VRAM <b id="vram">${(g.used_mib/1024).toFixed(1)} / ${(g.total_mib/1024).toFixed(1)} GB</b></span>
-      <span class="bar ${pct>90?"hot":""}"><i style="width:${pct}%"></i></span>
-      <span>${g.util ?? "?"}%</span><span>${g.temp ?? "?"}°C</span>`; })()
-    : `<span class="dim">GPU stats unavailable</span>`);
+  setHTML($("gpu"), g ? `${esc(g.name.replace("NVIDIA GeForce ",""))} <span class="mono" style="color:var(--text)">${g.util ?? "?"}% · ${g.temp ?? "?"}°C</span>` : "");
+
   const msgs = [];
   if(offline) msgs.push("Launcher offline. Run start_dashboard.bat, then this page reconnects by itself.");
-  else if(s.phase === "crashed" && s.message) msgs.push(s.message + " See the log below, then press Start server.");
+  else if(s.phase === "crashed" && s.message) msgs.push(s.message + " See the Log tab, then press Start server.");
   else if(s.phase === "running" && s.responsive === false) msgs.push("The server process is running but not answering.");
   const note = lastError && Date.now() < errorUntil;
   if(note) msgs.push(lastError);
-  $("banner").classList.toggle("info", !!note && noteIsInfo && msgs.length === 1);
-  const b = $("banner"); setText(b, msgs.join("\n")); b.classList.toggle("show", msgs.length > 0);
+  const b = $("banner"), info = !!note && noteIsInfo && msgs.length === 1;
+  b.className = "note" + (msgs.length ? " show" : "") + (info ? "" : " bad");
+  setText(b, msgs.join("\n"));
 }
 
-let editing = null;               // model id ("*" for defaults) whose settings are open
-const editor = document.createElement("tr");
-editor.className = "editor";
-const ed = id => editor.querySelector("#" + id);   // works before the editor is on the page
-editor.innerHTML = `<td colspan="6"><div class="edit">
-  <label>Context per request <input id="ed-ctx" type="number" min="512" max="262144" step="512" list="ctx-choices"></label>
-  <label>Slots <select id="ed-slots"><option value="auto">auto (4, shared)</option>
-    <option>1</option><option>2</option><option>3</option><option>4</option><option>6</option><option>8</option></select></label>
-  <span id="ed-hint" class="dim"></span><span class="grow"></span>
-  <button class="primary" data-act="edit-save">Save</button><button data-act="edit-cancel">Cancel</button>
-</div></td>`;
-editor.addEventListener("input", editorHint);
-editor.addEventListener("keydown", e => { if(e.key === "Enter") saveSettings(); if(e.key === "Escape") closeEditor(); });
-
-function settingsOf(id){
-  if(id === "*") return state.defaults || {};
-  const m = state.models.find(x => x.id === id) || {};
-  return {ctx: m.ctx, slots: m.slots_conf};
+function renderAdvice(){
+  const el = $("advice");
+  const m = offline ? null : loadedModels().find(x => x.stats && x.stats.waits && (x.stats.waits.count > 0 || x.stats.waits.now != null));
+  if(!m){ el.classList.remove("show"); return; }
+  const w = m.stats.waits, slots = m.stats.slots.length, key = m.id + ":" + w.count;
+  if(advHidden === key){ el.classList.remove("show"); return; }
+  const what = w.count ? `${w.count} request${w.count === 1 ? "" : "s"} waited in the last 5 minutes, the longest about ${fmtSecs(w.longest)}`
+                       : `a request has been waiting about ${fmtSecs(w.now)}`;
+  el.classList.add("show");
+  setHTML(el, `<div><div style="font-weight:600">Requests are waiting for a free slot</div>
+    <div class="small soft">${esc(m.id)} has ${slots} slot${slots === 1 ? "" : "s"} and ${what}. Give it another slot if requests may run side by side${m.ctx ? `. Each slot adds ${n(m.ctx)} tokens of memory` : ""}.</div></div>
+    <button class="primary" data-tab="models" data-model="${esc(m.id)}">Change slots</button>
+    <button data-act="hide-advice" data-key="${esc(key)}">Dismiss</button>`);
 }
-function openEditor(id){
-  editing = id;
-  const c = settingsOf(id);
-  ed("ed-ctx").value = c.ctx || 8192;
-  ed("ed-slots").value = c.slots ? String(c.slots) : "auto";
-  if(![...ed("ed-slots").options].some(o => o.value === ed("ed-slots").value)){
-    ed("ed-slots").insertAdjacentHTML("beforeend", `<option>${c.slots}</option>`); ed("ed-slots").value = String(c.slots);
+
+/* ----------------------------- overview ----------------------------- */
+function kpi(title, big, unit, sub, extra){
+  return `<div class="card kpi"><div class="small dim">${title}</div>
+    <div class="val"><span class="big">${big}</span><span class="dim">${unit}</span></div>
+    ${extra || ""}<div class="small dim" style="margin-top:${extra ? 6 : 2}px">${sub}</div></div>`;
+}
+function renderKpis(){
+  const live = offline ? [] : loadedModels().filter(m => m.stats);
+  const slots = live.flatMap(m => m.stats.slots);
+  const writing = slots.filter(s => s.phase === "writing").length, reading = slots.filter(s => s.phase === "reading").length;
+  const tps = live.reduce((a, m) => a + (m.stats.tps_live || 0), 0);
+  const queued = live.reduce((a, m) => a + (m.stats.deferred || 0), 0);
+  const waitNow = Math.max(0, ...live.map(m => (m.stats.waits && m.stats.waits.now) || 0));
+  const reads = (state.calls || []).map(c => c.prompt_s);
+  const med = median(reads), g = (state.gpu || [])[0];
+  let mem = kpi("Graphics memory", "–", "", "GPU stats unavailable");
+  if(g && g.total_mib){
+    const pct = Math.round(100 * g.used_mib / g.total_mib);
+    mem = kpi("Graphics memory", gb(g.used_mib), `of ${gb(g.total_mib)} GB`, `${gb(g.total_mib - g.used_mib)} GB free`,
+      `<div class="bar" style="height:8px;margin-top:10px" role="img" aria-label="${pct}% of graphics memory in use"><i style="width:${pct}%;background:${pct > 90 ? "var(--bad)" : "var(--soft)"}"></i></div>`);
   }
-  render(); editorHint(); ed("ed-ctx").focus(); ed("ed-ctx").select();
-}
-function closeEditor(){ editing = null; editor.remove(); render(); }
-function editorHint(){
-  const ctx = parseInt(ed("ed-ctx").value, 10), sl = ed("ed-slots").value;
-  const m = state && state.models.find(x => x.id === editing);
-  const loaded = m && (m.status === "loaded" || m.status === "loading");
-  const total = sl === "auto" ? ctx : ctx * parseInt(sl, 10);
-  setText(ed("ed-hint"), !ctx ? "" : (sl === "auto"
-      ? `4 slots sharing ${total.toLocaleString()} tokens.`
-      : `${sl} × ${ctx.toLocaleString()} = ${total.toLocaleString()} tokens of memory.`)
-    + (editing === "*" ? " Applies to models without their own setting." : "")
-    + (loaded ? " Saving reloads this model." : ""));
-}
-async function saveSettings(){
-  const id = editing; if(!id || busy.has("set:" + id)) return;
-  const ctx = parseInt(ed("ed-ctx").value, 10), sl = ed("ed-slots").value;
-  if(!(ctx >= 512 && ctx <= 262144)){ showError("Context must be a whole number from 512 to 262144."); return; }
-  busy.add("set:" + id); render();
-  try{
-    const r = await post("/api/models/settings", {model:id, ctx, slots: sl === "auto" ? "auto" : parseInt(sl, 10)});
-    if(!r.ok) showError(r.error);
-    else{
-      const what = id === "*" ? "Defaults" : id;
-      const msg = [`${what}: context ${ctx.toLocaleString()} per request, ${sl === "auto" ? "auto" : sl} slot${sl === "1" ? "" : "s"}.`];
-      if(r.reloaded && r.reloaded.length) msg.push("Reloaded " + r.reloaded.join(", ") + ".");
-      else if(r.applied === false) msg.push("Used the next time the server starts.");
-      if(r.note) msg.push(r.note);
-      showError(msg.join(" "), true);
-      editing = null; editor.remove();
-    }
-  }catch(e){ showError("The launcher did not answer. Is launcher.py still running?"); }
-  busy.delete("set:" + id);
-  await refresh();
-}
-function fmtSlots(n){ return n ? String(n) : "auto"; }
-
-function makeRow(id){
-  const tr = document.createElement("tr");
-  tr.dataset.model = id;
-  tr.innerHTML = `<td class="name"></td><td class="num"></td><td class="num ctx"></td><td class="num slots"></td><td><span class="pill"></span></td>
-    <td class="act"><button data-act="edit" data-model="${esc(id)}" title="Set context size and slots">Settings</button>
-      <button class="lu" data-model="${esc(id)}"></button></td>`;
-  return {tr, name:tr.children[0], size:tr.children[1], ctx:tr.children[2], slots:tr.children[3],
-          pill:tr.querySelector(".pill"), edit:tr.querySelector("[data-act=edit]"), btn:tr.querySelector(".lu")};
+  setHTML($("kpis"),
+    kpi("Generating now", tps.toFixed(1), "tokens / s", !slots.length ? "No model is loaded" : writing + reading === 0 ? "All slots idle"
+      : `${writing} slot${writing === 1 ? "" : "s"} writing, ${reading} reading a prompt`) +
+    kpi("Prompt reading time", med == null ? "–" : med.toFixed(1), med == null ? "" : "s typical",
+      med == null ? "No finished calls yet" : `Longest ${fmtSecs(Math.max(...reads))} in the last ${reads.length} calls`) +
+    kpi("Waiting for a slot", String(queued), queued === 1 ? "request" : "requests", queued ? `Waiting about ${fmtSecs(waitNow)} so far` : "Nothing is waiting") +
+    mem);
 }
 
-function renderModels(){
-  const tb = $("models"), running = !offline && state.server.phase === "running";
-  const seen = new Set(["*"]);
-  let i = 0;
-  const place = el => { if(tb.children[i] !== el) tb.insertBefore(el, tb.children[i] || null); i++; };
-  // defaults row
-  let d = modelRows.get("*");
-  if(!d){ d = makeRow("*"); d.tr.classList.add("defaults"); d.btn.remove(); d.pill.remove();
-          setText(d.name, "All models (default)"); modelRows.set("*", d); }
-  place(d.tr);
-  const def = state.defaults || {};
-  setText(d.ctx, def.ctx ? def.ctx.toLocaleString() : "?"); setText(d.slots, fmtSlots(def.slots));
-  d.edit.disabled = offline || busy.has("set:*");
-  if(editing === "*") place(editor);
-  state.models.forEach(m => {
-    seen.add(m.id);
-    let row = modelRows.get(m.id);
-    if(!row){ row = makeRow(m.id); modelRows.set(m.id, row); }
-    place(row.tr);
-    if(editing === m.id) place(editor);
-    setHTML(row.name, esc(m.id) + (m.vision ? '<span class="tag">vision</span>' : ""));
-    setText(row.size, fmtSize(m.size));
-    setText(row.ctx, m.ctx ? m.ctx.toLocaleString() : "?");
-    setText(row.slots, fmtSlots(m.slots_conf));
-    const st = m.status, busyNow = m.stats && m.stats.busy > 0;
-    const text = st === "failed" ? `failed (exit ${m.exit_code ?? "?"})` : st === "loaded" && busyNow ? "generating" : st;
-    setPill(row.pill, st === "loaded" && busyNow ? "busy" : st, busy.has("set:" + m.id) ? "applying" : text);
-    row.tr.dataset.status = st;
-    const unloadable = st === "loaded" || st === "loading";
-    setText(row.btn, unloadable ? "Unload" : st === "unloading" ? "Unloading" : "Load");
-    row.btn.dataset.act = unloadable ? "unload" : "load";
-    row.btn.className = "lu" + (unloadable ? " danger" : "");
-    row.btn.disabled = !running || busy.has("m:" + m.id) || busy.has("set:" + m.id) || st === "unloading" || m.missing;
-    row.btn.title = m.missing ? "The model file is missing" : !running ? "Start the server first" : "";
-    row.edit.disabled = offline || busy.has("set:" + m.id) || st === "loading" || st === "unloading";
-  });
-  if(editing && !seen.has(editing)) closeEditor();
-  for(const [id, row] of modelRows) if(!seen.has(id)){ row.tr.remove(); modelRows.delete(id); }
-  $("models-empty").hidden = state.models.length > 0;
-  const any = state.models.some(m => m.status === "loaded" || m.status === "loading");
-  $("btn-unload-all").disabled = !running || !any || busy.has("unload-all");
-  $("btn-rescan").disabled = offline || busy.has("rescan");
+function slotHTML(m, s){
+  const key = m.id + "#" + s.id, tot = s.n_ctx || 1;
+  const cached = Math.min(s.cached || 0, s.ctx_used), out = Math.min(s.decoded || 0, s.ctx_used - cached), fresh = Math.max(0, s.ctx_used - cached - out);
+  const w = x => (100 * x / tot).toFixed(1) + "%";
+  const lab = {reading:"Reading prompt", writing:"Writing", idle:"Idle"}[s.phase] || (s.busy ? "Working" : "Idle");
+  const cls = s.phase === "reading" ? "read" : s.phase === "writing" ? "write" : "off";
+  const p = s.params || {};
+  const params = [s.task != null ? "task " + s.task : "", p.temperature != null ? "temperature " + (+p.temperature).toFixed(2) : "",
+    p.top_p != null ? "top-p " + (+p.top_p).toFixed(2) : "", p.min_p != null ? "min-p " + (+p.min_p).toFixed(2) : "", p.top_k != null ? "top-k " + p.top_k : "",
+    p.repeat_penalty != null ? "repeat penalty " + (+p.repeat_penalty).toFixed(2) : "",
+    p.n_predict != null ? (p.n_predict < 0 ? "no output limit" : "limit " + n(p.n_predict) + " tokens") : ""].filter(Boolean).join(" · ");
+  return `<details class="slot" data-key="${esc(key)}"${openSlots.has(key) ? " open" : ""}>
+    <summary><span class="mono dim">slot ${s.id}</span>
+      <span class="status" style="font-weight:600;font-size:13px;flex:0 0 132px"><i class="dot ${cls}"></i>${lab}</span>
+      <span class="bar" style="flex:1 1 220px" role="img" aria-label="Context: ${n(cached)} reused from cache, ${n(fresh)} new prompt, ${n(out)} written, ${n(s.n_ctx - s.ctx_used)} free">
+        <i style="width:${w(cached)};background:var(--cache)"></i><i style="width:${w(fresh)};background:var(--read)"></i><i style="width:${w(out)};background:var(--write)"></i></span>
+      <span class="mono soft">${n(s.ctx_used)} / ${n(s.n_ctx)}</span>
+      <span class="mono" style="flex:0 0 84px;text-align:right">${s.phase === "writing" ? s.tps + " tok/s" : ""}</span></summary>
+    <div class="more"><dl class="facts">
+      <div><dt>Reused from cache</dt><dd class="num">${n(cached)} tokens</dd></div>
+      <div><dt>New prompt</dt><dd class="num">${n(fresh)} tokens</dd></div>
+      <div><dt>Written so far</dt><dd class="num">${n(out)} tokens</dd></div>
+      <div><dt>Room left</dt><dd class="num">${n(s.n_ctx - s.ctx_used)} tokens</dd></div></dl>
+      ${params ? `<div class="mono soft" style="overflow-wrap:anywhere">${esc(params)}</div>` : ""}</div></details>`;
 }
-
-function slotsHTML(st){
-  if(!st) return `<div class="empty">No activity data.</div>`;
-  if(!st.slots_ok) return `<div class="empty">Slot details are not available from this server.</div>`;
-  return st.slots.map(s => {
-    const pct = s.n_ctx ? Math.round(100 * s.ctx_used / s.n_ctx) : 0;
-    return `<div class="slot ${s.busy ? "busy" : "idle"}">
-      <span class="dim">slot ${s.id}</span>
-      <span class="st">${s.busy ? "generating" : "idle"}</span>
-      <span class="bar ${pct>90?"hot":""}" title="context used"><i style="width:${pct}%"></i></span>
-      <span class="mono dim">${s.busy ? `${s.decoded} tok · ${s.tps} tok/s · ` : ""}ctx ${s.ctx_used}/${s.n_ctx}</span>
-    </div>`; }).join("");
+function roleOf(id){
+  const c = state.profile && state.profile.check;
+  const r = c && state.profile.active === c.profile && (c.models || []).find(x => x.id === id);
+  return r && r.role ? `<span class="tag">${esc(r.role)}</span>` : "";
 }
-function statsHTML(st){
-  if(!st) return "";
-  return `<div class="stats">
-    <span>Now <b>${st.busy ? st.tps_live + " tok/s" : "idle"}</b></span>
-    <span>Last avg <b>${st.tps_avg} tok/s</b></span>
-    <span>Busy slots <b>${st.busy}/${st.slots.length}</b></span>
-    ${st.deferred ? `<span>Queued <b>${st.deferred}</b></span>` : ""}
-    <span class="dim">in ${st.tokens_in.toLocaleString()} · out ${st.tokens_out.toLocaleString()} tokens</span>
-  </div>`;
-}
-
 function renderRunning(){
   const live = offline ? [] : state.models.filter(m => ["loaded","loading","unloading"].includes(m.status));
   if(!live.length){
-    setHTML($("running"), `<div class="empty">${!offline && state.server.phase === "running"
-      ? "No model is loaded. Press Load on a model." : "The server is not running."}</div>`);
+    setHTML($("running"), `<div class="card empty">${!offline && state.server.phase === "running"
+      ? "No model is loaded. Open Models and press Load, or set up a profile." : "The server is not running."}</div>`);
     return;
   }
   setHTML($("running"), live.map(m => {
-    const st = m.stats, gen = st && st.busy > 0;
-    const cls = m.status === "loaded" ? (gen ? "busy" : "loaded") : m.status;
-    const label = m.status === "loaded" ? (gen ? "generating" : "idle") : m.status;
-    return `<div class="card" data-model="${esc(m.id)}" data-busy="${gen ? 1 : 0}">
-      <h3>${esc(m.id)} <span class="pill s-${cls}"><span class="dot"></span><span>${label}</span></span>
-        ${m.ctx ? `<span class="dim mono">ctx ${m.ctx} · ${fmtSlots(m.slots_conf)} slot${m.slots_conf === 1 ? "" : "s"}</span>` : ""}</h3>
-      ${m.status === "loaded" ? statsHTML(st) + slotsHTML(st) : `<div class="empty">${m.status === "loading" ? "Loading into memory…" : "Unloading…"}</div>`}
-    </div>`; }).join(""));
+    const st = m.stats;
+    let body = `<div class="empty">${m.status === "loading" ? "Loading into memory…" : m.status === "unloading" ? "Unloading…" : "No activity data."}</div>`;
+    if(m.status === "loaded" && st){
+      body = `<dl class="pairs">
+        <div><dt>Speed now</dt><dd>${st.busy ? st.tps_live + " tok/s" : "idle"}</dd></div>
+        <div><dt>Usual speed</dt><dd>${st.tps_avg} tok/s</dd></div>
+        <div><dt>Waiting</dt><dd>${st.deferred ? st.deferred + (st.deferred === 1 ? " request" : " requests") : "none"}</dd></div>
+        <div><dt>Since load</dt><dd style="font-weight:400">${n(st.tokens_in)} tokens read · ${n(st.tokens_out)} written</dd></div></dl>`
+        + (st.slots_ok ? st.slots.map(s => slotHTML(m, s)).join("") : `<div class="empty">Slot details are not available from this server.</div>`);
+    }
+    return `<article class="card stack" style="gap:14px" data-model="${esc(m.id)}" data-busy="${st && st.busy ? 1 : 0}">
+      <div class="row"><h3 style="overflow-wrap:anywhere">${esc(m.id)}</h3>${roleOf(m.id)}
+        ${m.ctx ? `<span class="mono dim">${n(m.ctx)} context · ${m.slots_conf ? m.slots_conf + (m.slots_conf === 1 ? " slot" : " slots") : "shared slots"}</span>` : ""}
+        <span class="grow"></span>
+        <button class="sm" data-tab="models" data-model="${esc(m.id)}">Settings</button>
+        <button class="sm danger" data-act="unload" data-model="${esc(m.id)}"${busy.has("m:" + m.id) || m.status === "unloading" ? " disabled" : ""}>Unload</button></div>
+      ${body}</article>`; }).join(""));
 }
 
 function renderWatched(){
-  const tb = $("watched");
-  (offline ? [] : state.watched).forEach((w, i) => {
-    let row = watchRows.get(w.port);
-    if(!row){
-      const tr = document.createElement("tr");
-      tr.dataset.port = w.port;
-      tr.innerHTML = `<td class="mono"></td><td></td><td><span class="pill"></span></td><td class="name"></td><td></td>
-        <td class="act"><button class="danger" data-act="stop-port" data-port="${w.port}">Stop</button></td>`;
-      const c = tr.children;
-      row = {tr, port:c[0], name:c[1], pill:tr.querySelector(".pill"), model:c[3], actv:c[4], btn:tr.querySelector("button")};
-      watchRows.set(w.port, row);
-    }
-    if(tb.children[i] !== row.tr) tb.insertBefore(row.tr, tb.children[i] || null);
-    setText(row.port, String(w.port)); setText(row.name, w.name || "");
+  const ws = offline ? [] : state.watched, up = ws.filter(w => w.up).length;
+  setText($("watched-sum"), !ws.length ? "" : up ? `${up} of ${ws.length} on` : `All ${ws.length} off`);
+  setHTML($("watched"), ws.map(w => {
     const st = w.stats, gen = st && st.busy > 0;
-    setPill(row.pill, !w.up ? "stopped" : !w.llama ? "failed" : gen ? "busy" : "up",
-            !w.up ? "off" : !w.llama ? "other program" : gen ? "generating" : "idle");
-    row.tr.dataset.up = w.up ? 1 : 0;
-    setText(row.model, w.model || w.note || "");
-    setText(row.actv, !w.up || !w.llama || !st ? "" :
+    const pill = !w.up ? stat("off", "Off") : !w.llama ? stat("bad", "Other program") : gen ? stat("write", "Generating") : stat("good", "Idle");
+    const detail = !w.up ? "" : !w.llama || !st ? (w.note || "") :
       gen ? `${st.busy}/${st.slots.length} slots busy · ${st.tps_live} tok/s`
-          : st.slots_ok ? `${st.slots.length} slots idle${st.tps_avg ? " · last avg " + st.tps_avg + " tok/s" : ""}` : "");
-    row.btn.hidden = !(w.up && w.llama);
-    row.btn.disabled = busy.has("p:" + w.port);
-  });
+          : st.slots_ok ? `${st.slots.length} slots idle${st.tps_avg ? " · usual " + st.tps_avg + " tok/s" : ""}` : "";
+    return `<li data-port="${w.port}" data-up="${w.up ? 1 : 0}"><span class="mono dim" style="width:40px">${w.port}</span>
+      <span class="grow" style="min-width:0"><span style="font-weight:500">${esc(w.name || "")}</span>
+        ${w.model || detail ? `<span class="tiny dim" style="display:block;overflow-wrap:anywhere">${esc([w.model, detail].filter(Boolean).join(" · "))}</span>` : ""}</span>
+      ${pill}${w.up && w.llama ? `<button class="sm danger" data-act="stop-port" data-port="${w.port}"${busy.has("p:" + w.port) ? " disabled" : ""}>Stop</button>` : ""}</li>`;
+  }).join(""));
 }
 
 async function checkProfile(){
@@ -434,7 +601,6 @@ async function checkProfile(){
   catch(e){ showError("The launcher did not answer."); }
   busy.delete("profile"); await refresh();
 }
-
 function renderProfiles(){
   const p = state.profile || {names:[]}, sel = $("profile-select");
   const key = JSON.stringify(p.names.map(x => x.name));
@@ -448,55 +614,306 @@ function renderProfiles(){
   const working = busy.has("profile") || !!p.applying;
   $("btn-apply").disabled = offline || working || !cur || busy.has("server");
   $("btn-check").disabled = offline || working || !cur;
-  setText($("btn-apply"), p.applying ? "Setting up…" : "Set up");
+  setText($("btn-apply"), p.applying ? "Setting up…" : p.active && cur && p.active === cur.name ? "Set up again" : "Set up");
   setHTML($("profile-desc"), !p.names.length ? "No profiles yet. Add them to profiles.json."
     : esc(cur ? cur.description : "") + (p.active ? ` <span class="tag">set up now: ${esc(p.active)}</span>` : ""));
   const c = p.check;
   if(!c || offline){ setHTML($("check"), ""); return; }
-  const rows = (c.models || []).map(m => `<tr><td class="name">${esc(m.id)}${m.role ? `<span class="tag">${esc(m.role)}</span>` : ""}</td>
-    <td>${esc(m.status)}</td>
-    <td class="num">${m.ctx ?? "?"}${m.ctx_asked ? " / " + m.ctx_asked : ""}</td>
-    <td class="num">${m.slots ?? "?"}${m.slots_asked ? " / " + m.slots_asked : ""}</td>
-    <td class="num">${m.vram_dedicated_mib != null ? (m.vram_dedicated_mib/1024).toFixed(1) + " GB" : "?"}</td>
-    <td class="num">${m.vram_shared_mib != null ? m.vram_shared_mib + " MiB" : "?"}</td></tr>`).join("");
-  const list = (items, cls) => items.length ? `<ul class="${cls}">${items.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : "";
-  setHTML($("check"), `<p id="check-verdict" data-ready="${c.ready ? 1 : 0}" style="margin:10px 0 6px">
-      <span class="${c.ready ? "good" : "bad"}">${esc(c.profile)}: ${c.ready ? "ready" : "not ready"}</span>
-      <span class="dim"> · checked ${esc(c.time)}${c.gpu ? " · " + (c.gpu.free_mib/1024).toFixed(1) + " GB VRAM free" : ""}</span></p>
-    ${rows ? `<table><thead><tr><th>Model</th><th>Status</th><th class="num">Context (real / asked)</th>
-      <th class="num">Slots (real / asked)</th><th class="num">VRAM on card</th><th class="num">Spilled to system memory</th></tr></thead>
-      <tbody>${rows}</tbody></table>` : ""}
-    ${list(c.problems || [], "bad")}${list(c.warnings || [], "warn")}`);
+  const li = (mark, color, html) => `<li><span class="mark" style="color:var(--${color})" aria-hidden="true">${mark}</span><span>${html}</span></li>`;
+  const rows = (c.models || []).map(m => {
+    const good = m.status === "loaded";
+    const bits = [m.ctx != null ? `${n(m.ctx)} context${m.ctx_asked && m.ctx_asked !== m.ctx ? ` (asked ${n(m.ctx_asked)})` : ""}` : "",
+      m.slots != null ? `${m.slots} slot${m.slots === 1 ? "" : "s"}${m.slots_asked && m.slots_asked !== m.slots ? ` (asked ${m.slots_asked})` : ""}` : "",
+      m.vram_dedicated_mib != null ? `${gb(m.vram_dedicated_mib)} GB on the card` : "",
+      m.vram_shared_mib > 300 ? `${n(m.vram_shared_mib)} MiB spilled to system memory` : ""].filter(Boolean).join(", ");
+    return li(good ? "✓" : "✕", good ? "ok-ink" : "bad-ink", `<b style="font-weight:600">${esc(m.role || m.id)}</b> ${esc(m.role ? m.id + " " : "")}${esc(m.status)}${bits ? ": " + bits : ""}`);
+  });
+  const probs = (c.problems || []).map(x => li("✕", "bad-ink", esc(x))), warns = (c.warnings || []).map(x => li("!", "warn", esc(x)));
+  setHTML($("check"), `<div id="check-verdict" data-ready="${c.ready ? 1 : 0}" class="row" style="padding:10px 12px;border-radius:8px;background:var(--${c.ready ? "ok" : "bad"}-bg);border:1px solid var(--${c.ready ? "ok" : "bad"}-line)">
+      <i class="dot ${c.ready ? "good" : "bad"}"></i><span style="font-weight:600">${esc(c.profile)}: ${c.ready ? "ready" : "not ready"}</span>
+      <span class="tiny dim" style="margin-left:auto">checked ${esc(String(c.time).slice(-8))}${c.gpu ? " · " + gb(c.gpu.free_mib) + " GB free" : ""}</span></div>
+    <ul class="checks">${rows.join("")}${probs.join("")}${warns.join("")}</ul>`);
 }
 
+function phaseBar(c){
+  const pct = c.total_s > 0 ? Math.round(100 * c.prompt_s / c.total_s) : 0;
+  return `<div class="bar" style="height:8px" role="img" aria-label="${pct}% reading, ${100 - pct}% writing"><i style="width:${pct}%;background:var(--read)"></i><i style="flex:1;background:var(--write)"></i></div>`;
+}
+const clock = c => esc((c.time || "").slice(11, 19));
 function renderCalls(){
-  const calls = (state.calls || []).slice().reverse();
+  const calls = (state.calls || []).slice(-6).reverse();
   $("calls-empty").hidden = calls.length > 0;
-  setHTML($("calls"), calls.map(c => `<tr><td class="mono">${esc((c.time || "").replace("T"," "))}</td><td class="name">${esc(c.model)}</td>
-    <td class="num">${c.prompt_tokens}</td><td class="num">${c.prompt_s.toFixed(2)}</td>
-    <td class="num">${c.out_tokens}</td><td class="num">${c.gen_s.toFixed(2)}</td>
-    <td class="num">${c.total_s.toFixed(2)}</td><td class="num">${c.gen_tps ?? ""}</td></tr>`).join(""));
+  setHTML($("calls"), calls.map(c => `<tr><td class="mono">${clock(c)}</td><th scope="row">${esc(c.model)}</th>
+    <td class="r">${n(c.prompt_tokens)}</td><td class="r">${n(c.out_tokens)}</td><td class="r">${fmtSecs(c.prompt_s)}</td>
+    <td class="r">${fmtSecs(c.total_s)}</td><td class="r">${c.gen_tps != null ? c.gen_tps + " tok/s" : ""}</td><td>${phaseBar(c)}</td></tr>`).join(""));
 }
 
+/* ------------------------------ models ------------------------------ */
+function settingsOf(id){
+  if(id === "*") return state.defaults || {};
+  const m = state.models.find(x => x.id === id) || {};
+  return {ctx: m.ctx, slots: m.slots_conf};
+}
+function selectModel(id){ selected = id; draft = null; renderEditor(true); }
+function memOf(m, ctx, slots){
+  const k = m && m.memory;
+  if(k && k.fixed_mib != null && k.mib_per_token != null && ctx) return {mib: k.fixed_mib + k.mib_per_token * ctx * (slots || 1), exact: true};
+  if(k && k.loaded_mib) return {mib: k.loaded_mib, exact: true};
+  if(m && m.size) return {mib: m.size / 1048576, exact: false};
+  return null;
+}
+function renderModels(){
+  const tb = $("models"), running = !offline && state.server.phase === "running";
+  const q = $("model-q").value.trim().toLowerCase();
+  const all = state.models, loaded = all.filter(m => m.status === "loaded").length, vision = all.filter(m => m.vision).length;
+  const labels = {all:`All ${all.length}`, loaded:`Loaded ${loaded}`, vision:`Vision ${vision}`};
+  for(const b of document.querySelectorAll("[data-filter]")) setText(b, labels[b.dataset.filter]);
+  setText($("models-sum"), `${all.length} in models.ini${running ? ` · ${loaded} of ${state.server.models_max} loaded` : ""}`);
+  const def = state.defaults || {};
+  setText($("defaults"), `${n(def.ctx)} context · ${def.slots ? def.slots + " slots" : "shared slots"}`);
+  const shown = all.filter(m => (modelFilter === "all" || (modelFilter === "loaded" && m.status === "loaded") || (modelFilter === "vision" && m.vision))
+    && (!q || m.id.toLowerCase().includes(q)));
+  setHTML(tb, shown.map(m => {
+    const st = m.status, gen = m.stats && m.stats.busy > 0, id = esc(m.id);
+    const pill = busy.has("set:" + m.id) ? stat("warn", "Applying") : st === "failed" ? stat("bad", `Failed (exit ${m.exit_code ?? "?"})`)
+      : st === "loaded" ? (gen ? stat("write", "Generating") : stat("good", "Loaded")) : st === "loading" ? stat("warn", "Loading")
+      : st === "unloading" ? stat("warn", "Unloading") : m.missing ? stat("bad", "File missing") : stat("off", "Not loaded");
+    const un = st === "loaded" || st === "loading";
+    const dis = !running || busy.has("m:" + m.id) || busy.has("set:" + m.id) || st === "unloading" || m.missing;
+    const mem = m.memory && m.memory.loaded_mib ? gb(m.memory.loaded_mib) + " GB" : (() => { const e = memOf(m, m.ctx, m.slots_conf); return e && e.exact ? "~" + gb(e.mib) + " GB" : "–"; })();
+    return `<tr data-model="${id}" data-status="${esc(st)}"${m.id === selected ? ' class="sel"' : ""}>
+      <th scope="row"><span class="row" style="gap:4px 8px">${id}${m.vision ? '<span class="tag">vision</span>' : ""}</span></th>
+      <td class="r">${fmtSize(m.size)}</td><td class="r">${m.ctx ? n(m.ctx) : "?"}</td><td class="r">${fmtSlots(m.slots_conf)}</td><td class="r">${mem}</td><td>${pill}</td>
+      <td><span class="row" style="justify-content:flex-end;flex-wrap:nowrap;gap:6px">
+        <button class="sm" data-act="edit" data-model="${id}" aria-pressed="${m.id === selected}">Settings</button>
+        <button class="sm lu${un ? " danger" : ""}" style="width:76px;padding:0" data-act="${un ? "unload" : "load"}" data-model="${id}"${dis ? " disabled" : ""}
+          title="${m.missing ? "The model file is missing" : !running ? "Start the server first" : ""}">${un ? "Unload" : st === "unloading" ? "Unloading" : "Load"}</button></span></td></tr>`;
+  }).join(""));
+  const none = $("models-empty");
+  none.hidden = shown.length > 0;
+  setText(none, all.length ? "No model matches. Clear the search or pick All." : "No models found. Check models_dir in config.json.");
+  $("btn-unload-all").disabled = !running || !all.some(m => m.status === "loaded" || m.status === "loading") || busy.has("unload-all");
+  $("btn-rescan").disabled = offline || busy.has("rescan");
+}
+
+function renderEditor(resetInput){
+  if(!state || !state.ready) return;
+  if(selected !== "*" && !state.models.some(m => m.id === selected)){
+    const first = state.models.find(m => m.status === "loaded") || state.models[0];
+    selected = first ? first.id : "*"; draft = null; resetInput = true;
+  }
+  const saved = settingsOf(selected), m = state.models.find(x => x.id === selected);
+  if(!draft) draft = {ctx: saved.ctx || 8192, slots: saved.slots || null};
+  const changed = draft.ctx !== (saved.ctx || 8192) || (draft.slots || null) !== (saved.slots || null);
+  setText($("ed-name"), selected === "*" ? "All models (default)" : selected);
+  setHTML($("ed-ctx-chips"), [4096, 8192, 16384, 32768, 65536, 131072].map(c =>
+    `<button class="chip num" data-ctx="${c}" aria-pressed="${draft.ctx === c}">${n(c)}</button>`).join(""));
+  setHTML($("ed-slot-chips"), ["auto", 1, 2, 3, 4, 6, 8].map(s =>
+    `<button class="chip" data-slots="${s}" aria-pressed="${(draft.slots || "auto") === s}">${s === "auto" ? "Shared" : s}</button>`).join(""));
+  if(resetInput || document.activeElement !== $("ed-ctx")) $("ed-ctx").value = draft.ctx;
+  setText($("ed-math"), draft.slots ? `${draft.slots} × ${n(draft.ctx)} = ${n(draft.slots * draft.ctx)} tokens kept in memory` : `4 slots share ${n(draft.ctx)} tokens`);
+
+  const g = (state.gpu || [])[0], fit = $("ed-fit");
+  const need = m ? memOf(m, draft.ctx, draft.slots) : null;
+  if(selected === "*") setHTML(fit, `<div class="small dim">Applies to every model without its own setting.</div>`);
+  else if(!need || !g || !g.total_mib) setHTML(fit, `<div class="small dim">${need ? `The model file is ${gb(need.mib)} GB. ` : ""}Graphics memory figures are not available, so the fit cannot be checked.</div>`);
+  else{
+    const mine = m.status === "loaded" ? Math.min(g.used_mib, (m.memory && m.memory.loaded_mib) || memOf(m, m.ctx, m.slots_conf).mib) : 0;
+    const other = Math.max(0, g.used_mib - mine), free = g.total_mib - other, over = need.mib > free, tight = !over && free - need.mib < 512;
+    const p = x => Math.max(0, Math.min(100, 100 * x / g.total_mib)).toFixed(1) + "%";
+    setHTML(fit, `<div class="bar" role="img" aria-label="Others use ${gb(other)} GB, this model needs ${gb(need.mib)} GB of ${gb(g.total_mib)} GB">
+        <i style="width:${p(other)};background:var(--mute)"></i><i style="width:${p(Math.min(need.mib, free))};background:var(--${over ? "bad" : "soft"})"></i></div>
+      <div class="legend"><span><i class="sw" style="background:var(--mute)"></i>Others in use ${gb(other)} GB</span>
+        <span><i class="sw" style="background:var(--${over ? "bad" : "soft"})"></i>This model ${need.exact ? "about" : "at least"} ${gb(need.mib)} GB</span><span>${gb(g.total_mib)} GB card</span></div>
+      <div class="small"><b style="color:var(--${over ? "bad-ink" : tight ? "warn" : "ok-ink"})" aria-hidden="true">${over ? "✕" : tight ? "!" : "✓"}</b>
+        ${over ? `Does not fit: about ${gb(need.mib - free)} GB short. The server unloads the model used longest ago first, and spills to system memory if that is not enough.`
+          : tight ? `Fits, but leaves only ${gb(free - need.mib)} GB free.` : `Fits, with ${gb(free - need.mib)} GB to spare.`}
+        ${need.exact ? "" : " Based on the file size only: this server does not report measured memory, and context adds more."}</div>`);
+  }
+  const saving = busy.has("set:" + selected), live = m && (m.status === "loaded" || m.status === "loading");
+  const ok = draft.ctx >= 512 && draft.ctx <= 262144;
+  $("ed-save").disabled = offline || saving || !changed || !ok || (m && m.status === "unloading");
+  setText($("ed-save"), saving ? "Saving…" : !changed ? "Saved" : live ? "Save and reload" : "Save");
+  $("ed-reset").disabled = !changed || saving;
+  setText($("ed-foot"), !ok ? "Context must be a whole number from 512 to 262,144." : "Saved to models.ini." + (live && changed ? " Saving reloads this model." : ""));
+}
+async function saveSettings(){
+  const id = selected, d = draft; if(!id || !d || $("ed-save").disabled) return;
+  busy.add("set:" + id); render();
+  try{
+    const r = await post("/api/models/settings", {model:id, ctx:d.ctx, slots: d.slots || "auto"});
+    if(!r.ok) showError(r.error);
+    else{
+      const msg = [`${id === "*" ? "Defaults" : id}: context ${n(d.ctx)} per request, ${d.slots ? d.slots + (d.slots === 1 ? " slot" : " slots") : "shared slots"}.`];
+      if(r.reloaded && r.reloaded.length) msg.push("Reloaded " + r.reloaded.join(", ") + ".");
+      else if(r.applied === false) msg.push("Used the next time the server starts.");
+      if(r.note) msg.push(r.note);
+      showError(msg.join(" "), true);
+      draft = null;
+    }
+  }catch(e){ showError("The launcher did not answer. Is launcher.py still running?"); }
+  busy.delete("set:" + id);
+  await refresh();
+}
+
+/* ---------------------------- performance ---------------------------- */
+async function refreshPerf(){
+  try{
+    const [h, c] = await Promise.all([fetch("/api/history", {cache:"no-store"}).then(r => r.json()), fetch("/api/calls?n=300", {cache:"no-store"}).then(r => r.json())]);
+    if(h.ok) perfHist = h;
+    if(c.ok) allCalls = c.calls;
+  }catch(e){}
+  renderPerf();
+}
+function runs(codes, ts, t0, range, want){
+  const out = []; let start = null;
+  for(let i = 0; i <= codes.length; i++){
+    const on = i < codes.length && want(codes[i]);
+    if(on && start == null) start = i;
+    if(!on && start != null){ out.push([ts[start], i < ts.length ? ts[i] : ts[i-1] + 1]); start = null; }
+  }
+  return out.filter(r => r[1] > t0).map(r => { const a = Math.max(0, (r[0] - t0) / range), b = Math.min(1, (r[1] - t0) / range);
+    return {left: (100 * a).toFixed(2) + "%", width: (100 * (b - a)).toFixed(2) + "%", secs: r[1] - r[0]}; });
+}
+function renderPerf(){
+  if(tab !== "performance" || !state || !state.ready) return;
+  const ids = Object.keys((perfHist && perfHist.models) || {});
+  for(const m of loadedModels()) if(!ids.includes(m.id)) ids.push(m.id);
+  if(!ids.includes(perfModel)) perfModel = ids[0] || null;
+  setHTML($("perf-models"), ids.map(id => `<button data-perf="${esc(id)}" aria-pressed="${id === perfModel}" style="height:40px">${esc(id)}</button>`).join(""));
+  $("perf-empty").hidden = !!perfModel; $("perf-body").hidden = !perfModel;
+  if(!perfModel){ setText($("perf-empty"), "No model is loaded. Charts appear here once a model is loaded and answering requests."); return; }
+  const mins = perfRange / 60;
+  for(const e of document.querySelectorAll(".x-start")) setText(e, mins + " min ago");
+  for(const e of document.querySelectorAll(".x-mid")) setText(e, (mins / 2) + " min ago");
+  const h = (perfHist && perfHist.models[perfModel]) || {t:[], tps:[], queued:[], slots:[]};
+  const now = (perfHist && perfHist.now) || Date.now() / 1000, t0 = now - perfRange;
+  const idx = h.t.map((t, i) => i).filter(i => h.t[i] >= t0);
+  const m = state.models.find(x => x.id === perfModel), st = m && m.stats;
+
+  // writing speed line
+  const top = Math.max(10, ...idx.map(i => h.tps[i])), max = top <= 10 ? 10 : Math.ceil(top / 20) * 20;
+  const X = t => 100 * (t - t0) / perfRange, Y = v => 100 - 100 * v / max;
+  const d = idx.map((i, k) => (k ? "L" : "M") + X(h.t[i]).toFixed(2) + " " + Y(h.tps[i]).toFixed(2)).join(" ");
+  setText($("perf-now"), st ? (st.tps_live || 0).toFixed(1) : "0.0");
+  let hv = "";
+  if(hover != null && idx.length){
+    const i = idx.reduce((a, b) => Math.abs(X(h.t[b]) - hover) < Math.abs(X(h.t[a]) - hover) ? b : a);
+    const ago = Math.round(now - h.t[i]);
+    hv = `<div class="cross" style="left:${X(h.t[i])}%"></div><div class="pt" style="left:${X(h.t[i])}%;top:${Y(h.tps[i])}%"></div>
+      <div class="tip" style="left:${Math.max(8, Math.min(92, X(h.t[i])))}%"><span class="dim">${ago < 60 ? ago + " s ago" : Math.round(ago / 60) + " min ago"}</span> <b class="num">${h.tps[i].toFixed(1)} tok/s</b></div>`;
+  }
+  setHTML($("chart"), `<div class="grid" style="top:0"></div><div class="grid" style="top:50%"></div><div class="grid" style="top:100%;border-color:var(--line2)"></div>
+    <span class="y" style="top:0">${max}</span><span class="y" style="top:50%">${max / 2}</span><span class="y" style="top:100%">0</span>
+    <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d="${d}" fill="none" stroke="var(--write)" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg>
+    ${idx.length ? "" : `<div class="empty" style="position:absolute;inset:0;display:grid;place-items:center">Collecting data. The chart fills in as the model runs.</div>`}${hv}`);
+
+  // slot timeline
+  const lane = (name, note, segs, color, word) => `<div class="lane"><div class="name"><div style="font-weight:500">${esc(name)}</div><div class="dim" style="font-size:12px">${esc(note)}</div></div>
+    <div class="track" role="img" aria-label="${esc(name)}: ${segs.length} ${word}">${segs.map(s => `<i title="${s.title}" style="left:${s.left};width:${s.width};background:${s.color || color}"></i>`).join("")}</div></div>`;
+  const waits = runs(h.queued, h.t, t0, perfRange, v => v > 0).map(s => ({...s, title: "Waiting, " + Math.round(s.secs) + " s"}));
+  let lanes = lane("Waiting", "requests in line", waits, "var(--wait)", "waits"), busyTime = 0;
+  h.slots.forEach((codes, k) => {
+    const r = runs(codes, h.t, t0, perfRange, v => v === 1).map(s => ({...s, color: "var(--read)", title: "Reading the prompt, " + Math.round(s.secs) + " s"}));
+    const w = runs(codes, h.t, t0, perfRange, v => v === 2).map(s => ({...s, color: "var(--write)", title: "Writing, " + Math.round(s.secs) + " s"}));
+    busyTime += idx.filter(i => codes[i] > 0).length;
+    lanes += lane("Slot " + k, "", [...r, ...w], "", "busy spells");
+  });
+  setHTML($("lanes"), lanes);
+  const cells = idx.length * Math.max(1, h.slots.length), share = cells ? Math.round(100 * busyTime / cells) : 0;
+  setText($("lanes-sum"), !idx.length ? "No activity recorded in this window yet."
+    : `Slots were busy ${share}% of the time and requests waited ${waits.length} time${waits.length === 1 ? "" : "s"}${waits.length ? ", the longest about " + Math.round(Math.max(...waits.map(w => w.secs))) + " s" : ""}.`);
+
+  // tiles and calls
+  const calls = allCalls.filter(c => c.model === perfModel), reads = calls.map(c => c.prompt_s);
+  const tile = (title, big, unit, body, cls) => `<div class="card stack ${cls || ""}" style="gap:8px"><h3 class="small dim" style="font-weight:500">${title}</h3>
+    <div class="kpi"><div class="val" style="margin:0"><span class="big" style="font-size:${unit == null ? 20 : 28}px">${big}</span><span class="dim">${unit || ""}</span></div></div>${body}</div>`;
+  let t1 = tile("Prompt reading time", "–", "", `<div class="small soft">No finished calls for this model yet.</div>`);
+  if(reads.length){
+    const hi = Math.max(1, Math.ceil(Math.max(...reads))), bins = new Array(12).fill(0);
+    reads.forEach(v => bins[Math.min(11, Math.floor(12 * v / hi))]++);
+    const peak = Math.max(...bins), sorted = [...reads].sort((a, b) => a - b), p95 = sorted[Math.min(sorted.length - 1, Math.floor(0.95 * sorted.length))];
+    t1 = tile("Prompt reading time", median(reads).toFixed(1), "s typical",
+      `<div class="hist" role="img" aria-label="Spread of prompt reading times over ${reads.length} calls">${bins.map((b, i) =>
+        `<i title="${(i * hi / 12).toFixed(1)} to ${((i + 1) * hi / 12).toFixed(1)} s: ${b} calls" style="height:${Math.round(100 * b / peak)}%"></i>`).join("")}</div>
+       <div class="xaxis" style="margin:0"><span>0 s</span><span>${hi / 2} s</span><span>${hi} s</span></div>
+       <div class="small soft">19 in 20 calls were read within ${fmtSecs(p95)}. Time spent waiting for a slot is not included.</div>`);
+  }
+  const withCache = calls.filter(c => c.cached_tokens != null);
+  let t2 = tile("Prompt reused from cache", "–", "", `<div class="small soft">Shown once calls finish while the dashboard is watching.</div>`);
+  if(withCache.length){
+    const cached = withCache.reduce((a, c) => a + c.cached_tokens, 0), fresh = withCache.reduce((a, c) => a + c.prompt_tokens, 0);
+    const pct = cached + fresh ? Math.round(100 * cached / (cached + fresh)) : 0;
+    t2 = tile("Prompt reused from cache", pct + "%", "of prompt tokens",
+      `<div class="bar" role="img" aria-label="${pct}% of prompt tokens reused"><i style="width:${pct}%;background:var(--cache)"></i><i style="flex:1;background:var(--read)"></i></div>
+       <div class="small soft">Reused text is not read again, so answers start sooner. A low share means prompts change near the start. Based on ${withCache.length} calls.</div>`);
+  }
+  const ctx = st && st.slots[0] ? st.slots[0].n_ctx : (m && m.ctx) || 0;
+  let t3 = tile("Most context used", "–", "", `<div class="small soft">Shown once the model has answered a request.</div>`);
+  if(st && st.ctx_peak && ctx){
+    const pct = Math.min(100, Math.round(100 * st.ctx_peak / ctx));
+    t3 = tile("Most context used", n(st.ctx_peak), `of ${n(ctx)} tokens`,
+      `<div class="bar" role="img" aria-label="${pct}% of the context window at most"><i style="width:${pct}%;background:var(--soft)"></i></div>
+       <div class="small soft">${pct < 40 ? `No request used more than ${pct}% of the window. A smaller context would free memory.` : pct > 90 ? `Requests come close to filling the window. Consider a larger context.` : `The largest request filled ${pct}% of the window. The context is sized about right.`}</div>`);
+  }
+  const t4 = st && st.drafted ? tile("Draft model speed-up", Math.round(100 * st.draft_accepted / st.drafted) + "%", "of guesses accepted",
+      `<div class="bar" role="img" aria-label="Share of drafted tokens accepted"><i style="width:${100 * st.draft_accepted / st.drafted}%;background:var(--soft)"></i></div>
+       <div class="small soft">${n(st.draft_accepted)} of ${n(st.drafted)} drafted tokens were kept by the main model. Higher means more speed-up.</div>`)
+    : tile("Draft model speed-up", "Not set up", null, `<div class="small soft">A small draft model can guess tokens ahead and the main model checks them. Add model-draft to this model in models.ini, then this card shows how many guesses were accepted.</div>`, "dash");
+  setHTML($("tiles"), t1 + t2 + t3 + t4);
+  const rows = calls.slice(-50).reverse();
+  $("perf-calls-empty").hidden = rows.length > 0;
+  setHTML($("perf-calls"), rows.map(c => `<tr><th scope="row" class="mono" style="font-weight:400">${clock(c)}</th><td class="r">${n(c.prompt_tokens)}</td>
+    <td class="r">${c.cached_tokens != null ? n(c.cached_tokens) : "–"}</td><td class="r">${n(c.out_tokens)}</td><td class="r">${fmtSecs(c.prompt_s)}</td>
+    <td class="r">${fmtSecs(c.gen_s)}</td><td class="r">${fmtSecs(c.total_s)}</td><td class="r">${c.gen_tps != null ? c.gen_tps + " tok/s" : ""}</td></tr>`).join(""));
+}
+$("chart").addEventListener("mousemove", e => { const b = $("chart").getBoundingClientRect(); hover = 100 * (e.clientX - b.left) / b.width; renderPerf(); });
+$("chart").addEventListener("mouseleave", () => { hover = null; renderPerf(); });
+
+/* -------------------------------- log -------------------------------- */
+function lineKind(l){
+  const bad = /\b(error|fail(ed|ure)?|fatal|exception|exited with|out of memory|cannot|could not)\b/i.test(l);
+  const warn = !bad && /\b(warn(ing)?|deferred|no free slot|timeout)\b/i.test(l);
+  const load = /\b(load(ing|ed)?|unload(ing|ed)?|model|mmproj|gguf)\b/i.test(l) && !/\bslot\b/i.test(l);
+  const req = /\b(slot|task|request|prompt|eval time|POST|GET)\b/i.test(l);
+  return {bad, warn, load, req};
+}
 function renderLog(){
-  const el = $("log"), text = (state.log || []).join("\n");
-  if(el.__t === text) return;
-  const stick = el.scrollTop + el.clientHeight >= el.scrollHeight - 30;
-  el.textContent = text; el.__t = text;
-  if(stick) el.scrollTop = el.scrollHeight;
+  const ev = (state.events || []).slice().reverse();
+  $("events-empty").hidden = ev.length > 0;
+  setHTML($("events"), ev.map(e => `<li><span class="mono dim" style="flex:none">${esc(e[0])}</span><span>${esc(e[1])}</span></li>`).join(""));
+  const q = $("log-q").value.trim().toLowerCase(), lines = state.log || [];
+  let problems = 0;
+  const rows = lines.map(l => { const k = lineKind(l); if(k.bad || k.warn) problems++; return [l, k]; })
+    .filter(([l, k]) => (logFilter === "all" || (logFilter === "bad" && (k.bad || k.warn)) || k[logFilter]) && (!q || l.toLowerCase().includes(q)));
+  for(const b of document.querySelectorAll("[data-logf=bad]")) setText(b, problems ? `Problems ${problems}` : "Problems");
+  const el = $("log"), html = rows.length ? rows.map(([l, k]) => `<div${k.bad ? ' class="bad"' : k.warn ? ' class="warn"' : ""}>${esc(l)}</div>`).join("")
+    : `<div class="dim" style="font-family:system-ui,sans-serif">${lines.length ? "No line matches. Clear the search or pick Everything." : "The server has not written anything yet."}</div>`;
+  if(el.__h !== html){ el.innerHTML = html; el.__h = html; if(follow) el.scrollTop = el.scrollHeight; }
+  const f = $("btn-follow"); f.setAttribute("aria-pressed", String(follow)); f.classList.toggle("primary", follow);
+  setText(f, follow ? "Following new lines" : "Paused");
+  setText($("log-sum"), `${rows.length} of ${lines.length} recent lines shown · the full file is logs\\llama-server.log`);
 }
 
 function render(){
   if(!state){
-    if(offline){ const b = $("banner"); b.textContent = "Launcher offline. Run start_dashboard.bat."; b.classList.add("show");
-      setPill($("server-pill"), "offline", "launcher offline"); $("btn-start").disabled = $("btn-stop").disabled = true; }
+    if(offline){ const b = $("banner"); b.textContent = "Launcher offline. Run start_dashboard.bat."; b.className = "note show bad";
+      const p = $("server-pill"); p.className = "pill bad"; p.dataset.phase = "offline"; setHTML(p, `<span class="dot bad"></span><span>Launcher offline</span>`);
+      $("btn-start").disabled = $("btn-stop").disabled = true; }
     return;
   }
   if(!state.ready) return;
-  renderHeader(); renderProfiles(); renderModels(); renderRunning(); renderWatched(); renderCalls(); renderLog();
+  renderHeader(); renderAdvice();
+  if(tab === "overview"){ renderKpis(); renderRunning(); renderProfiles(); renderWatched(); renderCalls(); }
+  else if(tab === "models"){ renderModels(); renderEditor(); }
+  else if(tab === "performance") renderPerf();
+  else renderLog();
 }
 
+window.addEventListener("hashchange", () => showTab(location.hash.slice(1)));
+showTab(location.hash.slice(1));
 (async function loop(){ await refresh(); setTimeout(loop, 1000); })();
+setInterval(() => { if(tab === "performance" && !offline) refreshPerf(); }, 2000);
 </script>
 </body>
 </html>

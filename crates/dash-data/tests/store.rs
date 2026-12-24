@@ -79,7 +79,7 @@ fn every_field_of_a_call_survives_a_restart() {
     bare.id = dir.store().add_call(&bare, None).unwrap();
     assert_eq!(
         dir.store().calls(&CallFilter::default()).unwrap(),
-        [c, bare]
+        [c.with_cached(), bare.with_cached()]
     );
 }
 

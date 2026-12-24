@@ -1,5 +1,8 @@
 //! `llama-fit-params -fitp on`: one line for each device, then the machine's own memory.
-use crate::args::{self, Options};
+use crate::{
+    args::{self, Options},
+    config::Config,
+};
 
 pub fn wanted(exe: &str, options: &Options) -> bool {
     let name = std::path::Path::new(exe)
@@ -20,6 +23,7 @@ pub fn run(options: &Options) -> i32 {
         );
         return 1;
     };
+    std::thread::sleep(std::time::Duration::from_millis(Config::read().fit_ms));
     let model = file.len() / 1024 / 1024;
     let context = args::number(options, "ctx-size").unwrap_or(0).max(0) / 32;
     if args::number(options, "n-gpu-layers") == Some(0) {

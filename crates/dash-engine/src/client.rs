@@ -1,5 +1,6 @@
 //! HTTP client for one llama-server (router or single model).
 use crate::ini::split_ctx;
+use dash_types::{ModelMemory, SlotParams};
 use serde_json::{Value, json};
 use std::{
     collections::HashMap,
@@ -51,6 +52,7 @@ pub struct RouterModel {
     pub slots: Option<u32>,
     pub vision: bool,
     pub load_progress: Option<f64>,
+    pub memory: Option<ModelMemory>,
 }
 
 /// One slot as the server reports it, after smoothing over differences between builds.
@@ -67,6 +69,8 @@ pub struct RawSlot {
     pub remaining: Option<i64>,
     /// Tokens held in the context now. Never counts output twice; never above n_ctx.
     pub ctx_used: u64,
+    /// Only while busy.
+    pub params: Option<SlotParams>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -76,6 +80,12 @@ pub struct Metrics {
     pub out_tokens: f64,
     pub out_seconds: f64,
     pub deferred: u32,
+    /// Most tokens one slot has held.
+    pub most_held: f64,
+    pub busy_per_decode: f64,
+    /// Tokens drafted and accepted. None on builds that do not count them, b9524 among them.
+    pub drafted: Option<f64>,
+    pub draft_accepted: Option<f64>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -395,8 +405,46 @@ fn router_model(m: &Value) -> RouterModel {
         slots: settings.slots,
         vision: arg(&["--mmproj", "-mm"]).is_some(),
         load_progress: progress.as_f64().or(progress["value"].as_f64()),
+        memory: memory(&m["memory"]),
         args,
     }
+}
+
+/// b13681 measures a model at its smallest and largest context (`min`, `max`), and says what a loaded one took
+/// (`effective`). Main memory has `kind` `host` and does not count here.
+fn memory(m: &Value) -> Option<ModelMemory> {
+    const MIB: f64 = 1_048_576.0;
+    let on_card = |part: &Value, keys: &[&str]| -> f64 {
+        let devices = part["devices"].as_array().into_iter().flatten();
+        let bytes = devices
+            .filter(|d| d["kind"] == "device")
+            .flat_map(|d| keys.iter().filter_map(|k| d[*k].as_f64()));
+        bytes.sum::<f64>() / MIB
+    };
+    m.as_object()?;
+    let loaded = on_card(&m["effective"], &["model", "context", "compute"]);
+    let least = &m["min"];
+    let n_ctx = least["n_ctx"].as_f64().filter(|n| *n > 0.0);
+    Some(ModelMemory {
+        status: m["status"].as_str().unwrap_or("unknown").to_string(),
+        loaded_mib: (loaded > 0.0).then(|| loaded.round()),
+        fixed_mib: n_ctx.map(|_| on_card(least, &["model", "compute"]).round()),
+        mib_per_token: n_ctx.map(|n| on_card(least, &["context"]) / n),
+    })
+}
+
+fn slot_params(p: &Value) -> Option<SlotParams> {
+    p.as_object()?;
+    // The server holds these in 32 bits, so 0.8 comes as 0.800000011920929.
+    let number = |k: &str| (p[k].as_f64()? as f32).to_string().parse().ok();
+    Some(SlotParams {
+        temperature: number("temperature"),
+        top_k: p["top_k"].as_i64(),
+        top_p: number("top_p"),
+        min_p: number("min_p"),
+        repeat_penalty: number("repeat_penalty"),
+        n_predict: p["n_predict"].as_i64(),
+    })
 }
 
 fn raw_slot(s: &Value) -> RawSlot {
@@ -430,6 +478,7 @@ fn raw_slot(s: &Value) -> RawSlot {
         decoded: if busy { decoded } else { 0 },
         remaining: next["n_remain"].as_i64().filter(|n| busy && *n >= 0),
         ctx_used: if busy || task.is_some() { used } else { 0 },
+        params: slot_params(&s["params"]).filter(|_| busy),
     }
 }
 
@@ -451,6 +500,10 @@ fn parse_metrics(text: &str) -> Metrics {
             "tokens_predicted_total" => out.out_tokens = value,
             "tokens_predicted_seconds_total" => out.out_seconds = value,
             "requests_deferred" => out.deferred = value as u32,
+            "n_tokens_max" => out.most_held = value,
+            "n_busy_slots_per_decode" => out.busy_per_decode = value,
+            "spec_decode_num_draft_tokens_total" => out.drafted = Some(value),
+            "spec_decode_num_accepted_tokens_total" => out.draft_accepted = Some(value),
             _ => {}
         }
     }
@@ -512,6 +565,40 @@ fn token(t: &Value) -> TokenProbs {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn memory_as_the_router_measures_it() {
+        // From a real b13681 without a card: nothing of it is on one.
+        let part = |kind: &str| {
+            json!({"n_ctx": 2048, "devices": [{"kind": kind, "name": "x",
+                "model": 536423424, "context": 75497472, "compute": 74469376}]})
+        };
+        let answer = |kind: &str| {
+            json!({"status": "measured", "min": part(kind), "max": part(kind),
+                "effective": part(kind)})
+        };
+        let host = memory(&answer("host")).unwrap();
+        assert_eq!((host.status.as_str(), host.loaded_mib), ("measured", None));
+        let card = memory(&answer("device")).unwrap();
+        assert_eq!(
+            (card.loaded_mib, card.fixed_mib, card.mib_per_token),
+            (Some(655.0), Some(583.0), Some(72.0 / 2048.0))
+        );
+        let odd = json!({"status": 3, "min": null, "effective": {"devices": [7]}});
+        assert_eq!(memory(&odd).unwrap().status, "unknown");
+        assert_eq!(memory(&Value::Null), None);
+    }
+
+    #[test]
+    fn counters_that_a_build_does_not_have() {
+        let old = parse_metrics("llamacpp:n_tokens_max 74\nllamacpp:n_busy_slots_per_decode 1.5\n");
+        assert_eq!((old.most_held, old.busy_per_decode), (74.0, 1.5));
+        assert_eq!((old.drafted, old.draft_accepted), (None, None));
+        let new = parse_metrics(
+            "llamacpp:spec_decode_num_draft_tokens_total 9\nllamacpp:spec_decode_num_accepted_tokens_total 4\n",
+        );
+        assert_eq!((new.drafted, new.draft_accepted), (Some(9.0), Some(4.0)));
+    }
 
     /// From a real b9524 after 18 prompt tokens, 10 of them reused, and 5 of output.
     #[test]

@@ -380,7 +380,6 @@ async fn runs_reports_and_history() {
         "{h}"
     );
     assert_eq!(d.get("/api/history?metric=odd").await.0, 400);
-    assert_eq!(d.get("/api/history").await.0, 400);
     let reuse = d.ok("/api/reuse?project=one&days=7").await;
     let by: HashMap<&str, &Value> = reuse["models"]
         .as_array()

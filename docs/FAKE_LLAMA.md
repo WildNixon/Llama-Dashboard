@@ -21,6 +21,7 @@ A model is any file at its section's path, even an empty one.
 | `no_output` | `[]` | ids that load but answer every generation with HTTP 500 |
 | `slow_start_ms` | 0 | before the router answers `/health` |
 | `slots_block` | per build | b9524: `/slots` does not answer while a prompt is being read. b13681: it does |
+| `fit_ms` | 0 | how long `llama-fit-params` takes |
 | `draft_accept` | 0 | share of drafted tokens accepted; above 0 every call drafts, and the log has the real build's draft lines |
 | `crash_after_calls` | 0 | the router process ends itself after this many finished calls, 0 for never |
 
@@ -40,3 +41,9 @@ Each of these can also be given as an environment variable `FAKE_LLAMA_<KEY>` in
 - Every HTTP answer carries `X-Fake-Task: <task id>`, and `GET /fake/ledger` on the router returns every request handled as `[{model, task, status, prompt, reused, out, draft, draft_accepted, started, ended}]`: the truth to check a dashboard against. The ledger survives in `FAKE_LLAMA_LEDGER` (a file path, JSON lines) if that is set.
 
 `llama-fit-params`: when run with `-fitp on` as its first job, or under the file name `llama-fit-params`, it prints an estimate in the real tool's format: model MiB = file size, context MiB = `c` / 32, compute = 100.
+
+## What the redesigned page reads
+
+- `GET /models` on b13681 has `memory` when the router got `--models-memory-margin` above 0: the real shape, on a made-up card `CUDA0` (model = file size, context = `c` / 32 MiB, compute = 100 MiB). `effective` is null until the model is loaded.
+- `/metrics` has `n_tokens_max` and `n_busy_slots_per_decode` on both builds. b13681 also has `spec_decode_num_draft_tokens_total`, `spec_decode_num_accepted_tokens_total` and `spec_decode_num_drafts_total`.
+- `/slots` `params` has `temperature`, `top_k`, `top_p`, `min_p` and `repeat_penalty`, from the request or the server's defaults.
