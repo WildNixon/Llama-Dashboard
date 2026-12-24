@@ -1,6 +1,19 @@
 {
  "meta": {
-  "lane": "G3"
+  "lane": "G3",
+  "grader": "g3-v4",
+  "prereg": "G3-v1-calls-states-kept"
  },
- "points": []
+ "points": [
+  {
+   "run_id": "20261224-091707-d073",
+   "verdict": "PASS",
+   "n": 15,
+   "why": "all 15 registered behaviours hold (95 checks), and 5 controls failed as they must",
+   "headline": 100.0,
+   "commit": "049031807afe3ca8cc23f92d8cae62f47652aab3",
+   "run_dir": "out/gym/G3/20261224-091707-d073",
+   "ts": 1798103902.3945365
+  }
+ ]
 }
