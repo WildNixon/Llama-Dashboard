@@ -36,41 +36,41 @@
 
 | ID | P | Status | Where | Note |
 |---|---|---|---|---|
-| BASE-01 | P0 | PASS | M1 | the whole test suite runs with no GPU and no Windows |
-| BASE-02 | P0 | PASS | M1 | `fake-llama` behaves like b9524 and b13681 for what we read |
-| BASE-03 | P0 | PASS | M1 | GitHub checks on Windows and Linux, with a ready `.exe` |
-| PORT-01 | P0 | PASS | M2 | start, stop, adopt, load, unload, settings, rescan, watched servers |
-| PORT-02 | P0 | PASS | M2 | the old page and every old API path work unchanged |
-| PORT-03 | P0 | PASS | M2 | Stop finishes within 5 s during a stuck setup |
-| PORT-04 | P0 | PASS | M2 | models outlive the dashboard, and are adopted when it returns |
-| DATA-01 | P0 | PASS | M3 | 100 mixed calls give 100 correct rows, with reused tokens |
-| DATA-02 | P0 | PASS | M3 | rejected and failed calls are shown with the reason, within 2 s |
-| DATA-03 | P0 | PASS | M3 | reading, generating, idle and not answering are separate states |
-| DATA-04 | P0 | PASS | M3 | calls made while the dashboard was closed are caught up, once each |
-| DATA-05 | P0 | PASS | M3 | data age is shown; stored in SQLite; logs stay under a set size |
-| PROJ-01 | P0 | PASS | M4 | a project is one TOML file; adding one needs no code |
-| PROJ-02 | P0 | PASS | M4 | one project holds the card at a time, with a queue and expiry |
-| PROJ-03 | P0 | PASS | M4 | a project not allowed to run unattended waits for the Allow button |
-| PROJ-04 | P0 | PASS | M4 | the user's buttons outrank a project, after a confirm |
-| PROJ-05 | P0 | PASS | M4 | fit estimate before loading, using `llama-fit-params` |
-| PROJ-06 | P0 | PASS | M4 | "ready" includes a real test generation |
-| NIGHT-01 | P0 | PASS | M5 | crash recovery: off unless turned on, at most 3 tries |
-| NIGHT-02 | P0 | PASS | M5 | Windows is kept awake only while a run is active |
-| NIGHT-03 | P0 | PASS | M5 | warnings for a watched server starting and for memory spill |
-| NIGHT-04 | P0 | PASS | M5 | a report for each run and project |
-| PAGE-01 | P0 | PASS | M6 | every old button works on the new page |
-| PAGE-02 | P0 | PASS | M6 | usable at phone width and by keyboard |
-| PAGE-03 | P0 | PASS | M6 | charts, percent of the speed limit, compare two runs |
-| PAGE-04 | P0 | PASS | M6 | the user's redesign (pull request 1) is the design of the page, with its features |
-| DIAG-01 | P0 | PASS | M7 | findings: problem, evidence, suggested fix |
-| DIAG-02 | P0 | PASS | M7 | probe showing uncertainty word by word |
-| DIAG-03 | P0 | PASS | M7 | speed test, one setting at a time, that can recommend "no change" |
-| DIAG-04 | P0 | PASS | M7 | prompt reuse report for each project |
-| DIAG-05 | P0 | PASS | M7 | gateway: exact project, roles, true first-token time |
-| DIAG-06 | P1 | PASS | M7 | draft acceptance for projects that use drafting |
-| ENG-01 | P0 | PASS | M8 | several llama.cpp builds side by side, chosen by project |
-| ENG-02 | P0 | PASS | M8 | b9524 and b13681 both give correct numbers |
-| LAB-01 | P1 | PASS | M8 | attention, entropy and logit lens from GGUF, checked against llama.cpp |
+| BASE-01 | P0 | PASS | M1 | the whole test suite runs with no GPU and no Windows (lane G1) |
+| BASE-02 | P0 | PASS | M1 | `fake-llama` behaves like b9524 and b13681 for what we read (lane G1) |
+| BASE-03 | P0 | PASS | M1 | GitHub checks on Windows and Linux, with a ready `.exe` (lane G1) |
+| PORT-01 | P0 | PASS | M2 | start, stop, adopt, load, unload, settings, rescan, watched servers (lane G2) |
+| PORT-02 | P0 | PASS | M2 | the old page and every old API path work unchanged (lane G2) |
+| PORT-03 | P0 | PASS | M2 | Stop finishes within 5 s during a stuck setup (lane G2) |
+| PORT-04 | P0 | PASS | M2 | models outlive the dashboard, and are adopted when it returns (lane G2) |
+| DATA-01 | P0 | PASS | M3 | 100 mixed calls give 100 correct rows, with reused tokens (lane G3) |
+| DATA-02 | P0 | PASS | M3 | rejected and failed calls are shown with the reason, within 2 s (lane G3) |
+| DATA-03 | P0 | PASS | M3 | reading, generating, idle and not answering are separate states (lane G3) |
+| DATA-04 | P0 | PASS | M3 | calls made while the dashboard was closed are caught up, once each (lane G3) |
+| DATA-05 | P0 | PASS | M3 | data age is shown; stored in SQLite; logs stay under a set size (lane G3) |
+| PROJ-01 | P0 | PASS | M4 | a project is one TOML file; adding one needs no code (lane G4) |
+| PROJ-02 | P0 | PASS | M4 | one project holds the card at a time, with a queue and expiry (lane G4) |
+| PROJ-03 | P0 | PASS | M4 | a project not allowed to run unattended waits for the Allow button (lane G4) |
+| PROJ-04 | P0 | PASS | M4 | the user's buttons outrank a project, after a confirm (lane G4) |
+| PROJ-05 | P0 | PASS | M4 | fit estimate before loading, using `llama-fit-params` (lane G4) |
+| PROJ-06 | P0 | PASS | M4 | "ready" includes a real test generation (lane G4) |
+| NIGHT-01 | P0 | PASS | M5 | crash recovery: off unless turned on, at most 3 tries (lane G5) |
+| NIGHT-02 | P0 | PASS | M5 | Windows is kept awake only while a run is active (lane G5) |
+| NIGHT-03 | P0 | PASS | M5 | warnings for a watched server starting and for memory spill (lane G5) |
+| NIGHT-04 | P0 | PASS | M5 | a report for each run and project (lane G5) |
+| PAGE-01 | P0 | PASS | M6 | every old button works on the new page (lane G6) |
+| PAGE-02 | P0 | PASS | M6 | usable at phone width and by keyboard (lane G6) |
+| PAGE-03 | P0 | PASS | M6 | charts, percent of the speed limit, compare two runs (lane G6) |
+| PAGE-04 | P0 | PASS | M6 | the user's redesign (pull request 1) is the design of the page, with its features (lane G6) |
+| DIAG-01 | P0 | PASS | M7 | findings: problem, evidence, suggested fix (lane G7) |
+| DIAG-02 | P0 | PASS | M7 | probe showing uncertainty word by word (lane G7) |
+| DIAG-03 | P0 | PASS | M7 | speed test, one setting at a time, that can recommend "no change" (lane G7) |
+| DIAG-04 | P0 | PASS | M7 | prompt reuse report for each project (lane G7) |
+| DIAG-05 | P0 | PASS | M7 | gateway: exact project, roles, true first-token time (lane G7) |
+| DIAG-06 | P1 | PASS | M7 | draft acceptance for projects that use drafting (lane G7) |
+| ENG-01 | P0 | PASS | M8 | several llama.cpp builds side by side, chosen by project (lane G8) |
+| ENG-02 | P0 | PASS | M8 | b9524 and b13681 both give correct numbers (lane G8) |
+| LAB-01 | P1 | PASS | M8 | attention, entropy and logit lens from GGUF, checked against llama.cpp (lane G8) |
 | CLEAN-01 | P0 | Planned | M10 | clean up: one way to do each thing, no dead code, clippy with no warnings, a review by someone who did not write it |
 | CLEAN-02 | P0 | Planned | M10 | optimize: measured before and after for idle CPU, memory, page size, start time and history speed; a change that measures no better is taken out |
 | CLEAN-03 | P0 | Planned | M10 | prune: unused files, dependencies, settings and docs gone; `launcher.py` and its tests stay until PC-01 passes |

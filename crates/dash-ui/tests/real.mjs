@@ -15,7 +15,11 @@ const DASH = path.join(BUILT, "llama-dash" + EXE), FAKE = path.join(BUILT, "fake
 export const missing = [DASH, FAKE].every(existsSync) ? false : `no programs in ${BUILT}: run cargo build --workspace`;
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-const freePort = () => new Promise(done => { const s = net.createServer().listen(0, "127.0.0.1", () => { const { port } = s.address(); s.close(() => done(port)); }); });
+// Below the ports that systems give out by themselves, so that no model process takes one that is only watched.
+const freePort = () => new Promise(done => {
+  const port = 10000 + Math.floor(Math.random() * 8000);
+  const s = net.createServer().once("error", () => done(freePort())).listen(port, "127.0.0.1", () => s.close(() => done(port)));
+});
 const portOpen = port => new Promise(done => { const s = net.connect(port, "127.0.0.1"); s.on("connect", () => { s.destroy(); done(true); }); s.on("error", () => done(false)); });
 
 export async function start() {

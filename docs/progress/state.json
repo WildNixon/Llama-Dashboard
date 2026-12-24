@@ -1,5 +1,5 @@
 {
- "updated": "2026-12-24T04:44:54+00:00",
+ "updated": "2026-12-24T12:43:50+00:00",
  "now": {
   "headline": "Llama Dashboard: no shift planned yet.",
   "position": "The state was just started; the manager writes the first shift plan.",
@@ -297,6 +297,18 @@
    "what": "Dry run: slow_output and low_reuse not found, speed test drops a refused setting; also G5 spill notice, report sums, G6 tools and focus",
    "plan": "builders fix from observed behaviour; grader checks its own side",
    "owner": "TMP-02",
+   "status": "planned",
+   "shift": "start"
+  },
+  {
+   "id": "F004",
+   "at": "2026-12-24",
+   "lane": "G1",
+   "run_id": "20261224-122720-3f54",
+   "verdict": "FAIL",
+   "what": "Counted G1 FAIL: a_speed_test_can_be_cancelled_from_its_first_moment got 'A llama-server is running on watched port(s) 45035'. The program was right: the test's watched port is only a number, and a model process of the stand-in from a test beside it took it, since both came from the range the system hands out.",
+   "plan": "dash-test's free_port and the page's freePort take ports below that range, as the grader's rig does; server tests repeated 6 times; all counted runs again from G1",
+   "owner": "MGR-1",
    "status": "planned",
    "shift": "start"
   }

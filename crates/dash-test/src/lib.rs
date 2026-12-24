@@ -3,11 +3,14 @@ use dash_core::{App, Options, config::Config};
 use dash_platform::{Look, Platform};
 use serde_json::{Value, json};
 use std::{
-    collections::HashSet,
+    hash::{BuildHasher, RandomState},
     net::{TcpListener, TcpStream},
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
-    sync::{Arc, Mutex, OnceLock},
+    sync::{
+        Arc, OnceLock,
+        atomic::{AtomicU64, Ordering},
+    },
     time::{Duration, Instant},
 };
 
@@ -58,15 +61,17 @@ fn put_program(at: &Path) {
     }
 }
 
+/// A port below those that systems give out by themselves (from 32768 on Linux, 49152 on Windows). So a port that a test
+/// only watches is not taken meanwhile by a model process of the test beside it.
 pub fn free_port() -> u16 {
-    static GIVEN: Mutex<Option<HashSet<u16>>> = Mutex::new(None);
+    const FIRST: u64 = 20_000;
+    const MANY: u64 = 12_000;
+    static NEXT: OnceLock<AtomicU64> = OnceLock::new();
+    let next = NEXT.get_or_init(|| RandomState::new().hash_one(std::process::id()).into());
     loop {
-        let port = TcpListener::bind("127.0.0.1:0")
-            .unwrap()
-            .local_addr()
-            .unwrap()
-            .port();
-        if GIVEN.lock().unwrap().get_or_insert_default().insert(port) {
+        let n = next.fetch_add(1, Ordering::Relaxed);
+        let port = u16::try_from(FIRST + n % MANY).unwrap();
+        if TcpListener::bind(("127.0.0.1", port)).is_ok() {
             return port;
         }
     }
