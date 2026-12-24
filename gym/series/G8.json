@@ -44,6 +44,16 @@
    "commit": "b240be9d595d9e4ae3c1c3dba40f92956296aa42",
    "run_dir": "out/gym/G8/20261224-164837-6b8c",
    "ts": 1798130985.94206
+  },
+  {
+   "run_id": "20261224-172536-7962",
+   "verdict": "PASS",
+   "n": 7,
+   "why": "all 7 registered behaviours hold (57 checks), and 3 controls failed as they must",
+   "headline": 100.0,
+   "commit": "aa436dff36d4e25ef965baf21fb8fe231d2d1f36",
+   "run_dir": "out/gym/G8/20261224-172536-7962",
+   "ts": 1798133233.4709089
   }
  ]
 }
