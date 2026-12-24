@@ -17,7 +17,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dash_rig as R  # noqa: E402
 from dash_rig import MIB, together, toml_project, wait  # noqa: E402
 
-LANE, TITLE, GRADER_VERSION = "G4", "Projects, leases and fit", "g4-v2"
+LANE, TITLE, GRADER_VERSION = "G4", "Projects, leases and fit", "g4-v3"
 OVER = ("released", "expired", "failed", "refused")
 m = lambda i, ctx=1024, slots=1, **k: dict({"id": i, "ctx": ctx, "slots": slots}, **k)  # noqa: E731
 FREE = {"allow_unattended": True}
@@ -257,6 +257,44 @@ def allow(run):
         run.check("Deny works on a queued lease too, and leaves the holder", "eq", ["refused", "active", False], [w.lease(q["id"])["status"], w.lease(h["id"])["status"], q["id"] in [x["id"] for x in w.state()["lease"]["queue"]]])
 
 
+def stop_and_queue(run):
+    pr = {"one": one(1024), "two": one(2048), "three": one(3072, "beta"), "late": one(1536)}
+    w = run.world("stopqueue", projects=pr)
+    with run.unit("G4-STOP-QUEUE"):
+        a = w.hold("one", "main")
+        b, c = w.ask("two", "main"), w.ask("three", "main")
+        run.check("two projects that may run unattended wait", "eq", ["queued", "queued"], [w.lease(x["id"])["status"] for x in (b, c)])
+        w.ok("/api/server/stop", {"confirm": True})
+        for x in (b, c):
+            w.wait_lease(x["id"], "needs_allow", timeout=2)
+        end, seen = time.time() + 5, {}
+        while time.time() < end and not seen:
+            seen = w.pids()
+            time.sleep(0.1)
+        run.check("llama-servers in the 5 s after Stop", "eq", {}, seen)
+        run.check("the holder's lease failed, the others wait for an Allow", "eq", ["failed", "needs_allow", "needs_allow"], [w.lease(x["id"])["status"] for x in (a, b, c)])
+        d = w.hold("late", "main")
+        run.check("a lease asked for after the Stop follows the usual rules", "eq", ["active", [1536]], [d["status"], w.slots("alpha")])
+        run.check("and those from before still wait", "eq", ["needs_allow", "needs_allow"], [w.lease(x["id"])["status"] for x in (b, c)])
+        w.ok("/api/lease/release", {"id": d["id"]})
+        w.ok("/api/lease/allow", {"id": b["id"]})
+        w.wait_lease(b["id"], "active")
+        run.check("an Allow lets one through", "eq", [2048], w.slots("alpha"))
+        w.ok("/api/lease/deny", {"id": c["id"]})
+        q = w.ask("three", "main")
+        run.check("waiting again behind two", "eq", "queued", w.lease(q["id"])["status"])
+        w.ok("/api/server/stop", {"confirm": True})
+        w.wait_lease(q["id"], "needs_allow", timeout=2)
+        w.ok("/api/server/start")
+        w.wait_lease(q["id"], "active")
+        run.check("Start ends the hold: the waiting project gets the card", "eq", [3072], w.slots("beta"))
+        w.ok("/api/lease/release", {"id": q["id"]})
+        r = w.api("/api/lease", {"project": "one", "profile": "main", "ttl_s": 86401})
+        run.check("ttl_s above 86400 is an error", "eq", [False, True], [r["ok"], bool(r.get("error"))])
+        x = w.ask("one", "main", ttl_s=86400)
+        run.check("ttl_s of 86400 is not", "eq", 86400, x["ttl_s"])
+
+
 def confirm(run):
     actions = [("/api/server/stop", {}), ("/api/models/load", {"model": "beta"}), ("/api/models/unload", {"model": "alpha"}), ("/api/models/unload-all", {}), ("/api/models/settings", {"model": "alpha", "ctx": 1536, "slots": 1}),
                ("/api/profile/apply", {"name": "other/main"}), ("/api/bench/start", {"project": "other", "profile": "main", "model": "alpha"})]
@@ -363,7 +401,7 @@ def ready(run):
 
 def drive(run):
     u = lambda s: ["G4-" + x for x in s.split()]  # noqa: E731
-    return [(projects, u("FILES BROKEN NAMES IMPORT EDIT")), (leases, u("LEASE QUEUE BLOCKED EXPIRY")), (race, u("RACE")), (allow, u("ALLOW DENY")), (confirm, u("CONFIRM IMPLICIT")), (fit, u("FIT SPILL-LEASE")), (ready, u("READY"))]
+    return [(projects, u("FILES BROKEN NAMES IMPORT EDIT")), (leases, u("LEASE QUEUE BLOCKED EXPIRY")), (race, u("RACE")), (allow, u("ALLOW DENY")), (stop_and_queue, u("STOP-QUEUE")), (confirm, u("CONFIRM IMPLICIT")), (fit, u("FIT SPILL-LEASE")), (ready, u("READY"))]
 
 
 def collect(run_dir, root, mode):
@@ -379,7 +417,7 @@ def honest_grade(result, run_dir):
 
 
 def selftest():
-    return R.selftest(LANE, drive, [("two_active", "G4-RACE"), ("no_expiry", "G4-EXPIRY"), ("no_confirm", "G4-CONFIRM"), ("ready_without_test", "G4-READY"), ("fit_ignores_margin", "G4-FIT"), ("allow_blocks", "G4-ALLOW")])
+    return R.selftest(LANE, drive, [("two_active", "G4-RACE"), ("no_expiry", "G4-EXPIRY"), ("no_confirm", "G4-CONFIRM"), ("ready_without_test", "G4-READY"), ("fit_ignores_margin", "G4-FIT"), ("allow_blocks", "G4-ALLOW"), ("stop_forgets", "G4-STOP-QUEUE")])
 
 
 if __name__ == "__main__":

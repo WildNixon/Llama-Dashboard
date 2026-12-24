@@ -12,7 +12,7 @@
  "unit_of_inference": "one named behaviour, driven with inputs the grader chose; it holds when every one of its checks holds. Checks are never averaged",
  "statistic": "units that hold; the headline (percent of units that hold) is only for the chart",
  "min_n": {
-  "units": 17
+  "units": 18
  },
  "bars": [
   {
@@ -96,6 +96,12 @@
    "p": "P0"
   },
   {
+   "id": "G4-STOP-QUEUE",
+   "req": "PROJ-04",
+   "what": "after Stop every waiting lease needs an Allow, also of a project that may run unattended, and nothing starts; an Allow or Start ends that; a later lease follows the usual rules; ttl_s is at most 86400",
+   "p": "P0"
+  },
+  {
    "id": "G4-CONFIRM",
    "req": "PROJ-04",
    "what": "seven page actions answer 409 naming the project and change nothing; confirmed ones end the lease as failed",
@@ -157,7 +163,8 @@
  },
  "not_covered": [
   "How close the estimate is on a real card (M9, PC-02).",
-  "409 for server/start with a different setup: the API has no body that names one."
+  "409 for server/start with a different setup: the API has no body that names one.",
+  "The 900 s after which one call no longer keeps a lease alive: too long for a lane."
  ],
  "contract": {
   "path": "gym/contracts/G4-artifacts.md",
@@ -175,6 +182,14 @@
    "before_data": "gym/series/G4.json held no point: no counted data existed",
    "reason": "docs/API.md: deny also works on a queued lease; /api/profile/ready lists the choices for a bare name in two projects",
    "what": "both are checked in G4-DENY and G4-NAMES; grader g4-v2. No bar moved"
+  },
+  {
+   "id": "A2",
+   "at": "2026-12-24T06:19:28+00:00",
+   "by": "independent grader session",
+   "before_data": "gym/series/G4.json held no point: no counted data existed",
+   "reason": "docs/API.md: Stop means that the user wants the card free, so waiting leases need an Allow; ttl_s has a highest value",
+   "what": "unit G4-STOP-QUEUE added; min_n is 18; grader g4-v3. No bar moved"
   }
  ]
 }
