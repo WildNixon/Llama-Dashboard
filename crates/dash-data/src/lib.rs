@@ -3,4 +3,5 @@ pub mod bench;
 pub mod findings;
 pub mod probe;
 pub mod report;
+pub mod stats;
 pub mod store;
