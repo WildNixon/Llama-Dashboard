@@ -49,7 +49,7 @@
   {
    "id": "G8-LAB-CHECK",
    "req": "LAB-01",
-   "what": "check accepts the right reference and refuses two wrong ones; run draws nothing for a wrong one",
+   "what": "check accepts the right reference and one 0.03 off, and refuses one 0.08 off and another prompt's (tolerance 0.05); run draws nothing for a wrong one",
    "p": "P1"
   },
   {
@@ -122,10 +122,20 @@
  ],
  "contract": {
   "path": "gym/contracts/G8-artifacts.md",
-  "sha256": "9fbca839a5decafed9e9b314c902042363ab390c3c832866568044ca58d00e69"
+  "sha256": "31a830402a5d852e8ad26661e621da05ad4ab2a1f97ba5b22ed20e58d7c129e9"
  },
  "constants_pinned_in_code": [
   "attention within 0.002, entropy within 0.01 bit, lens within 0.005"
  ],
- "amendments": []
+ "amendments": [
+  {
+   "id": "A1",
+   "reason": "the contract's amendment 1: references for compressed models, and a tolerance of 0.05 in log-probability",
+   "what": "contract pinned again; G8-LAB-CHECK now tests both sides of 0.05 (0.03 accepted, 0.08 refused); grader g8-v2",
+   "contract_sha256_before": "9fbca839a5decafed9e9b314c902042363ab390c3c832866568044ca58d00e69",
+   "at": "2026-12-24T04:17:32+00:00",
+   "by": "independent grader session",
+   "before_data": "gym/series/G8.json held no point: no counted data existed"
+  }
+ ]
 }

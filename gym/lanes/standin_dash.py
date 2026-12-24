@@ -348,6 +348,8 @@ class Dash:
             t0, closed = time.time(), None
             while time.time() - t0 < timeout:
                 self.guard(e)
+                if not is_llama(self.pid):
+                    return "The server stopped while loading %s." % mid
                 s = (self.router_models() or {}).get(mid) or {}
                 if s.get("value") == "loaded":
                     return None
@@ -920,7 +922,7 @@ class Dash:
         [kill(k) for k in kids if is_llama(k)]
         self.phase, self.pid, self.message, self.started_at = "crashed", None, "llama-server stopped unexpectedly.", None
         act, self.active = self.active, None
-        if not h or h["status"] != "active" or h["implicit"]:
+        if not h or h["status"] != "active" or (h["implicit"] and "no_implicit" in BUGS):
             return
         pr, prof = self.resolve(h["profile"], h["project"])
         run = next(r for r in self.runs if r["id"] == h["run_id"])
@@ -1083,15 +1085,15 @@ class Dash:
             x["status"] = "done"
         except Cancelled:
             x["status"] = "cancelled"
-        except RuntimeError as e:
-            x.update(status="failed", error=str(e))
+        except Exception as e:  # noqa: BLE001
+            x.update(status="failed", error=repr(e))
             err = e
         x.pop("_text", None)
         final, x["status"] = x["status"], "running"
         if "bench_leaves_setting" not in BUGS and not (final == "cancelled" and self.phase == "stopped"):
             x["step"] = "Putting the original setup back"
             for _ in range(3 if err else 1):
-                with contextlib.suppress(Cancelled):
+                with contextlib.suppress(Exception):
                     if not self.setup(pr, prof)[0]:
                         break
                 time.sleep(1)

@@ -177,7 +177,7 @@ def bench(kind):
             run.check("%s: no settings file was written" % unit, "eq", [], [f for f, t in files().items() if t != before[f]])
         if kind == "same":
             with run.unit("G7-BENCH-KEEP"):
-                f = begin()
+                f = begin(n_predict=160)  # 0.4 s a sample: long enough that a busy machine is no gain of 5 percent
                 b = end(90, "done", "failed", "cancelled")
                 run.need("status (%s)" % b["error"], "eq", "done", b["status"])
                 res = b["results"]
@@ -187,8 +187,8 @@ def bench(kind):
                 run.check("more than one sample each, low <= middle <= high", "eq", [], [x for x in res if not x["error"] and not (x["samples"] >= 2 and x["tps_low"] <= x["tps"] <= x["tps_high"])])
                 run.check("nothing is better: no recommendation, and the advice is to keep the settings", "eq", [None, True], [b["recommended"], "keep" in b["advice"].lower()])
                 run.check("the same prompt gave the same text", "eq", [], [x["change"] for x in res[1:] if not x["error"] and x["same_output"] is not True])
-                mine = [x["reused"] for x in w.ledger() if x["out"] == 60]  # the test's own calls, by their length
-                run.check("calls of 60 tokens: five settings, two samples and a thrown one at least", "ge", 15, len(mine))
+                mine = [x["reused"] for x in w.ledger() if x["out"] == 160]  # the test's own calls, by their length
+                run.check("calls of 160 tokens: five settings, two samples and a thrown one at least", "ge", 15, len(mine))
                 run.check("prompt cache off: reused tokens in them", "eq", 0, max(mine or [0]))
                 back(f, "after a test")
         elif kind == "better":
@@ -220,12 +220,11 @@ def bench(kind):
                 back(f, "after a cancel")
         else:
             with run.unit("G7-BENCH-FAIL"):
-                f = begin(tests=[{"setting": "ctx", "value": "768"}])
+                f = begin(tests=[{"setting": "ctx", "value": "768"}], n_predict=400, repeats=5)
                 wait(lambda: w.slots("alpha") == [768], 40, "the test has set context 768", every=0.03)
-                pid = w.state()["server"]["pid"]
-                w.set_fake(crash_after_calls=1)
-                wait(lambda: not R.alive(pid) or w.state()["server"]["pid"] != pid, 15, "the server crashes inside the test", every=0.02)
-                w.set_fake(crash_after_calls=0)
+                routers = [p for p, c in w.pids().items() if "--models-preset" in c]
+                run.need("one router runs", "eq", 1, len(routers))
+                os.kill(routers[0], signal.SIGKILL)  # the server crashes inside the test
                 b = end(40, "failed", "done")
                 run.check("the failure is told", "eq", True, bool(b["error"]) or any(x["error"] for x in b["results"]))
                 back(f, "after a failure")

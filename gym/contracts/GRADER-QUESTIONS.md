@@ -19,6 +19,7 @@ From the independent grader session, on the contracts G1 to G8 as pinned in `gym
 | 6 | G3 | What is `prompt_tokens` of a refused call? The type says new tokens processed, which is 0 | Not judged. `out_tokens` and `reused_tokens` must be 0 |
 | 7 | G1, G3 | Are the ledger's `started` and `ended` unix seconds? | Yes |
 | 8 | G1 | How are the real log samples told apart by build? | The file's or folder's name contains `9524` or `13681` |
+| 8a | G1 | From when does `crash_after_calls` count? | From the router's start |
 | 9 | G1 | Which log lines must have the real shapes? | Those about requests: launch, prompt time, output time, total time, release, refusal. Numbers, padding and the `[port]` prefix are ignored |
 | 10 | G3 | On b9524 `/slots` is silent during a prompt. Is that `reading` or `not_answering`? | Either, but never `idle`. On b13681 it must be `reading` |
 | 11 | G3 | Which table of `dash.db` holds the calls? | Any table with a column whose name contains `model` and exactly as many rows as there were calls |
@@ -39,7 +40,7 @@ From the independent grader session, on the contracts G1 to G8 as pinned in `gym
 | 26 | G6 | What is `data-id` of a profile? | `project/profile`, or the bare name |
 | 27 | G6 | How is a chart's gap seen? | Charts are SVG. A curve must have no ink in the middle of the missing stretch |
 | 28 | G6 | Is the speed limit's bandwidth over size in GB or GiB? | Either: 8 percent is let through |
-| 29 | G8 | How close must the lab be to llama.cpp? | Right token order and log-probabilities pass. Another prompt's predictions, or all of them off by 1.0, are refused |
+| 29 | G8 | How close must the lab be to llama.cpp? **Answered** by amendment 1 of the contract: 0.05 | 0.03 off passes, 0.08 off and another prompt's predictions are refused |
 | 30 | G8 | What is a refusal by `dash-lab`? | An exit code other than 0, and neither `lab.json` nor `lab.html` written |
 | 31 | G8 | Is the lens given for each block's output, with the final norm applied? | Yes: `layers` entries, likeliest token first |
 

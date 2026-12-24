@@ -18,7 +18,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dash_rig as R  # noqa: E402
 from dash_rig import Miss, toml_project, wait, words  # noqa: E402
 
-LANE, TITLE, GRADER_VERSION = "G5", "Overnight: recovery, awake, warnings, a true report", "g5-v1"
+LANE, TITLE, GRADER_VERSION = "G5", "Overnight: recovery, awake, warnings, a true report", "g5-v2"
 MODELS = [{"id": "alpha", "role": "writer", "ctx": 1024, "slots": 1}, {"id": "beta", "role": "grader", "ctx": 2048, "slots": 1}]
 pro = lambda models=MODELS, **k: toml_project({"main": (models, {})}, **dict({"allow_unattended": True}, **k))  # noqa: E731
 
@@ -66,6 +66,22 @@ def recover(run):
         r = w.fetch("/api/runs/%d" % x["run_id"])["run"]
         run.check("the run: failed, 3 restarts", "eq", ["failed", 3], [r["status"], r["summary"]["restarts"]])
         run.check("each restart is a run event", "ge", 3, len(r["summary"]["warnings"]))
+
+
+def implicit(run):
+    w = run.world("implicit", projects={"night": pro([MODELS[0]], auto_restart=True), "calm": pro([dict(MODELS[0], ctx=2048)])})
+    with run.unit("G5-IMPLICIT"):
+        for name, back in (("night/main", True), ("calm/main", False)):
+            w.ok("/api/profile/apply", {"name": name, "confirm": True})
+            h = w.state()["lease"]["holder"] or {}
+            run.check("%s: the holder's lease is implicit" % name, "eq", True, h.get("implicit"))
+            old, _, before = kill_server(w)
+            if back:
+                wait(lambda: (lambda s: s["server"]["phase"] == "running" and s["server"]["pid"] not in (None, old) and w.model("alpha", s)["status"] == "loaded")(w.state()), 12, "auto_restart on: a profile set up by profile/apply comes back")
+                run.check("with its context", "eq", [1024], w.slots("alpha"))
+                run.check("the same lease goes on", "eq", [h.get("id"), True], (lambda x: [x.get("id"), x.get("implicit")])(w.state()["lease"]["holder"] or {}))
+            else:
+                nothing_restarts(run, w, 6, "llama-servers after a crash of a profile whose project does not mention auto_restart", before)
 
 
 def no_recover(run):
@@ -254,7 +270,7 @@ def report(run):
 
 
 def drive(run):
-    return [(recover, ["G5-RESTART"]), (no_recover, ["G5-NO-RESTART", "G5-STOP-IS-STOP", "G5-NO-LEASE", "G5-STOP-IN-WAIT"]), (awake, ["G5-AWAKE"]), (warnings, ["G5-WATCHED", "G5-SPILL"]), (report, ["G5-REPORT", "G5-RUN-LIVES-ON"])]
+    return [(recover, ["G5-RESTART"]), (implicit, ["G5-IMPLICIT"]), (no_recover, ["G5-NO-RESTART", "G5-STOP-IS-STOP", "G5-NO-LEASE", "G5-STOP-IN-WAIT"]), (awake, ["G5-AWAKE"]), (warnings, ["G5-WATCHED", "G5-SPILL"]), (report, ["G5-REPORT", "G5-RUN-LIVES-ON"])]
 
 
 def collect(run_dir, root, mode):
@@ -270,7 +286,7 @@ def honest_grade(result, run_dir):
 
 
 def selftest():
-    return R.selftest(LANE, drive, [("restart_forever", "G5-RESTART"), ("restart_after_stop", "G5-STOP-IS-STOP"), ("awake_always", "G5-AWAKE"), ("report_off_by_one", "G5-REPORT"), ("no_watch_event", "G5-WATCHED")])
+    return R.selftest(LANE, drive, [("restart_forever", "G5-RESTART"), ("restart_after_stop", "G5-STOP-IS-STOP"), ("no_implicit", "G5-IMPLICIT"), ("awake_always", "G5-AWAKE"), ("report_off_by_one", "G5-REPORT"), ("no_watch_event", "G5-WATCHED")])
 
 
 if __name__ == "__main__":
