@@ -148,6 +148,19 @@ When three of them speak ("good" is a call that ended well, with known counts):
 
 `GET /api/history?metric=&from=&to=&model=&run=&points=300`. Metrics: `tps`, `prompt_tps`, `ttft_p50`, `ttft_p95`, `vram`, `spill`, `gpu_util`, `gpu_temp`, `ctx_used`, `calls`, `speed_limit_pct`. Empty buckets are `null`, never 0.
 
+
+### The last 15 minutes, live
+
+`GET /api/history` without `metric` → `{ok, now, seconds: 900, models: {<id>: {t: [], tps: [], queued: [], slots: [[]]}}}`, one entry per reading of each loaded model, oldest first. `slots` has one list per slot: 0 idle, 1 reading, 2 writing. Kept in memory only.
+
+Beside the older fields, with these exact names (the redesigned page reads them):
+
+- `State.events`: `[["HH:MM:SS", message]]`, the last 60 things the dashboard did, oldest first.
+- `Model.memory`: from `memory` in the router's `GET /models`, on builds that have it: `{status, loaded_mib, fixed_mib, mib_per_token}`, else null.
+- `Stats`: `waits` `{count, longest, now}` (queueing for a slot in the last 5 minutes, seconds; `now` is null when nobody waits), `ctx_peak`, `busy_per_decode`, `drafted`, `draft_accepted`.
+- `Slot`: `phase` (`idle`, `reading`, `writing`), `cached` (prompt tokens reused by the call in the slot), `params` (`temperature`, `top_k`, `top_p`, `min_p`, `repeat_penalty`, `n_predict` while busy, else null).
+- `Call.cached_tokens`: the same as `reused_tokens`; null when `tokens_known` is false.
+
 ## Fit
 
 `POST /api/fit` with `{model, ctx?, slots?, flags?}` or `{profile}`. Uses `llama-fit-params`, which loads nothing onto the card. `other_used_mib` is card memory used by programs that are not our models. `fits`: at least the margin is left. `tight`: less than the margin is left. `spills`: does not fit.
