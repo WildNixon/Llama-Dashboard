@@ -1,8 +1,8 @@
 # Llama dashboard: action plan
 
-2026-12-24, based on commit `07cf46f`.
-
-> **Scope:** the dashboard serves many projects. Novel Foundry is the first and is used here for examples and measurements. The build is in Rust: see [ROADMAP.md](ROADMAP.md) for when each step lands and [ARCHITECTURE.md](ARCHITECTURE.md) for the design. File and function names below refer to the current Python version.
+> **This is history: why the Rust program was built, and what was known before it.** It was written on 2026-12-24 about the Python dashboard at commit `07cf46f`. "Today", "the launcher", and file and function names below mean that version. Nothing here is a promise or an open task. What the program does now is in [API.md](API.md), how it is built in [ARCHITECTURE.md](ARCHITECTURE.md), and what is done or left in [ROADMAP.md](ROADMAP.md).
+>
+> The dashboard serves many projects. Novel Foundry is the first and is used here for examples and measurements.
 
 **Recommendation:** fix what the dashboard measures before adding any new charts. Today it loses calls, goes blind during long prompts and gives no sign of rejected requests. Any chart built on that data would be wrong. The fix is cheap: the server's log, which the launcher already captures, holds exact figures for every request.
 
