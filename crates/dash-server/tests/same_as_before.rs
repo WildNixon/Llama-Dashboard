@@ -1,6 +1,5 @@
 //! The checks of `test_dashboard.py` that do not need a real card or real models.
-mod common;
-use common::*;
+use dash_test::*;
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 

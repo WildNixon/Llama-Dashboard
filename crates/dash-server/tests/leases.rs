@@ -1,6 +1,5 @@
 //! One card, many projects: who gets it, who waits, and what a user's button does to a project's run.
-mod common;
-use common::*;
+use dash_test::*;
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 

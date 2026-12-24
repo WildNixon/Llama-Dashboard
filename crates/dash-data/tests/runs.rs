@@ -1,7 +1,10 @@
 mod common;
+#[path = "common/folder.rs"]
+mod folder;
 use common::*;
 use dash_data::store::*;
 use dash_types::*;
+use folder::Folder;
 
 fn run(profile: &str, started: f64) -> Run {
     Run {

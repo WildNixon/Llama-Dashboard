@@ -1,11 +1,14 @@
 //! The reader against running servers: every request the fake server's ledger knows must come out of the log once, with the
 //! same numbers. A real build has no ledger, so there the client's answers are compared.
 mod common;
-use common::{Server, folder, real, settled, until};
+#[path = "common/server.rs"]
+mod server;
+use common::{folder, real};
 use dash_engine::log::{LogCall, LogEvent, LogParser};
 use dash_types::CallStatus;
 use serde_json::{Value, json};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use server::{Server, until};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 fn unix_now() -> f64 {
     SystemTime::now()
@@ -109,7 +112,7 @@ async fn against_the_ledger(build: &str) {
     for one in cut {
         one.await.unwrap();
     }
-    until("they have ended", async || server.ledger().len() == 15).await;
+    until("they have ended", async || ledger(&server).len() == 15).await;
 
     // Unloaded at work; the next process starts its tasks from 0 again.
     let lost = asker.ask(body(0, 5, 400));
@@ -137,7 +140,7 @@ async fn against_the_ledger(build: &str) {
     let broken = json!({"model": "b", "prompt": "x y z"});
     assert_eq!(asker.ask(broken).await.unwrap().0, 500);
 
-    let ledger = server.ledger();
+    let ledger = ledger(&server);
     // The router passes its child's lines on a moment after the answer.
     settled(async || calls(&server.log()).len() >= ledger.len()).await;
     let calls = calls(&server.log());
@@ -173,7 +176,7 @@ async fn against_the_ledger(build: &str) {
             "{entry} {call:?}"
         );
         // The start line has a made-up date; the log's own clocks must still add up.
-        let since_start = call.ended.unwrap() - common::log_start(&server.log());
+        let since_start = call.ended.unwrap() - log_start(&server.log());
         let late = entry["ended"].as_f64().unwrap() - started - since_start;
         assert!(late.abs() < 1.5, "{late} s between ledger and log: {entry}");
     }
@@ -244,5 +247,28 @@ async fn a_real_build() {
             .position(fits)
             .unwrap_or_else(|| panic!("not in the log: {status} {answer}"));
         left.remove(at);
+    }
+}
+
+fn ledger(server: &Server) -> Vec<serde_json::Value> {
+    let text = std::fs::read_to_string(server.dir.join("ledger")).unwrap_or_default();
+    text.lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect()
+}
+
+/// Gives something up to 5 s to come true, and leaves it to the caller to say what is wrong if it does not.
+async fn settled(mut check: impl AsyncFnMut() -> bool) {
+    let start = Instant::now();
+    while !check().await && start.elapsed() < Duration::from_secs(5) {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+/// Unix time of the start line in a log.
+fn log_start(log: &[u8]) -> f64 {
+    match dash_engine::log::LogParser::new(0).push(log).first() {
+        Some(dash_engine::log::LogEvent::ServerStart { at }) => *at,
+        other => panic!("no start line but {other:?}"),
     }
 }

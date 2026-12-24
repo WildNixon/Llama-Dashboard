@@ -1,7 +1,6 @@
 //! The same promises on a real llama-server. Needs one, so it runs only when asked for:
 //! `LLAMA_SERVER=/path/llama-server LLAMA_MODELS=/folder/with/two/gguf cargo test --test real_llama -- --ignored`
-mod common;
-use common::*;
+use dash_test::*;
 use futures_util::{StreamExt, future::join_all};
 use serde_json::{Value, json};
 use std::{path::PathBuf, time::Duration, time::Instant};

@@ -1,6 +1,5 @@
 //! Every /api answer is JSON with `ok`, also when it is a refusal or the request makes no sense.
-mod common;
-use common::*;
+use dash_test::*;
 use serde_json::{Value, json};
 
 const READ: &[&str] = &[

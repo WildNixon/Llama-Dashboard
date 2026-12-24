@@ -1,5 +1,4 @@
 //! Runs the real `llama-dash` in a folder of its own, against real fake-llama-server processes.
-#![allow(dead_code)]
 use dash_core::{App, Options, config::Config};
 use dash_platform::{Look, Platform};
 use serde_json::{Value, json};
@@ -37,6 +36,14 @@ pub fn fake() -> &'static Path {
             .find(|p| p.file_stem().is_some_and(|n| n == "fake-llama-server"))
             .expect("cargo names the fake server it built")
     })
+}
+
+/// The program under test. Cargo has built it before it runs a test of its package, into a folder above the test's own.
+fn dash() -> PathBuf {
+    let name = format!("llama-dash{}", std::env::consts::EXE_SUFFIX);
+    let test = std::env::current_exe().unwrap();
+    let mut above = test.ancestors().skip(1).map(|dir| dir.join(&name));
+    above.find(|p| p.is_file()).expect("cargo built llama-dash")
 }
 
 /// A program in a test's `bin` folder.
@@ -276,7 +283,7 @@ impl Dash {
     }
 
     pub fn command(&self, args: &[&str]) -> Command {
-        let mut c = Command::new(env!("CARGO_BIN_EXE_llama-dash"));
+        let mut c = Command::new(dash());
         c.args(["--dir", &self.dir.path().display().to_string()])
             .args(args)
             .env("FAKE_LLAMA_CONFIG", self.path("fake.json"))
