@@ -1,4 +1,4 @@
-//! Setting up a profile and checking it: the first thing the old page offered.
+//! Setting up a profile and checking it.
 use crate::{app::*, fmt, parts::*, top::answer_note, words};
 use dash_types::*;
 use leptos::{prelude::*, task::spawn_local};
@@ -115,15 +115,11 @@ pub fn ProfileButtons(#[prop(into)] key: Signal<String>) -> impl IntoView {
 fn check(app: App, key: String) {
     let slot = slot_of(&key);
     app.clear(&slot);
-    app.busy.update(|b| {
-        b.insert(slot.clone());
-    });
+    app.lock(&slot, true);
     spawn_local(async move {
         let path = format!("/api/profile/ready?name={}", fmt::url(&key));
         let answer = crate::net::get::<Readiness>(&path, 60_000).await;
-        app.busy.update(|b| {
-            b.remove(&slot);
-        });
+        app.lock(&slot, false);
         match answer {
             Ok(r) => app.checked.set(Some(r)),
             Err(e) => app.note(&slot, true, e),

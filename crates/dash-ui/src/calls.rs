@@ -158,13 +158,10 @@ pub fn Calls(model: Memo<String>) -> impl IntoView {
         q
     });
     let newest = app.pick(|s| s.calls.last().map(|c| c.id));
-    let turn = StoredValue::new(0_u64);
     let page = fetched::<Rows>(
         move || Some(query.get()),
         move || {
             newest.get();
-            turn.update_value(|n| *n += 1);
-            turn.get_value()
         },
     );
     // Older pages, asked for by hand. New calls are put on top without losing them.
@@ -243,18 +240,14 @@ pub fn Calls(model: Memo<String>) -> impl IntoView {
             }))
             .collect::<Vec<_>>()
     });
-    let statuses = Signal::stored(
-        [
-            ("", "All results"),
-            ("ok", "ok"),
-            ("rejected", "rejected"),
-            ("error", "error"),
-            ("cancelled", "cancelled"),
-            ("truncated", "cut short"),
-        ]
-        .map(|(v, w)| (v.to_owned(), w.to_owned()))
-        .to_vec(),
-    );
+    let statuses = Signal::stored(options([
+        ("", "All results"),
+        ("ok", "ok"),
+        ("rejected", "rejected"),
+        ("error", "error"),
+        ("cancelled", "cancelled"),
+        ("truncated", "cut short"),
+    ]));
     view! {
         <section class="card pile near" aria-labelledby="h-all-calls">
             <div class="row low">

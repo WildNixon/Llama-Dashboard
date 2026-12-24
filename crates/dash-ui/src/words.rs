@@ -250,6 +250,12 @@ pub fn slots(n: Option<u32>) -> String {
     n.map_or("shared".into(), |n| n.to_string())
 }
 
+pub fn slot_count(n: Option<impl Into<u64>>) -> String {
+    n.map_or("shared slots".into(), |n| {
+        fmt::plural(n.into() as usize, "slot", "slots")
+    })
+}
+
 pub fn project_name(s: &State, id: &str) -> String {
     s.projects
         .iter()

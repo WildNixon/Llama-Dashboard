@@ -4,12 +4,11 @@ use dash_types::*;
 use leptos::prelude::*;
 use serde_json::json;
 use std::collections::HashMap;
-use wasm_bindgen::JsCast;
 
 #[component]
 pub fn Top() -> impl IntoView {
     let app = app();
-    let aged = app.is_aged();
+    let aged = app.is_aged;
     let seen = Memo::new(move |_| app.state.with(Option::is_some));
     let down = Memo::new(move |_| matches!(app.link.get(), Link::Down(_)));
     let phase = app.pick(|s| s.server.phase);
@@ -86,10 +85,7 @@ pub fn Top() -> impl IntoView {
 
 fn show_notice() {
     window().scroll_to_with_x_and_y(0.0, 0.0);
-    let button = document().query_selector("#advice button").ok().flatten();
-    if let Some(b) = button.and_then(|b| b.dyn_into::<web_sys::HtmlElement>().ok()) {
-        let _ = b.focus();
-    }
+    focus_on("#advice button");
 }
 
 fn phase_word(down: bool, p: Phase) -> &'static str {
@@ -275,9 +271,7 @@ fn AllowStrip() -> impl IntoView {
         Memo::new(move |_| waiting.with(|w| w.iter().map(|l| l.id.clone()).collect::<Vec<_>>()));
     view! {
         <div class="allow-strip" hidden=move || ids.with(Vec::is_empty)>
-            <For each=move || ids.get() key=|id| id.clone() let:id>
-                <AllowOne id=id />
-            </For>
+            {each(ids, |id| view! { <AllowOne id=id /> }.into_any())}
         </div>
     }
 }
@@ -287,14 +281,8 @@ fn AllowOne(id: String) -> impl IntoView {
     let app = app();
     let find = id.clone();
     let lease = app.pick(move |s| {
-        let l = s
-            .lease
-            .holder
-            .iter()
-            .chain(&s.lease.queue)
-            .find(|l| l.id == find)
-            .cloned()
-            .unwrap_or_default();
+        let l = leases(s).find(|l| l.id == find).cloned();
+        let l = l.unwrap_or_default();
         let name = words::project_name(s, &l.project);
         // What Allow costs the others: the card has one holder at a time.
         let after = match s.lease.holder.as_ref().filter(|h| h.id != l.id) {
@@ -351,7 +339,7 @@ fn AllowOne(id: String) -> impl IntoView {
 #[component]
 fn Banner() -> impl IntoView {
     let app = app();
-    let aged = app.aged();
+    let aged = app.aged;
     let read = app.pick(|s| s.time);
     let trouble = app.pick(|s| match s.server.phase {
         Phase::Crashed => {

@@ -99,7 +99,12 @@ pub fn Performance() -> impl IntoView {
     let range = f.range;
     let seconds = Memo::new(move |_| range.with(|r| live_seconds(r)));
     let two = Memo::new(move |_| (app.now.get() / 2.0) as u64);
-    let now = fetched::<LiveHistory>(|| Some("/api/history".into()), move || two.get());
+    let now = fetched::<LiveHistory>(
+        || Some("/api/history".into()),
+        move || {
+            two.get();
+        },
+    );
     // Charts that end now move on every half minute.
     let turn = Memo::new(move |_| (app.now.get() / 30.0) as u64);
     let run_now = app.pick(|s| s.run.as_ref().map(|r| (r.id, r.status)));
@@ -107,11 +112,16 @@ pub fn Performance() -> impl IntoView {
         || Some("/api/runs?n=50".into()),
         move || {
             run_now.get();
-            turn.get()
+            turn.get();
         },
     );
     let often = Memo::new(move |_| (app.now.get() / 300.0) as u64);
-    let reuse = fetched::<Reuse>(|| Some("/api/reuse?days=7".into()), move || often.get());
+    let reuse = fetched::<Reuse>(
+        || Some("/api/reuse?days=7".into()),
+        move || {
+            often.get();
+        },
+    );
     // Models with something to show: read just now, in memory, or called lately.
     let ids = Memo::new(move |_| {
         let mut all: Vec<String> = now
@@ -152,17 +162,16 @@ pub fn Performance() -> impl IntoView {
             .or_else(|| ids.with(|i| i.first().cloned()))
             .unwrap_or_default()
     });
+    let chosen_run = Memo::new(move |_| range.with(|r| r.strip_prefix("run:").map(str::to_owned)));
     let ranges = Memo::new(move |_| {
-        let mut all: Vec<(String, String)> = [
+        let mut all = options([
             ("5min", "Last 5 minutes"),
             ("15min", "Last 15 minutes"),
             ("6", "Last 6 hours"),
             ("24", "Last 24 hours"),
             ("168", "Last 7 days"),
             ("720", "Last 30 days"),
-        ]
-        .map(|(v, w)| (v.to_owned(), w.to_owned()))
-        .into();
+        ]);
         runs.data.with(|r| {
             all.extend(
                 r.iter()
@@ -172,13 +181,15 @@ pub fn Performance() -> impl IntoView {
         });
         // A run is chosen before the list of runs is here again: it must not be dropped for that.
         let chosen = range.get();
-        if chosen.starts_with("run:") && !all.iter().any(|o| o.0 == chosen) {
-            all.push((chosen.clone(), format!("Run {}", &chosen[4..])));
+        if let Some(id) = chosen_run.get()
+            && !all.iter().any(|o| o.0 == chosen)
+        {
+            all.push((chosen, format!("Run {id}")));
         }
         all
     });
     let listed = Memo::new(move |_| {
-        let chosen = range.with(|r| r.strip_prefix("run:").map(str::to_owned))?;
+        let chosen = chosen_run.get()?;
         runs.data.with(|r| {
             let mut all = r.iter().flat_map(|r| &r.runs);
             all.find(|r| r.id.to_string() == chosen).cloned()
@@ -187,16 +198,15 @@ pub fn Performance() -> impl IntoView {
     // The list ends with the last 50.
     let older = fetched::<OneRun>(
         move || {
-            let id = range.with(|r| r.strip_prefix("run:").map(str::to_owned))?;
+            let id = chosen_run.get()?;
             let missing = runs.data.with(Option::is_some) && listed.with(Option::is_none);
             missing.then(|| format!("/api/runs/{id}"))
         },
-        || 0,
+        || (),
     );
     // None until the times of the chosen run are known.
     let window = Memo::new(move |_| {
-        let chosen = range.get();
-        if let Some(id) = chosen.strip_prefix("run:") {
+        if let Some(id) = chosen_run.get() {
             let one = move || older.data.with(|r| r.as_ref().map(|r| r.run.clone()));
             let run = listed
                 .get()
@@ -206,6 +216,7 @@ pub fn Performance() -> impl IntoView {
             return Some(format!("from={}&to={to}&run={id}", run.started));
         }
         let to = (turn.get() * 30 + 30) as f64;
+        let chosen = range.get();
         let long = live_seconds(&chosen).unwrap_or_else(|| chosen.parse().unwrap_or(6.0) * 3600.0);
         Some(format!("from={}&to={to}", to - long))
     });
@@ -229,7 +240,7 @@ pub fn Performance() -> impl IntoView {
         ))
     };
     let charts = CHARTS.map(|(metric, title, about)| {
-        let data = fetched::<History>(move || path(metric), || 0);
+        let data = fetched::<History>(move || path(metric), || ());
         let limit = Signal::derive(move || -> Limit {
             if metric == "vram" {
                 card.get().map(|c| ("card holds", c))
@@ -242,7 +253,7 @@ pub fn Performance() -> impl IntoView {
     // The writing speed comes from the live readings or from the store, and is drawn the same way.
     let stored = fetched::<History>(
         move || seconds.with(Option::is_none).then(|| path("tps")).flatten(),
-        || 0,
+        || (),
     );
     let speed = Fetched {
         data: RwSignal::new(None),
@@ -289,7 +300,7 @@ pub fn Performance() -> impl IntoView {
             <h2 class="view-title">"Performance"</h2>
             <span class="grow"></span>
             <div class="row tight" role="group" aria-label="Model">
-                <For each=move || ids.get() key=|id| id.clone() let:id>{pick(id.clone(), id)}</For>
+                {each(ids, move |id| pick(id.clone(), id).into_any())}
                 <Show when=move || ids.with(|i| i.len() > 1)>{pick(String::new(), "All models".to_owned())}</Show>
             </div>
             <div class="row tight" role="group" aria-label="Time range">
@@ -325,7 +336,7 @@ pub fn Performance() -> impl IntoView {
 #[component]
 fn SpeedNow(model: Memo<String>) -> impl IntoView {
     let app = app();
-    let aged = app.is_aged();
+    let aged = app.is_aged;
     let figure = Memo::new(move |_| {
         let only = model.get();
         let old = aged.get();
@@ -463,7 +474,6 @@ fn Tiles(model: Memo<String>, reuse: Fetched<Reuse>) -> impl IntoView {
     let app = app();
     let fresh = app.pick(|s| s.calls.clone());
     let newest = app.pick(|s| s.calls.last().map(|c| c.id));
-    let turn = StoredValue::new(0_u64);
     let last = fetched::<crate::calls::Rows>(
         move || {
             Some(model.with(|m| {
@@ -476,8 +486,6 @@ fn Tiles(model: Memo<String>, reuse: Fetched<Reuse>) -> impl IntoView {
         },
         move || {
             newest.get();
-            turn.update_value(|n| *n += 1);
-            turn.get_value()
         },
     );
     let calls = Memo::new(move |_| {
@@ -551,6 +559,11 @@ fn tile(
     .into_any()
 }
 
+/// A tile that has no figure to show yet, and why.
+fn no_tile(id: &'static str, title: &'static str, why: &str) -> AnyView {
+    tile(id, title, "–".into(), String::new(), say(why.into()))
+}
+
 fn say(text: String) -> AnyView {
     view! { <p class="small soft">{text}</p> }.into_any()
 }
@@ -561,13 +574,7 @@ fn reading_tile(calls: &[Call]) -> AnyView {
     let mut reads: Vec<f64> = calls.iter().filter(refused).map(|c| c.prompt_s).collect();
     reads.sort_by(f64::total_cmp);
     let Some(mid) = words::median(&reads) else {
-        return tile(
-            "reading",
-            TITLE,
-            "–".into(),
-            String::new(),
-            say("No finished calls for this model yet.".into()),
-        );
+        return no_tile("reading", TITLE, "No finished calls for this model yet.");
     };
     let top = reads[reads.len() - 1].ceil().max(1.0);
     let mut bins = [0_u32; 12];
@@ -603,13 +610,8 @@ fn reuse_tile(calls: &[Call], advice: Option<String>) -> AnyView {
         .collect();
     let (cached, fresh) = known.iter().fold((0, 0), |a, c| (a.0 + c.0, a.1 + c.1));
     if cached + fresh == 0 {
-        return tile(
-            "reuse",
-            TITLE,
-            "–".into(),
-            String::new(),
-            say("Shown once calls finish while the dashboard is watching.".into()),
-        );
+        let why = "Shown once calls finish while the dashboard is watching.";
+        return no_tile("reuse", TITLE, why);
     }
     let pct = share(cached as f64, (cached + fresh) as f64);
     // Its figures are of a week, not of the calls above.
@@ -636,13 +638,8 @@ type Counts = Option<(u64, u64, u64, u64)>;
 fn context_tile(stats: Counts) -> AnyView {
     const TITLE: &str = "Most context used";
     let Some((peak, ctx, _, _)) = stats.filter(|s| s.0 > 0 && s.1 > 0) else {
-        return tile(
-            "context",
-            TITLE,
-            "–".into(),
-            String::new(),
-            say("Shown once the model has answered a request.".into()),
-        );
+        let why = "Shown once the model has answered a request.";
+        return no_tile("context", TITLE, why);
     };
     let pct = share(peak as f64, ctx as f64).min(100.0);
     let advice = match pct {
@@ -778,7 +775,12 @@ fn CompareRuns(runs: Fetched<Runs>) -> impl IntoView {
     });
     let asked = RwSignal::new(None::<String>);
     let turn = RwSignal::new(0_u64);
-    let answer = fetched::<Compare>(move || asked.get(), move || turn.get());
+    let answer = fetched::<Compare>(
+        move || asked.get(),
+        move || {
+            turn.get();
+        },
+    );
     let too_few = Signal::derive(move || {
         if options.with(Vec::len) < 2 {
             Some("Two runs are needed.".to_owned())

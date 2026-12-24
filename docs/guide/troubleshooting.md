@@ -104,6 +104,7 @@ A request that was running at the crash is lost. The dashboard never sends it ag
 | The program gets status 409 | It does not have the card. See [what 409 means](api.md#what-409-means) |
 | The program gets status 403 | The header `X-Llama-Dash: 1` is missing |
 | The project has a red note: its file could not be used | The note says what is wrong in the `.toml` file. Correct it and save |
+| The project has a warning: a key `means nothing and is left out` | A name in the `.toml` file is misspelled or in the wrong place, so that setting has no effect. The warning gives the line |
 
 ## A call was refused or cut short
 
@@ -113,13 +114,7 @@ A request that was running at the crash is lost. The dashboard never sends it ag
 
 ## Where the logs are
 
-In the `logs` folder, beside `config.json`:
-
-| File | What is in it |
-|---|---|
-| `launcher.log` | what the dashboard did, with the time |
-| `llama-server.log` | what llama-server wrote. When it has grown past 50 MB, the next server start keeps it as `llama-server.log.old` and begins a new one |
-| `runs\` | a report of each run |
+In the `logs` folder, beside `config.json`: `launcher.log` for what the dashboard did, and `llama-server.log` for what the server wrote. [Setup](setup.md#where-things-are) lists every file.
 
 **Log** on the page shows both logs, with filters and a search.
 

@@ -1,5 +1,5 @@
 //! One line chart: axes with units, a read-out by pointer or arrow keys, gaps left open, and a table.
-use crate::{app::*, fmt, scale};
+use crate::{app::*, fmt, parts::failed, scale};
 use dash_types::*;
 use leptos::{html, prelude::*};
 
@@ -60,13 +60,18 @@ fn clean_ticks(top: f64, unit: &str) -> Vec<f64> {
         .collect()
 }
 
+/// Short enough to stand beside each number.
+fn is_short(unit: &str) -> bool {
+    matches!(unit, "" | "%" | "MiB" | "ms" | "°C" | "C")
+}
+
 /// The number beside a grid line. A unit too long to repeat stands once, above the axis.
 fn tick_label(v: f64, top: f64, unit: &str) -> String {
     match unit {
         _ if v == 0.0 => "0".to_owned(),
         "MiB" if top >= 1024.0 => format!("{} GB", fmt::short(v / 1024.0)),
         "ms" if top >= 1000.0 => format!("{} s", fmt::short(v / 1000.0)),
-        "%" | "MiB" | "ms" | "°C" | "C" => fmt::with_unit(v, unit),
+        _ if is_short(unit) => fmt::with_unit(v, unit),
         _ => fmt::short(v),
     }
 }
@@ -283,7 +288,7 @@ pub fn Chart(
         <figure class="chart" data-metric=metric class:loading=move || from.loading.get()>
             <figcaption class="row apart"><h3>{title}</h3><span class="small dim">{about}</span></figcaption>
             {children.map(|c| c())}
-            {move || from.error.get().map(|e| view! { <div class="note error" role="alert"><span>{e}</span></div> })}
+            {move || from.error.get().map(failed)}
             {move || (!has_any.get() && from.data.with(Option::is_some)).then(|| view! { <p class="dim empty">"No readings in this time."</p> })}
             {move || (from.data.with(Option::is_none) && from.error.with(Option::is_none)).then(|| view! { <p class="dim empty">"Loading…"</p> })}
             <div hidden=move || !has_any.get()>
@@ -352,8 +357,7 @@ fn drawing(p: &Plot, width: f64, limit: Limit) -> impl IntoView + use<> {
             }
         })
         .collect_view();
-    let unit = (!matches!(p.unit.as_str(), "" | "%" | "MiB" | "ms" | "°C" | "C"))
-        .then(|| view! { <text x="0" y="12">{p.unit.clone()}</text> });
+    let unit = (!is_short(&p.unit)).then(|| view! { <text x="0" y="12">{p.unit.clone()}</text> });
     let span = p.to - p.from;
     let step = scale::time_step(span, ((width - LEFT) / 100.0).max(2.0) as usize);
     // Ticks fall on local round times, also where the zone is off by half an hour.

@@ -50,7 +50,7 @@ pub fn Projects() -> impl IntoView {
                 {move || (ready.get() && ids.with(Vec::is_empty)).then(|| view! {
                     <p class="card empty">"No projects yet. Add a file such as projects/my-project.toml; it is read as soon as it is saved."</p>
                 })}
-                <For each=move || ids.get() key=|id| id.clone() let:id><ProjectPart id=id /></For>
+                {each(ids, |id| view! { <ProjectPart id=id /> }.into_any())}
             </div>
             <div class="side pile wide">
                 <Queue />
@@ -112,9 +112,7 @@ fn ProjectPart(id: String) -> impl IntoView {
             out.join(" ")
         })
     };
-    let origin = web_sys::window()
-        .and_then(|w| w.location().origin().ok())
-        .unwrap_or_default();
+    let origin = window().location().origin().unwrap_or_default();
     let gateway = format!("{origin}/gw/{id}/v1");
     let owner = id.clone();
     view! {
@@ -133,9 +131,7 @@ fn ProjectPart(id: String) -> impl IntoView {
                 <p class="small soft">{rules}</p>
                 <p class="small soft">"Exact call counts: send this project's calls to "<span class="mono">{gateway.clone()}</span></p>
             </Show>
-            <For each=move || names.get() key=|n| n.clone() let:name>
-                <ProfilePart owner=owner.clone() name=name project=p />
-            </For>
+            {each(names, move |name| view! { <ProfilePart owner=owner.clone() name=name project=p /> }.into_any())}
         </article>
     }
 }
@@ -172,7 +168,7 @@ fn ProfilePart(owner: String, name: String, project: Memo<Project>) -> impl Into
             <ul class="small pile near">
                 {move || p.with(|p| p.models.iter().map(|m| {
                     let mut bits = vec![m.ctx.map_or("context as set for the model".into(), |c| format!("context {}", fmt::count(c)))];
-                    bits.push(m.slots.map_or("shared slots".into(), |n| fmt::plural(n as usize, "slot", "slots")));
+                    bits.push(words::slot_count(m.slots));
                     bits.extend(m.min_tps.map(|t| format!("at least {} tok/s", fmt::short(t))));
                     bits.extend(Some(flags(&m.flags)).filter(|f| !f.is_empty()));
                     view! {

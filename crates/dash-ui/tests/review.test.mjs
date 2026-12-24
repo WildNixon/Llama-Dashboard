@@ -167,8 +167,22 @@ test("F11: a finished run's charts are asked for again after an error, and none 
   assert.equal(await page.locator("[data-field=range]").inputValue(), "run:12");
 });
 
+test("the live chart goes on asking, and the lists ask again when there is something new", async () => {
+  const asked = [];
+  await open("log");
+  page.on("request", r => asked.push(new URL(r.url())));
+  const times = (path, n) => asked.filter(u => u.pathname === path && (!n || u.searchParams.get("n") === n)).length;
+  await page.locator("[data-tab=performance]").click();
+  await until("three readings", () => times("/api/history") - asked.filter(u => u.searchParams.has("metric")).length >= 3);
+  const [calls, tiles, runs] = [times("/api/calls", "20"), times("/api/calls", "300"), times("/api/runs")];
+  const state = await (await fetch(api.url + "/api/state")).json();
+  await api.set({ patch: { calls: [...state.calls, { ...state.calls.at(-1), id: 9000 }], run: { ...state.run, id: 90, status: "active" } } });
+  await until("the lists", () => times("/api/calls", "20") > calls && times("/api/calls", "300") > tiles && times("/api/runs") > runs);
+});
+
 test("F11: a run older than the list has its own times", async () => {
   await open("performance");
+  await page.locator("[data-field=range] option[value='run:12']").waitFor({ state: "attached" });
   const asked = [];
   await page.route(/api\/runs\?n=50$/, async r => { const v = await (await r.fetch()).json(); return r.fulfill({ json: { ...v, runs: v.runs.filter(x => x.id !== 12) } }); });
   await page.locator("[data-field=range]").selectOption("run:12");

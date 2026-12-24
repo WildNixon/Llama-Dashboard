@@ -67,7 +67,7 @@ All in the dashboard's folder:
 | `profiles.json` | the profiles of the old dashboard. Still read |
 | `dash.db` and two helper files beside it | the history: calls, measurements and runs. Rows older than 90 days are deleted; `keep_days` changes that |
 | `logs\launcher.log` | what the dashboard did |
-| `logs\llama-server.log` | what llama-server wrote |
+| `logs\llama-server.log` | what llama-server wrote. When it has grown past 50 MB, the next server start keeps it as `llama-server.log.old` and begins a new one; `log_max_mb` changes that |
 | `logs\runs\` | a report of each run, as a page you can open |
 
 ## What comes along from the old dashboard
@@ -100,8 +100,7 @@ A profile in a project file is used before one with the same name in `profiles.j
 
 The old and the new dashboard use the same port, 8780. Only one program can have it.
 
-- The new one is already running, or the old one is: starting the new one says `The dashboard is already running at http://127.0.0.1:8780/` and opens the page of the one that runs. So if you see the old page, close the old dashboard first.
-- Another program has the port: it says `Port 8780 is in use by another program. Change dashboard_port in config.json.`
+If one of them is running, starting the new one says `The dashboard is already running at http://127.0.0.1:8780/` and opens the page of the one that runs. So if you see the old page, close the old dashboard first.
 
 Do not give them two different ports to run both. They would work on the same files and the same llama-server.
 

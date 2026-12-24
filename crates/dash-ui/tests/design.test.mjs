@@ -1,4 +1,4 @@
-// What the redesign added: figures, context bar, filters, live fit, notice, timeline, tiles, log. In Chromium, against tests/mock.mjs.
+// Figures, context bar, filters, live fit, notice, timeline, tiles, log. In Chromium, against tests/mock.mjs.
 // Run after build.sh:  node --test tests/*.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";

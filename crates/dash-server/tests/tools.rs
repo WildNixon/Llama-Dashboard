@@ -21,18 +21,19 @@ async fn estimates_do_not_pile_up() {
         ask(A, i * 1024).await.1
     });
     let answers = join_all(asked).await;
-    // The first, which was already at it, and the last.
+    // The one that came first, which was already at it, and the last. The first few may overtake each other.
     let good: Vec<usize> = (0..12).filter(|i| answers[*i]["ok"] == true).collect();
-    assert_eq!(good, [0, 11], "{answers:?}");
+    assert!(matches!(good[..], [0..=4, 11]), "{good:?} {answers:?}");
     assert_eq!(answers[11]["models"][0]["context_mib"], 384.0);
-    let why = answers[5]["error"].as_str().unwrap();
+    let why = answers[8]["error"].as_str().unwrap();
     assert!(why.contains("newer"), "{why}");
     let took = begun.elapsed().as_millis();
     assert!((800..1800).contains(&took), "{took} ms");
 
     // Known by now, for as long as the file stays the same.
     let begun = Instant::now();
-    for ctx in [1024, 12288, 1024, 12288] {
+    let first = (good[0] as u64 + 1) * 1024;
+    for ctx in [first, 12288, first, 12288] {
         assert_eq!(ask(A, ctx).await.1["ok"], true);
     }
     let took = begun.elapsed().as_millis();
