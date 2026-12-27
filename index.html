@@ -60,7 +60,7 @@ select,input{height:40px;padding:0 12px;border-radius:8px;border:1px solid var(-
 label.field{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--dim)}
 main.wrap{padding-top:20px;padding-bottom:48px}
 .view{display:flex;flex-direction:column;gap:20px}
-.view[hidden]{display:none}
+[hidden]{display:none!important}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px 18px;min-width:0}
 .stack{display:flex;flex-direction:column;gap:12px}
 .row{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px}
@@ -198,6 +198,21 @@ tr.sel>*{background:var(--raised)}
         <h2>Test profile</h2>
         <label class="field" for="profile-select">Profile
           <select id="profile-select"></select></label>
+        <form id="profile-form" class="stack" hidden novalidate style="padding:12px;border-radius:8px;background:var(--inset);border:1px solid var(--line2)">
+          <h3 id="pf-title"></h3>
+          <p id="pf-note" class="small soft"></p>
+          <label class="field" for="pf-name">Name
+            <input id="pf-name" type="text" maxlength="40" autocomplete="off"></label>
+          <label class="field" for="pf-from">Start from
+            <select id="pf-from"></select></label>
+          <label class="field" for="pf-desc">Description (optional)
+            <input id="pf-desc" type="text" maxlength="200" autocomplete="off"></label>
+          <p id="pf-error" class="small" role="alert" style="color:var(--bad-ink)" hidden></p>
+          <div class="row">
+            <button id="pf-ok" type="submit" class="primary"></button>
+            <button id="pf-cancel" type="button">Cancel</button>
+          </div>
+        </form>
         <p id="profile-desc" class="small soft"></p>
         <div id="check" class="stack"></div>
         <div class="row">
@@ -433,7 +448,18 @@ document.addEventListener("toggle", ev => {
 }, true);
 $("model-q").addEventListener("input", () => render());
 $("log-q").addEventListener("input", () => render());
-$("profile-select").addEventListener("change", () => render());
+$("profile-select").addEventListener("change", () => {
+  const sel = $("profile-select");
+  if(sel.value.startsWith("*")){
+    const mode = sel.value.slice(1);
+    sel.value = sel.__v;            // an action is not a selection
+    openProfileForm(mode);
+  }else{ sel.__v = sel.value; if(profileForm) closeProfileForm(); }
+  render();
+});
+$("profile-form").addEventListener("submit", e => { e.preventDefault(); submitProfileForm(); });
+$("profile-form").addEventListener("keydown", e => { if(e.key === "Escape") closeProfileForm(); });
+$("pf-cancel").addEventListener("click", closeProfileForm);
 $("ed-ctx").addEventListener("input", () => { const v = parseInt($("ed-ctx").value, 10); if(draft && v){ draft.ctx = v; renderEditor(); } });
 $("ed-ctx").addEventListener("keydown", e => { if(e.key === "Enter") saveSettings(); });
 
@@ -601,21 +627,72 @@ async function checkProfile(){
   catch(e){ showError("The launcher did not answer."); }
   busy.delete("profile"); await refresh();
 }
+let wantProfile = null, profileForm = null;   // {mode, name}
+function openProfileForm(mode){
+  const p = state.profile || {names:[]}, name = $("profile-select").value;
+  const cur = p.names.find(x => x.name === name), loaded = loadedModels().length;
+  if(mode !== "add" && !cur) return;
+  profileForm = {mode, name};
+  const add = mode === "add", del = mode === "delete";
+  $("pf-title").textContent = add ? "New profile" : del ? "Delete profile" : "Rename profile";
+  $("pf-note").textContent = del
+    ? `Delete “${name}”?` + (p.active === name ? " It is set up now: the server and its models keep running." : "") + " This cannot be undone."
+    : add ? (!cur && !loaded ? "Load the models you want first, then add the profile." : "")
+    : `New name for “${name}”.`;
+  $("pf-note").hidden = !$("pf-note").textContent;
+  $("pf-name").parentElement.hidden = del;
+  $("pf-from").parentElement.hidden = $("pf-desc").parentElement.hidden = !add;
+  $("pf-name").value = mode === "rename" ? name : "";
+  $("pf-desc").value = "";
+  $("pf-from").innerHTML = (loaded ? `<option value="">Models loaded now (${loaded})</option>` : "")
+    + p.names.map(x => `<option value="${esc(x.name)}">Copy of ${esc(x.name)}</option>`).join("");
+  if(!loaded && cur) $("pf-from").value = name;
+  $("pf-ok").textContent = add ? "Create" : del ? "Delete" : "Save name";
+  $("pf-ok").disabled = add && !cur && !loaded && !p.names.length;
+  $("pf-error").hidden = true;
+  $("profile-form").hidden = false;
+  (del ? $("pf-cancel") : $("pf-name")).focus();
+}
+function closeProfileForm(){
+  profileForm = null; $("profile-form").hidden = true; $("profile-select").focus();
+}
+async function submitProfileForm(){
+  if(!profileForm || $("pf-ok").disabled) return;
+  const {mode, name} = profileForm, typed = $("pf-name").value.trim();
+  const body = mode === "add" ? {name:typed, from:$("pf-from").value || null, description:$("pf-desc").value}
+    : mode === "rename" ? {name, to:typed} : {name};
+  const fail = msg => { $("pf-error").textContent = msg; $("pf-error").hidden = false; };
+  $("pf-ok").disabled = true;
+  try{
+    const r = await post("/api/profile/" + mode, body);
+    if(!r.ok) fail(r.error);
+    else{ wantProfile = r.name || null; $("profile-select").__k = null; closeProfileForm(); await refresh(); }
+  }catch(e){ fail("The launcher did not answer. Is launcher.py still running?"); }
+  $("pf-ok").disabled = false;
+}
+
 function renderProfiles(){
   const p = state.profile || {names:[]}, sel = $("profile-select");
   const key = JSON.stringify(p.names.map(x => x.name));
   if(sel.__k !== key){
-    const keep = sel.value;
-    sel.innerHTML = p.names.map(x => `<option value="${esc(x.name)}">${esc(x.name)}</option>`).join("");
+    const keep = wantProfile || sel.value;
+    // Action values start with "*", which a profile name cannot contain.
+    sel.innerHTML = (p.names.length ? p.names.map(x => `<option value="${esc(x.name)}">${esc(x.name)}</option>`).join("")
+        : `<option value="">No profiles yet</option>`)
+      + `<optgroup label="Manage"><option value="*add">Add…</option><option value="*rename">Rename…</option><option value="*delete">Delete…</option></optgroup>`;
     sel.__k = key;
-    if(p.names.some(x => x.name === keep)) sel.value = keep; else if(p.active) sel.value = p.active;
+    const has = v => p.names.some(x => x.name === v);
+    sel.value = has(keep) ? keep : has(p.active) ? p.active : p.names.length ? p.names[0].name : "";
+    if(has(wantProfile)) wantProfile = null;
+    sel.__v = sel.value;
   }
+  for(const o of sel.querySelectorAll('option[value="*rename"], option[value="*delete"]')) o.disabled = !p.names.length;
   const cur = p.names.find(x => x.name === sel.value);
   const working = busy.has("profile") || !!p.applying;
   $("btn-apply").disabled = offline || working || !cur || busy.has("server");
   $("btn-check").disabled = offline || working || !cur;
   setText($("btn-apply"), p.applying ? "Setting up…" : p.active && cur && p.active === cur.name ? "Set up again" : "Set up");
-  setHTML($("profile-desc"), !p.names.length ? "No profiles yet. Add them to profiles.json."
+  setHTML($("profile-desc"), !p.names.length ? "Choose Add in the list above to make one."
     : esc(cur ? cur.description : "") + (p.active ? ` <span class="tag">set up now: ${esc(p.active)}</span>` : ""));
   const c = p.check;
   if(!c || offline){ setHTML($("check"), ""); return; }
