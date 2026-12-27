@@ -72,6 +72,8 @@ def main():
         return 1
     print(subprocess.run([exe, "--version"], capture_output=True, text=True, timeout=20).stdout.strip(), exe, flush=True)
     start_new_instead_of_old(exe)
+    # Adding, renaming and deleting profiles is in launcher.py only, so that check is not for this program.
+    checks.TESTS.remove(checks.t19_profile_edits)
     sys.argv = [sys.argv[0], "--runs", str(a.runs)]
     if not a.stand_in:
         return checks.main()
