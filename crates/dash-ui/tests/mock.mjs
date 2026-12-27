@@ -135,6 +135,21 @@ export function start(port = 0) {
     "/api/lease/allow"({ id }) { const i = state.lease.queue.findIndex(l => l.id === id); const [l] = state.lease.queue.splice(i, 1); l.status = "queued"; state.lease.queue.unshift(l); return { ok: true, lease: l }; },
     "/api/lease/deny"({ id }) { const l = state.lease.queue.find(l => l.id === id); state.lease.queue = state.lease.queue.filter(o => o !== l); return { ok: true, lease: { ...l, status: "refused" } }; },
     "/api/lease/release"() { const l = state.lease.holder; state.lease.holder = null; return { ok: true, lease: { ...l, status: "released" } }; },
+    "/api/profile/add"({ name, from, description }) {
+      if (state.profile.names.some(p => p.name === name)) return { ok: false, error: `There is already a profile named '${name}'.` };
+      const project = from ? from.split("/")[0] : "default";
+      state.profile.names.push({ name, description, models: [], project });
+      return { ok: true, name: `${project}/${name}` };
+    },
+    "/api/profile/rename"({ name, to }) {
+      const [project, profile] = name.split("/");
+      state.profile.names.find(p => p.project === project && p.name === profile).name = to;
+      return { ok: true, name: `${project}/${to}` };
+    },
+    "/api/profile/delete"({ name }) {
+      state.profile.names = state.profile.names.filter(p => `${p.project}/${p.name}` !== name);
+      return { ok: true, name: "" };
+    },
     "/api/projects/import"() { return { ok: true, file: "projects/imported.toml", profiles: 2 }; },
     "/api/fit"({ model: id, profile, ctx, slots }) {
       if (id && fitted[id]) return fitted[id];

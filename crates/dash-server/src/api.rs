@@ -13,8 +13,8 @@ use axum::{
     routing::{any, get, post},
 };
 use dash_core::{
-    App, No, bench::BenchAsk, holding::LeaseAsk, leases::Confirm, projects::DEFAULT_PROJECT,
-    settings::SettingsAsk, tools::FitAsk, util,
+    App, No, ProfileEdit, bench::BenchAsk, holding::LeaseAsk, leases::Confirm,
+    projects::DEFAULT_PROJECT, settings::SettingsAsk, tools::FitAsk, util,
 };
 use dash_data::store::{CallFilter, HistoryQuery};
 use dash_types::{BenchChange, CallStatus, ProfileModel};
@@ -46,6 +46,9 @@ pub fn router(s: Shared) -> Router {
         .route("/api/models/settings", post(settings))
         .route("/api/models/rescan", post(rescan))
         .route("/api/profile/apply", post(apply))
+        .route("/api/profile/add", post(profile_add))
+        .route("/api/profile/rename", post(profile_rename))
+        .route("/api/profile/delete", post(profile_delete))
         .route("/api/watched/stop", post(watched_stop))
         .route("/api/lease", post(lease_ask))
         .route("/api/lease/renew", post(lease_renew))
@@ -390,6 +393,33 @@ async fn rescan(State(s): State<Shared>, body: Bytes) -> Response {
 async fn apply(State(s): State<Shared>, body: Bytes) -> Response {
     let b = read!(Body::new(&body));
     answer::from(s.app.apply(&read!(b.text("name")), &b.confirm()).await)
+}
+
+async fn profile_add(State(s): State<Shared>, body: Bytes) -> Response {
+    let b = read!(Body::new(&body));
+    let edit = ProfileEdit::Add {
+        name: read!(b.text("name")),
+        from: read!(b.text_or_none("from")),
+        description: read!(b.text_or_none("description")).unwrap_or_default(),
+    };
+    answer::from(s.app.edit_profile(edit).await)
+}
+
+async fn profile_rename(State(s): State<Shared>, body: Bytes) -> Response {
+    let b = read!(Body::new(&body));
+    let edit = ProfileEdit::Rename {
+        name: read!(b.text("name")),
+        to: read!(b.text("to")),
+    };
+    answer::from(s.app.edit_profile(edit).await)
+}
+
+async fn profile_delete(State(s): State<Shared>, body: Bytes) -> Response {
+    let b = read!(Body::new(&body));
+    let edit = ProfileEdit::Delete {
+        name: read!(b.text("name")),
+    };
+    answer::from(s.app.edit_profile(edit).await)
 }
 
 async fn watched_stop(State(s): State<Shared>, body: Bytes) -> Response {

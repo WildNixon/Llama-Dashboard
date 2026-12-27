@@ -469,6 +469,26 @@ impl Book {
         }
     }
 
+    /// Is a lease that somebody asked for holding or waiting for this profile?
+    pub fn wanted(&self, project: &str, profile: &str) -> bool {
+        self.holder.iter().chain(&self.queue).any(|e| {
+            let l = &e.lease;
+            !l.implicit && l.project == project && l.profile == profile
+        })
+    }
+
+    /// Lets the lease that a press of Set up made follow its profile's new name.
+    pub fn rename_profile(&mut self, project: &str, from: &str, to: &str) {
+        for e in self.holder.iter_mut().chain(&mut self.queue) {
+            if e.lease.project == project && e.lease.profile == from {
+                e.lease.profile = to.into();
+                if let Some(t) = &mut e.target {
+                    t.profile.name = to.into();
+                }
+            }
+        }
+    }
+
     fn entry(&mut self, id: &str) -> Option<&mut Entry> {
         self.holder
             .iter_mut()

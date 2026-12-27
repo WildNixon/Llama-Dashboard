@@ -17,7 +17,7 @@ Start **Llama Dashboard** from the desktop.
 - Start the server, load a model and send it a call, or use **Probe** under **Tools**. Does the speed look right, and does it go back to idle?
 - Unload it. Does the memory of the card go down?
 
-## 2. The 19 checks, ten times, about an hour
+## 2. The 20 checks, ten times, about an hour
 
 They need Python, as the old ones did, and the card for themselves. Stop the server first.
 

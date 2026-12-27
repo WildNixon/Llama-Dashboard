@@ -27,6 +27,16 @@ If the file has a mistake, the project is shown with the reason, and no other pr
 
 The `id` of a model is its name in `models.ini`, between the square brackets. It is also the name shown under **Models**.
 
+## Add, rename or delete a profile on the page
+
+The **Profile** list on **Overview** ends with **Add…**, **Rename…** and **Delete…**. Nothing changes until you confirm in the form that opens.
+
+- **Add** copies a profile into the same file, or saves the models loaded now, with their context and slots, into `profiles.json`.
+- **Rename** changes the name in its file. A program that asks for the profile by name needs the new one.
+- **Delete** removes it from its file. Models that are loaded stay loaded.
+
+Rename and delete wait until no program's lease holds or waits for the profile.
+
 ## Every key
 
 At the top of the file, for the whole project:
