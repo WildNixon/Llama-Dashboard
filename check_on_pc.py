@@ -1,4 +1,4 @@
-"""Runs the 19 checks of test_dashboard.py against llama-dash.exe instead of launcher.py.
+"""Runs the 20 checks of test_dashboard.py against llama-dash.exe instead of launcher.py.
 
 It uses ports and a folder of its own (test_data), so an open dashboard is not disturbed. The checks load real models,
 so the card should be free.

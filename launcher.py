@@ -768,10 +768,7 @@ class App:
                     m["slots"] = slots
                 else:
                     m.pop("slots", None)
-                tmp = self.profiles_path + ".tmp"
-                with open(tmp, "w", encoding="utf-8") as f:
-                    json.dump(profiles, f, indent=2)
-                os.replace(tmp, self.profiles_path)
+                self.write_profiles(profiles)
                 note = f"Also saved to profile '{act['name']}'."
         text = self.profile_preset(self.profile_models(p))
         with open(act["preset"], "w", encoding="utf-8") as f:
@@ -817,6 +814,115 @@ class App:
         return [{"name": k, "description": v.get("description", ""),
                  "models": [m.get("id") for m in v.get("models", []) if isinstance(m, dict)]}
                 for k, v in data.items() if isinstance(v, dict)]
+
+    def write_profiles(self, profiles):
+        tmp = self.profiles_path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(profiles, f, indent=2)
+        os.replace(tmp, self.profiles_path)
+
+    def edit_profiles(self, change):
+        """Run change(profiles) -> (result, error text) and save. A file that
+        cannot be read is left alone rather than overwritten."""
+        busy = {"ok": False, "error": "A profile is being set up. Try again when it has finished."}
+        if self.applying:
+            return busy
+        with self.action_lock:
+            profiles, err = self.load_profiles()
+            if err:
+                return {"ok": False, "error": err}
+            res, err = change(profiles)
+            if err:
+                return {"ok": False, "error": err}
+            try:
+                self.write_profiles(res.pop("profiles"))
+            except Exception as e:
+                return {"ok": False, "error": f"Could not write profiles.json: {e}"}
+            after = res.pop("after", None)
+            if after:
+                after()
+            return dict(res, ok=True)
+
+    @staticmethod
+    def profile_name_error(name, profiles, ignore=None):
+        if not name or len(name) > 40 or not all(c.isalnum() or c in " -_." for c in name):
+            return "Use 1 to 40 letters, numbers, spaces, hyphens, underscores or dots."
+        if any(k.lower() == name.lower() for k in profiles if k != ignore):
+            return f"There is already a profile named '{name}'."
+        return None
+
+    def loaded_profile_models(self):
+        """The loaded models with the context and slots they are running with."""
+        out = []
+        for m in self.snapshot.get("models") or []:
+            if m.get("status") not in ("loaded", "sleeping"):
+                continue
+            entry = {"id": m["id"]}
+            if m.get("ctx"):
+                entry["ctx"] = m["ctx"]
+            if m.get("slots_conf"):
+                entry["slots"] = m["slots_conf"]
+            out.append(entry)
+        return out
+
+    def add_profile(self, name, source, description):
+        """New profile: a copy of profile `source`, or of the loaded models."""
+        name = name.strip()
+
+        def change(profiles):
+            err = self.profile_name_error(name, profiles)
+            if err:
+                return None, err
+            if source is None:
+                models = self.loaded_profile_models()
+                if not models:
+                    return None, "No model is loaded. Load the models you want, then add the profile."
+                p = {"models": models, "load_timeout_s": 300}
+            elif isinstance(profiles.get(source), dict):
+                p = json.loads(json.dumps(profiles[source]))
+            else:
+                return None, f"There is no profile named '{source}'."
+            p["description"] = description.strip()[:200]
+            profiles[name] = p
+            log(f"profile {name} added")
+            return {"profiles": profiles, "name": name}, None
+        return self.edit_profiles(change)
+
+    def rename_profile(self, name, to):
+        to = to.strip()
+
+        def change(profiles):
+            if name not in profiles:
+                return None, f"There is no profile named '{name}'."
+            err = self.profile_name_error(to, profiles, ignore=name)
+            if err:
+                return None, err
+            renamed = {to if k == name else k: v for k, v in profiles.items()}  # keeps the order
+
+            def after():
+                if self.active and self.active.get("name") == name:
+                    self.set_active(dict(self.active, name=to))
+                elif (self.last_check or {}).get("profile") == name:
+                    self.last_check = None
+                log(f"profile {name} renamed to {to}")
+            return {"profiles": renamed, "name": to, "after": after}, None
+        return self.edit_profiles(change)
+
+    def delete_profile(self, name):
+        """Forget a profile. A running server and its models are left as they are."""
+        def change(profiles):
+            if name not in profiles:
+                return None, f"There is no profile named '{name}'."
+            del profiles[name]
+
+            def after():
+                if self.active and self.active.get("name") == name:
+                    self.set_active(None)
+                elif (self.last_check or {}).get("profile") == name:
+                    self.last_check = None
+                log(f"profile {name} deleted")
+            return {"profiles": profiles, "after": after}, None
+        return self.edit_profiles(change)
 
     def set_active(self, active):
         self.active = active
@@ -1715,6 +1821,22 @@ class Handler(BaseHTTPRequestHandler):
                 if not isinstance(name, str) or not name:
                     return self.send_json({"ok": False, "error": "name is required"}, 400)
                 r = APP.apply_profile(name)
+            elif path in ("/api/profile/add", "/api/profile/rename", "/api/profile/delete"):
+                name = body.get("name")
+                if not isinstance(name, str) or not name:
+                    return self.send_json({"ok": False, "error": "name is required"}, 400)
+                if path.endswith("/delete"):
+                    r = APP.delete_profile(name)
+                elif path.endswith("/rename"):
+                    to = body.get("to")
+                    if not isinstance(to, str):
+                        return self.send_json({"ok": False, "error": "to is required"}, 400)
+                    r = APP.rename_profile(name, to)
+                else:
+                    source, desc = body.get("from"), body.get("description", "")
+                    if not (source is None or isinstance(source, str)) or not isinstance(desc, str):
+                        return self.send_json({"ok": False, "error": "bad from or description"}, 400)
+                    r = APP.add_profile(name, source, desc)
             elif path == "/api/watched/stop":
                 p = body.get("port")
                 if not isinstance(p, int):

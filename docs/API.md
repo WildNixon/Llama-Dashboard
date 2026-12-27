@@ -86,6 +86,16 @@ models = [
 
 `GET /api/projects` → `{ok, projects: [Project]}`.
 
+## Editing profiles
+
+| Path | Body | Answer |
+|---|---|---|
+| `POST /api/profile/add` | `{name, from?, description?}` | `{ok, name: "project/profile"}`. With `from`, a copy of that profile in the same file. Without it, the models loaded now with their context and slots, in `profiles.json` |
+| `POST /api/profile/rename` | `{name, to}` | `{ok, name}`. A profile that is set up stays set up |
+| `POST /api/profile/delete` | `{name}` | `{ok}`. A running server and its models are left as they are |
+
+A new name is 1 to 40 letters, numbers, spaces, `-`, `_` or `.`, and no other profile of the same file has it, whatever the case. Rename and delete are refused while a lease that a program asked for holds or waits for the profile. All three are refused while a profile is being set up or a speed test runs. A file that cannot be read is not rewritten. In a project's file, comments and the other profiles stay as they were; deleting a profile takes the comments on its own header with it.
+
 ## Leases
 
 One holder at a time.

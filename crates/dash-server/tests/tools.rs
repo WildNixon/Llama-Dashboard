@@ -427,3 +427,58 @@ async fn a_speed_test_can_be_cancelled_from_its_first_moment() {
         assert_eq!(d.model(C).await["status"], "loaded", "{wait} ms");
     }
 }
+
+#[tokio::test]
+async fn profiles_are_added_renamed_and_deleted() {
+    let d = Dash::new(json!({})).await;
+    d.project("one", "", "");
+    let edit = |what: &str| format!("/api/profile/{what}");
+    let file = d.read("projects/one.toml");
+
+    // Nothing is loaded yet. A copy stays in the file of the one it is made from.
+    d.fails(&edit("add"), json!({"name": "x"}), "No model is loaded")
+        .await;
+    let r = d
+        .act(&edit("add"), json!({"name": "mine", "from": "one/p"}))
+        .await;
+    assert_eq!(r["name"], "one/mine");
+    assert!(d.read("projects/one.toml").starts_with(&file));
+
+    // What is set up stays set up under its new name, and can be checked by it.
+    d.act("/api/profile/apply", json!({"name": "one/mine"}))
+        .await;
+    d.act(&edit("rename"), json!({"name": "one/mine", "to": "late"}))
+        .await;
+    let s = d.state().await;
+    assert_eq!(s["profile"]["active"], "late", "{s}");
+    assert_eq!(s["lease"]["holder"]["profile"], "late", "{s}");
+    assert_eq!(d.ok("/api/profile/ready").await["ready"], true);
+
+    // The models loaded now, with the context and slots they run with.
+    let r = d.act(&edit("add"), json!({"name": "as it is"})).await;
+    assert_eq!(r["name"], "default/as it is");
+    let made = d.ok("/api/profiles").await["profiles"]["as it is"]["models"].clone();
+    assert_eq!(made, json!([{"id": A, "ctx": 4096, "slots": 1}]));
+
+    // Deleting what is set up forgets it and leaves the server and its model.
+    d.act(&edit("delete"), json!({"name": "one/late"})).await;
+    assert!(d.state().await["profile"]["active"].is_null());
+    assert_eq!(d.model(A).await["status"], "loaded");
+    assert_eq!(d.read("projects/one.toml"), file);
+
+    // A program that asked for a profile by name keeps it until its lease is over.
+    let lease = d
+        .act("/api/lease", json!({"project": "one", "profile": "p"}))
+        .await["lease"]
+        .clone();
+    d.fails(
+        &edit("rename"),
+        json!({"name": "one/p", "to": "q"}),
+        "lease",
+    )
+    .await;
+    d.fails(&edit("delete"), json!({"name": "one/p"}), "lease")
+        .await;
+    d.act("/api/lease/deny", json!({"id": lease["id"]})).await;
+    d.act(&edit("delete"), json!({"name": "one/p"})).await;
+}

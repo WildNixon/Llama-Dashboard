@@ -131,3 +131,59 @@ test("the speed test's changes and prompt are typed by keyboard alone, and sent"
   const { tests, prompt } = (await posted("/api/bench/start"))[0];
   assert.deepEqual([tests, prompt], [[{ setting: "cache-type-k", value: "q8_0" }, { setting: "slots", value: "2" }], "Once upon a time"]);
 });
+
+for (const width of SIZES) test(`profiles are added, renamed and deleted from the list at ${width} px`, async () => {
+  await open("overview", width);
+  const list = page.locator("[data-field=profile]");
+  const shown = () => list.evaluate(e => e.options[e.selectedIndex].text);
+  await until("the profile that is set up is shown", async () => await list.inputValue() === "novel-foundry/foundry-e2b");
+
+  // A name that is taken is said in the form, which stays. What was typed outlives the readings that arrive.
+  await list.selectOption("*add");
+  assert.equal(await list.inputValue(), "novel-foundry/foundry-e2b", "an action is not a choice");
+  await page.locator("[data-field=profile-name]:focus").waitFor();
+  await page.locator("[data-field=profile-from]").selectOption("novel-foundry/foundry-e2b");
+  await page.keyboard.type("foundry-e2b");
+  await page.waitForTimeout(2500);
+  await page.keyboard.press("Enter");
+  await page.getByText("There is already a profile named 'foundry-e2b'.").waitFor();
+  await page.locator("[data-field=profile-name]").fill("night");
+  await act("profile-save").click();
+  await until("the new profile is shown", async () => await list.inputValue() === "novel-foundry/night");
+  assert.deepEqual((await posted("/api/profile/add")).at(-1), { name: "night", from: "novel-foundry/foundry-e2b", description: "" });
+  assert.equal(await page.locator("[data-field=profile-name]").count(), 0);
+
+  await list.selectOption("*rename");
+  await page.locator("[data-field=profile-name]").fill("late");
+  await page.keyboard.press("Enter");
+  await until("the new name is shown", async () => await shown() === "late");
+  assert.deepEqual(await posted("/api/profile/rename"), [{ name: "novel-foundry/night", to: "late" }]);
+
+  await list.selectOption("*delete");
+  await page.getByText("Delete “late” from projects/novel-foundry.toml?").waitFor();
+  await act("profile-cancel").click();
+  await list.selectOption("*delete");
+  await page.keyboard.press("Tab");
+  await act("profile-cancel").press("Escape");
+  assert.deepEqual(await posted("/api/profile/delete"), [], "nothing is deleted without a yes");
+  await list.selectOption("*delete");
+  await act("profile-save").click();
+  await until("another profile is shown", async () => await list.inputValue() !== "novel-foundry/late");
+  assert.deepEqual(await posted("/api/profile/delete"), [{ name: "novel-foundry/late" }]);
+  assert.equal(await list.locator("option", { hasText: "late" }).count(), 0);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0);
+  assert.deepEqual(complaints, []);
+});
+
+test("with no profile at all one can still be added, from the models loaded", async () => {
+  await api.set({ patch: { "profile.names": [], "profile.active": null, "profile.active_project": null } });
+  await open("overview");
+  const list = page.locator("[data-field=profile]");
+  assert.equal(await list.locator('option[value="*delete"]').evaluate(o => o.disabled), true);
+  await list.selectOption("*add");
+  await page.locator("[data-field=profile-name]").fill("first");
+  await act("profile-save").click();
+  await until("it is shown", async () => await list.inputValue() === "default/first");
+  assert.deepEqual(await posted("/api/profile/add"), [{ name: "first", from: null, description: "" }]);
+  assert.deepEqual(complaints, []);
+});

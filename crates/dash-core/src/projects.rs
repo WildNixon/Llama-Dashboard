@@ -243,6 +243,133 @@ impl Registry {
         Ok(true)
     }
 
+    /// The project and name that `key` means: `project/name`, or a bare name. A profile that cannot be used is found
+    /// too, so that it can still be renamed or deleted.
+    pub fn locate(&self, key: &str) -> Result<(String, String), String> {
+        let all = self.load();
+        let has = |l: &Loaded, n: &str| l.project.profiles.iter().any(|p| p.name == n);
+        if let Some((id, name)) = key.split_once('/')
+            && all.iter().any(|l| l.project.id == id && has(l, name))
+        {
+            return Ok((id.into(), name.into()));
+        }
+        let mut found: Vec<&Loaded> = all
+            .iter()
+            .filter(|l| l.file.is_some() && has(l, key))
+            .collect();
+        if found.is_empty() {
+            found = all.iter().filter(|l| has(l, key)).collect();
+        }
+        match found.as_slice() {
+            [one] => Ok((one.project.id.clone(), key.into())),
+            [] => Err(format!(
+                "There is no profile named '{key}' in profiles.json or the projects folder."
+            )),
+            _ => Err(format!(
+                "Several projects have a profile named '{key}'. Write the project in front."
+            )),
+        }
+    }
+
+    /// A new profile in profiles.json, which is made if it is not there.
+    pub fn add(
+        &self,
+        name: &str,
+        models: &[ProfileModel],
+        description: &str,
+    ) -> Result<(), String> {
+        self.change(DEFAULT_PROJECT, |text, is_new| {
+            add_json(text, is_new, name, models, description)
+        })
+    }
+
+    /// A copy of profile `from`, in the same file.
+    pub fn copy(
+        &self,
+        project: &str,
+        from: &str,
+        name: &str,
+        description: &str,
+    ) -> Result<(), String> {
+        self.change(project, |text, _| {
+            if project == DEFAULT_PROJECT {
+                copy_json(text, from, name, description)
+            } else {
+                copy_toml(text, from, name, description)
+            }
+        })
+    }
+
+    pub fn rename(&self, project: &str, from: &str, to: &str) -> Result<(), String> {
+        self.change(project, |text, _| {
+            if project == DEFAULT_PROJECT {
+                rename_json(text, from, to)
+            } else {
+                rename_toml(text, from, to)
+            }
+        })
+    }
+
+    pub fn delete(&self, project: &str, name: &str) -> Result<(), String> {
+        self.change(project, |text, _| {
+            if project == DEFAULT_PROJECT {
+                delete_json(text, name)
+            } else {
+                delete_toml(text, name)
+            }
+        })
+    }
+
+    /// Why `name` cannot be the name of a profile in `project`. `but` is the profile being renamed.
+    pub fn name_error(&self, project: &str, name: &str, but: Option<&str>) -> Option<String> {
+        let fine = |c: char| c.is_alphanumeric() || " -_.".contains(c);
+        if name.is_empty() || name.chars().count() > 40 || !name.chars().all(fine) {
+            return Some(
+                "Use 1 to 40 letters, numbers, spaces, hyphens, underscores or dots.".into(),
+            );
+        }
+        let taken = self.load().iter().any(|l| {
+            l.project.id == project
+                && l.project.profiles.iter().any(|p| {
+                    Some(p.name.as_str()) != but && p.name.to_lowercase() == name.to_lowercase()
+                })
+        });
+        taken.then(|| format!("There is already a profile named '{name}'."))
+    }
+
+    /// Reads the project's file, changes its text and writes it. A file that cannot be read is left alone.
+    fn change(
+        &self,
+        project: &str,
+        how: impl FnOnce(&str, bool) -> Result<String, String>,
+    ) -> Result<(), String> {
+        let path = if project == DEFAULT_PROJECT {
+            self.json.clone()
+        } else {
+            let all = self.load();
+            all.iter()
+                .find(|l| l.project.id == project)
+                .and_then(|l| l.file.clone())
+                .ok_or_else(|| format!("There is no project named '{project}'."))?
+        };
+        let shown = path
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned();
+        let (text, is_new) = match util::read_text(&path) {
+            Ok(t) => (t, false),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound && path == self.json => {
+                ("{}".into(), true)
+            }
+            Err(e) => return Err(format!("{shown} could not be read: {e}")),
+        };
+        let new = how(&text, is_new).map_err(|e| format!("{shown}: {e}"))?;
+        util::write_whole(&path, &new).map_err(|e| format!("{shown} could not be written: {e}"))?;
+        self.cache().read = None;
+        Ok(())
+    }
+
     /// Copies every profile of profiles.json into `projects/imported.toml`. Returns the file and the number of profiles.
     pub fn import(&self) -> Result<(PathBuf, usize), String> {
         let out = self.dir.join("imported.toml");
@@ -577,6 +704,143 @@ fn edit_json(
     serde_json::to_string_pretty(&all).map_err(|e| e.to_string())
 }
 
+type Object = serde_json::Map<String, Value>;
+
+fn object(text: &str) -> Result<Object, String> {
+    match serde_json::from_str::<Value>(text) {
+        Ok(Value::Object(m)) => Ok(m),
+        Ok(_) => Err("top level must be an object".into()),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+fn pretty(all: Object) -> Result<String, String> {
+    serde_json::to_string_pretty(&all).map_err(|e| e.to_string())
+}
+
+const GONE: &str = "the profile has gone from the file";
+
+fn add_json(
+    text: &str,
+    is_new: bool,
+    name: &str,
+    models: &[ProfileModel],
+    description: &str,
+) -> Result<String, String> {
+    let mut all = if is_new { Object::new() } else { object(text)? };
+    let models: Vec<Value> = models
+        .iter()
+        .map(|m| {
+            let mut row = Object::new();
+            row.insert("id".into(), m.id.as_str().into());
+            if let Some(n) = m.ctx {
+                row.insert("ctx".into(), n.into());
+            }
+            if let Some(n) = m.slots {
+                row.insert("slots".into(), n.into());
+            }
+            row.into()
+        })
+        .collect();
+    let profile = serde_json::json!({"description": description, "models": models, "load_timeout_s": DEFAULT_TIMEOUT_S});
+    all.insert(name.into(), profile);
+    pretty(all)
+}
+
+fn copy_json(text: &str, from: &str, name: &str, description: &str) -> Result<String, String> {
+    let mut all = object(text)?;
+    let mut new = all
+        .get(from)
+        .and_then(Value::as_object)
+        .ok_or(GONE)?
+        .clone();
+    new.insert("description".into(), description.into());
+    all.insert(name.into(), new.into());
+    pretty(all)
+}
+
+fn rename_json(text: &str, from: &str, to: &str) -> Result<String, String> {
+    let all = object(text)?;
+    if !all.contains_key(from) {
+        return Err(GONE.into());
+    }
+    // Built again, so that it keeps its place.
+    pretty(
+        all.into_iter()
+            .map(|(k, v)| (if k == from { to.into() } else { k }, v))
+            .collect(),
+    )
+}
+
+fn delete_json(text: &str, name: &str) -> Result<String, String> {
+    let mut all = object(text)?;
+    all.shift_remove(name).ok_or(GONE)?;
+    pretty(all)
+}
+
+/// The `profile` table of a project file.
+fn profiles_of(doc: &mut DocumentMut) -> Result<&mut dyn toml_edit::TableLike, String> {
+    doc.get_mut("profile")
+        .and_then(Item::as_table_like_mut)
+        .ok_or_else(|| GONE.into())
+}
+
+fn parse_toml(text: &str) -> Result<DocumentMut, String> {
+    text.parse()
+        .map_err(|e: toml_edit::TomlError| e.to_string())
+}
+
+/// Moves a copied table, and the tables inside it, behind everything else in the file.
+fn to_the_end_of_file(item: &mut Item) {
+    match item {
+        Item::Table(t) => {
+            t.set_position(Some(isize::MAX));
+            t.iter_mut().for_each(|(_, v)| to_the_end_of_file(v));
+        }
+        Item::ArrayOfTables(a) => a.iter_mut().for_each(|t| {
+            t.set_position(Some(isize::MAX));
+            t.iter_mut().for_each(|(_, v)| to_the_end_of_file(v));
+        }),
+        _ => {}
+    }
+}
+
+fn copy_toml(text: &str, from: &str, name: &str, description: &str) -> Result<String, String> {
+    let mut doc = parse_toml(text)?;
+    let profiles = profiles_of(&mut doc)?;
+    let mut new = profiles.get(from).ok_or(GONE)?.clone();
+    to_the_end_of_file(&mut new);
+    if let Item::Table(t) = &mut new {
+        t.decor_mut().set_prefix("\n");
+    }
+    if let Some(t) = new.as_table_like_mut() {
+        match t.get_mut("description").and_then(Item::as_value_mut) {
+            Some(old) => {
+                let mut v = toml_edit::Value::from(description);
+                *v.decor_mut() = old.decor().clone();
+                *old = v;
+            }
+            None => _ = t.insert("description", value(description)),
+        }
+    }
+    profiles.insert(name, new);
+    Ok(doc.to_string())
+}
+
+fn rename_toml(text: &str, from: &str, to: &str) -> Result<String, String> {
+    let mut doc = parse_toml(text)?;
+    let profiles = profiles_of(&mut doc)?;
+    let it = profiles.remove(from).ok_or(GONE)?;
+    profiles.insert(to, it);
+    Ok(doc.to_string())
+}
+
+fn delete_toml(text: &str, name: &str) -> Result<String, String> {
+    let mut doc = parse_toml(text)?;
+    profiles_of(&mut doc)?.remove(name).ok_or(GONE)?;
+    Ok(doc.to_string())
+}
+
 fn edit_toml(
     text: &str,
     profile: &str,
@@ -845,6 +1109,76 @@ models = [
         assert_eq!(
             v.as_object().unwrap().keys().collect::<Vec<_>>(),
             ["both", "only-old", "bad"]
+        );
+    }
+
+    #[test]
+    fn adding_renaming_and_deleting_keep_the_rest_of_the_file() {
+        let (d, r) = registry(&[("profiles.json", OLD), ("projects/one.toml", NEW)]);
+        let toml = || std::fs::read_to_string(d.path().join("projects/one.toml")).unwrap();
+        let names = |id: &str| {
+            let all = r.load();
+            let l = all.iter().find(|l| l.project.id == id).unwrap();
+            let names = l.project.profiles.iter().map(|p| p.name.clone());
+            names.collect::<Vec<_>>()
+        };
+
+        // A copy is a whole new table at the end; what was there is as before.
+        r.copy("one", "both", "a copy", "new words").unwrap();
+        assert!(toml().starts_with(NEW), "{}", toml());
+        let a = r.resolve("one/both", None).unwrap().profile;
+        let b = r.resolve("one/a copy", None).unwrap().profile;
+        assert_eq!((a.models, a.flags), (b.models, b.flags));
+        assert_eq!(b.description, "new words");
+        // Also one written as tables of its own.
+        r.copy("one", "long", "long2", "").unwrap();
+        assert_eq!(
+            r.resolve("long2", None).unwrap().profile.models[0].ctx,
+            Some(7)
+        );
+
+        r.rename("one", "a copy", "b.c").unwrap();
+        assert!(r.resolve("one/b.c", None).is_ok() && r.resolve("one/a copy", None).is_err());
+        r.delete("one", "b.c").unwrap();
+        r.delete("one", "long2").unwrap();
+        assert_eq!(toml(), NEW);
+
+        r.rename("default", "both", "first").unwrap();
+        assert_eq!(names("default"), ["first", "only-old", "bad"]);
+        r.copy("default", "first", "again", "").unwrap();
+        assert_eq!(r.resolve("again", None).unwrap().blocked_by, [ANY_WATCHED]);
+        r.delete("default", "again").unwrap();
+        r.delete("default", "bad").unwrap();
+        assert_eq!(r.locate("first").unwrap().0, "default");
+        assert!(r.locate("bad").is_err());
+
+        assert!(
+            r.name_error("one", "BOTH", None)
+                .unwrap()
+                .contains("already")
+        );
+        assert!(r.name_error("one", "both", Some("both")).is_none());
+        assert!(r.name_error("one", "a/b", None).is_some());
+        assert!(r.name_error("one", "", None).is_some());
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_read_is_not_rewritten() {
+        let (d, r) = registry(&[("profiles.json", "{oops")]);
+        assert!(r.add("x", &[], "").unwrap_err().contains("profiles.json"));
+        let text = std::fs::read_to_string(d.path().join("profiles.json")).unwrap();
+        assert_eq!(text, "{oops");
+        // And one that is not there yet is made.
+        std::fs::remove_file(d.path().join("profiles.json")).unwrap();
+        let m = ProfileModel {
+            id: "A".into(),
+            ctx: Some(4096),
+            ..ProfileModel::default()
+        };
+        r.add("x", &[m], "").unwrap();
+        assert_eq!(
+            r.resolve("x", None).unwrap().profile.models[0].ctx,
+            Some(4096)
         );
     }
 

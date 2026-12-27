@@ -639,11 +639,32 @@ def t18_settings(c):
     check(api("/api/server/stop")["ok"], "stop")
 
 
+def t19_profile_edits(c):
+    names = lambda: list(get("/api/profiles")["profiles"])
+    before = get("/api/profiles")["profiles"]
+    r = api("/api/profile/add", {"name": "copy one", "from": "small", "description": "a copy"})
+    check(r["ok"] and get("/api/profiles")["profiles"]["copy one"]["models"] == before["small"]["models"], f"add copy: {r}")
+    for bad in ("SMALL", "  ", "*delete", "a/b", "x" * 41):
+        r = api("/api/profile/add", {"name": bad, "from": "small"})
+        check(not r["ok"], f"bad name {bad!r} accepted: {r}")
+    r = api("/api/profile/add", {"name": "ghost", "from": "nope"})
+    check(not r["ok"] and "no profile" in r["error"], f"copy of unknown: {r}")
+    order = names()
+    r = api("/api/profile/rename", {"name": "copy one", "to": "copy two"})
+    check(r["ok"] and names() == [n.replace("copy one", "copy two") for n in order], f"rename: {r} {names()}")
+    r = api("/api/profile/rename", {"name": "copy two", "to": "small"})
+    check(not r["ok"] and "already" in r["error"], f"rename onto another: {r}")
+    r = api("/api/profile/delete", {"name": "copy two"})
+    check(r["ok"] and get("/api/profiles")["profiles"] == before, f"delete: {r}")
+    r = api("/api/profile/delete", {"name": "copy two"})
+    check(not r["ok"], f"delete twice: {r}")
+
+
 TESTS = [t00_stopped_state, t01_security, t02_start, t03_start_idempotent, t04_load, t05_activity,
          t06_watching_does_not_load, t07_eviction_and_vision, t08_unload, t09_bad_models,
          t10_crash_and_recover, t11_launcher_restart_adopts, t12_watched, t13_rescan, t14_stop,
          t15_port_conflict, t16_bad_exe_then_final_cycle,
-         t17_profiles, t18_settings]
+         t17_profiles, t18_settings, t19_profile_edits]
 
 
 def run_once(n):
