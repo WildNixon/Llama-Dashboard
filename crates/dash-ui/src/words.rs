@@ -8,6 +8,11 @@ pub fn gone(what: &str) -> String {
     format!("{what} is not there now. Put it back in its file, or choose another.")
 }
 
+/// Why nothing about profiles can be pressed while one is being set up.
+pub fn being_set_up(profile: &str) -> String {
+    format!("{profile} is being set up. Press Stop server to end that.")
+}
+
 /// A look (`pill` class) and a word. The word alone must be enough.
 pub type Badge = (&'static str, String);
 

@@ -187,3 +187,12 @@ test("with no profile at all one can still be added, from the models loaded", as
   assert.deepEqual(await posted("/api/profile/add"), [{ name: "first", from: null, description: "" }]);
   assert.deepEqual(complaints, []);
 });
+
+test("copies of two profiles with one name can be told apart", async () => {
+  const names = ["default", "novel-foundry"].map(project => ({ name: "same", description: "", models: [], project }));
+  await api.set({ patch: { "profile.names": names } });
+  await open("overview");
+  await page.locator("[data-field=profile]").selectOption("*add");
+  const from = page.locator("[data-field=profile-from] option", { hasText: "Copy of" });
+  assert.deepEqual(await from.allTextContents(), ["Copy of same (default)", "Copy of same (novel-foundry)"]);
+});

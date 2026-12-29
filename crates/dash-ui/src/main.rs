@@ -12,6 +12,7 @@ mod overview;
 mod parts;
 mod perf;
 mod profile;
+mod profile_edit;
 mod projects;
 mod queue;
 mod room;
