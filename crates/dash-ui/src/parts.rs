@@ -312,6 +312,32 @@ pub fn failed(why: String) -> impl IntoView {
     view! { <div class="note error" role="alert"><span>{why}</span></div> }
 }
 
+/// The options, and what was chosen when it is missing from them.
+pub fn with_chosen(
+    options: Signal<Vec<(String, String)>>,
+    value: RwSignal<String>,
+) -> Vec<(String, String)> {
+    let mut all = options.get();
+    value.with(|v| {
+        if !v.is_empty() && all.iter().all(|o| o.0 != *v) {
+            all.push((v.clone(), format!("{v} (not there now)")));
+        }
+    });
+    all
+}
+
+/// What goes into a select: each option, and which of them is chosen.
+pub fn options_of(shown: Memo<Vec<(String, String)>>, value: RwSignal<String>) -> impl IntoView {
+    view! {
+        <For each=move || shown.get() key=|o| o.clone() let:option>
+            <option value=option.0.clone() prop:selected={
+                let mine = option.0.clone();
+                move || value.with(|v| *v == mine)
+            }>{option.1.clone()}</option>
+        </For>
+    }
+}
+
 /// A select whose options may change under it. The choice is the user's: when it is missing for a while, the box says so.
 #[component]
 pub fn Choice(
@@ -335,25 +361,12 @@ pub fn Choice(
             value.set(first);
         }
     });
-    let shown = Memo::new(move |_| {
-        let mut all = options.get();
-        value.with(|v| {
-            if !v.is_empty() && all.iter().all(|o| o.0 != *v) {
-                all.push((v.clone(), format!("{v} (not there now)")));
-            }
-        });
-        all
-    });
+    let shown = Memo::new(move |_| with_chosen(options, value));
     view! {
         <label class="field">
             <span class:hidden=bare>{label}</span>
             <select name=name data-field=name on:change=move |e| value.set(event_target_value(&e))>
-                <For each=move || shown.get() key=|o| o.clone() let:option>
-                    <option value=option.0.clone() prop:selected={
-                        let mine = option.0.clone();
-                        move || value.with(|v| *v == mine)
-                    }>{option.1.clone()}</option>
-                </For>
+                {options_of(shown, value)}
             </select>
         </label>
     }
